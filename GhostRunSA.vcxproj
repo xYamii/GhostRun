@@ -30,11 +30,18 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Plugin.cpp" />
+    <ClInclude Include="Missions.h" />
+    <ClInclude Include="Start.h" />
+    <ClInclude Include="Segment.h" />
     <ClInclude Include="Race.h" />
     <ClInclude Include="Telemetry.h" />
     <ClInclude Include="Replay.h" />
     <ClInclude Include="ReplayClothes.h" />
+    <ClInclude Include="Hud.h" />
     <ClInclude Include="Overlay.h" />
+    <ClInclude Include="Lan.h" />
+    <ClInclude Include="Lobby.h" />
+    <ClInclude Include="Live.h" />
     <ClInclude Include="Models.h" />
     <ClInclude Include="Checkpoints.inc" />
   </ItemGroup>

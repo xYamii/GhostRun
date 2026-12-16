@@ -1,3 +1,4 @@
+#include "Live.h"
 #include <windows.h>
 #include "Race.h"
 #include "Telemetry.h"
@@ -18,6 +19,8 @@ namespace
 {
 constexpr uintptr_t render2D = 0x53E230;
 ghost::Replay replay;
+ghost::lan::Live lanGame;
+HMODULE moduleHandle{};
 ghost::Overlay overlay;
 ghost::Models models;
 constexpr uintptr_t restoreClothes = 0x45C7D0;
@@ -45,11 +48,39 @@ void drawPlayback(DWORD now, const ghost::Sample& viewer, bool hud)
     ghost::Sample pose{}, target{};
     const bool visible = replay.pose(now,viewer.area,pose,&target);
     IDirect3DDevice9* device{};
-    if ((!hud && !visible) || !ghost::readAt(0xC97C28,0,device) || !device)
+    const auto* menu=lanGame.menu.visible ? &lanGame.menu : nullptr;
+    if ((!hud && !visible && !menu) || !ghost::readAt(0xC97C28,0,device) || !device)
         return;
     if (visible && target.riding)
         overlay.draw(device,replay,now,viewer,&target,false,models);
-    overlay.draw(device,replay,now,viewer,visible ? &pose : nullptr,hud,models);
+    overlay.draw(device,replay,now,viewer,visible ? &pose : nullptr,hud,models,lanGame.label(),0,lanGame.raceLabel(),menu,&lanGame.standings);
+}
+
+// The timer and simulation get the same decision for this frame. Code pause
+// is restored before rendering, so input polling, the HUD and LAN stay alive.
+bool freezeFrame{};
+bool __cdecl loadGame(BYTE* flag)
+{
+    // GTA passes this filename to CFileMgr::OpenFile during GenericLoad.
+    char path[104]{};
+    ghost::readAt(0xC15FC8,0,path);
+    path[sizeof(path)-1]=0;
+    const bool ok=reinterpret_cast<bool(__cdecl*)(BYTE*)>(0x5D17B0)(flag);
+    lanGame.loaded(ok ? path : "");
+    return ok;
+}
+void __cdecl updateGameTimer()
+{
+    freezeFrame=lanGame.frozen(GetTickCount());
+    ghost::pausedStep(freezeFrame,*reinterpret_cast<volatile BYTE*>(0xB7CB48),
+        reinterpret_cast<void(__cdecl*)()>(0x561B10));
+}
+void __cdecl processGame()
+{
+    ghost::pausedStep(freezeFrame,*reinterpret_cast<volatile BYTE*>(0xB7CB48),
+        reinterpret_cast<void(__cdecl*)()>(0x53BEE0));
+    if (*reinterpret_cast<volatile BYTE*>(0xB7CB49))
+        lanGame.pausedFrame(GetTickCount());
 }
 
 void __cdecl drawFrame()
@@ -61,12 +92,18 @@ void __cdecl drawFrame()
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     if (pid != GetCurrentProcessId())
     {
-        previous = 7;
+        previous = 4095;
         return;
     }
     const unsigned keys = (GetAsyncKeyState(VK_F5) < 0 ? 1 : 0) |
-        (GetAsyncKeyState(VK_F6) < 0 ? 2 : 0) | (GetAsyncKeyState(VK_F7) < 0 ? 4 : 0);
-    const auto pressed = keys & ~previous;
+        (GetAsyncKeyState(VK_F6) < 0 ? 2 : 0) | (GetAsyncKeyState(VK_F7) < 0 ? 4 : 0) |
+        (GetAsyncKeyState(VK_F8) < 0 ? 8 : 0) | (GetAsyncKeyState(VK_F9) < 0 ? 16 : 0) |
+        (GetAsyncKeyState(VK_F10) < 0 ? 32 : 0) |
+        (GetAsyncKeyState(VK_F4) < 0 ? 64 : 0) | (GetAsyncKeyState(VK_UP) < 0 ? 128 : 0) |
+        (GetAsyncKeyState(VK_DOWN) < 0 ? 256 : 0) | (GetAsyncKeyState(VK_LEFT) < 0 ? 512 : 0) |
+        (GetAsyncKeyState(VK_RIGHT) < 0 ? 1024 : 0) | (GetAsyncKeyState(VK_F11) < 0 ? 2048 : 0);
+    auto pressed = keys & ~previous;
+    if (GetAsyncKeyState(VK_SHIFT)<0) pressed|=ghost::SegmentMenu::Fast;
     previous = keys;
     const DWORD now = GetTickCount();
     // Never sample the temporary replay player. An already playing F6 ghost
@@ -78,7 +115,9 @@ void __cdecl drawFrame()
     ghost::Sample s{};
     if (nativeMode != 0)
     {
+        lanGame.menu.visible=false;
         replay.nativePlayback(now);
+        lanGame.frame(moduleHandle,now,0,lastLive,0,overlay,replay,false);
         drawPlayback(now,lastLive,false);
         return;
     }
@@ -86,8 +125,14 @@ void __cdecl drawFrame()
     if (!ghost::sample(0xB7CD98, s, &entity))
         return;
     lastLive = s;
+    if ((pressed&ghost::SegmentMenu::Menu) || lanGame.menu.visible) pressed&=~63u;
     if (pressed & 4)
-        hud = !hud;
+    {
+        if (GetAsyncKeyState(VK_SHIFT)<0)
+            overlay.toggleDetails();
+        else
+            hud = !hud;
+    }
     if (pressed & 1)
     {
         if (replay.mode == ghost::Replay::Recording)
@@ -107,25 +152,27 @@ void __cdecl drawFrame()
     }
     if (replay.due(now))
         recordFrame(now,entity,s,false);
+    lanGame.frame(moduleHandle,now,pressed,s,entity,overlay,replay,hud);
     drawPlayback(now,s,hud);
 }
 
 // Leave calls redirected by another mod alone.
-void replaceCall(uintptr_t site, uintptr_t expected, uintptr_t target)
+bool replaceCall(uintptr_t site, uintptr_t expected, uintptr_t target)
 {
     BYTE opcode{};
     DWORD original{};
     if (!ghost::readAt(site,0,opcode) || opcode != 0xE8 ||
         !ghost::readAt(site,1,original) || site+5+original != expected)
-        return;
+        return false;
     auto operand = reinterpret_cast<void*>(site+1);
     DWORD old{};
     if (!VirtualProtect(operand,sizeof(DWORD),PAGE_EXECUTE_READWRITE,&old))
-        return;
+        return false;
     DWORD offset = target - (site+5);
     memcpy(operand,&offset,sizeof(offset));
     VirtualProtect(operand,sizeof(DWORD),old,&old);
     FlushInstructionCache(GetCurrentProcess(),operand,sizeof(DWORD));
+    return true;
 }
 
 void install(HMODULE self)
@@ -134,7 +181,11 @@ void install(HMODULE self)
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
         reinterpret_cast<LPCWSTR>(self), &pinned))
         return;
-    replaceCall(0x53EB12, render2D, uintptr_t(&drawFrame));
+    if (replaceCall(0x53EB12, render2D, uintptr_t(&drawFrame)))
+        lanGame.hooksReady=replaceCall(0x53E968,0x561B10,uintptr_t(&updateGameTimer)) &&
+            replaceCall(0x53E981,0x53BEE0,uintptr_t(&processGame));
+    if (lanGame.hooksReady)
+        lanGame.loadHook=replaceCall(0x53C70B,0x5D17B0,uintptr_t(&loadGame));
     // Restricted to the redirected DealWithNewPedPacket in the tested US build.
     BYTE jump{};
     DWORD displacement{}, prologue{};
@@ -156,6 +207,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID)
         uintptr_t(GetModuleHandleW(nullptr)) != 0x400000 ||
         !ghost::readAt(0x82457C, 0, signature) || signature != 0x94BF)
         return TRUE;
+    moduleHandle=self;
     install(self);
     return TRUE;
 }

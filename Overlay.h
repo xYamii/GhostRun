@@ -2,13 +2,16 @@
 #include <d3d9.h>
 #include <cstdio>
 #include "Models.h"
+#include "Hud.h"
 
 namespace ghost
 {
 class Overlay
 {
     struct Vertex { float x,y,z,w; DWORD color; };
-    Vertex triangles[8192];
+    Hud panel;
+    static constexpr unsigned limit=131064;
+    Vertex triangles[limit];
     Vertex surface[24576*3];
     Vertex projected[16384];
     Position positions[16384];
@@ -19,7 +22,7 @@ class Overlay
     {
         const float dx = u-x, dy = v-y;
         const float length = std::sqrt(dx*dx+dy*dy);
-        if (!(length > 0 && length < 32000) || count+6 > 8192)
+        if (!(length > 0 && length < 32000) || count+6 > limit)
             return;
         const float a = -dy*width/(2*length), b = dx*width/(2*length);
         const Vertex p{x+a,y+b,0,1,c}, q{x-a,y-b,0,1,c};
@@ -28,41 +31,13 @@ class Overlay
             triangles[count++] = point;
     }
 
-    // Five columns per glyph, low bit at the top. One screen pixel per stroke.
-    void text(float x, float y, const char* str, DWORD color)
+    void rect(int x,int y,int w,int h,DWORD c)
     {
-        static constexpr BYTE glyphs[][5] = {
-            {62,65,65,65,62},{0,66,127,64,0},{66,97,81,73,70},{34,65,73,73,54},
-            {24,20,18,127,16},{39,69,69,69,57},{62,73,73,73,50},{1,113,9,5,3},
-            {54,73,73,73,54},{38,73,73,73,62},
-            {126,9,9,9,126},{127,73,73,73,54},{62,65,65,65,34},{127,65,65,34,28},
-            {127,73,73,73,65},{127,9,9,9,1},{62,65,73,73,122},{127,8,8,8,127},
-            {0,65,127,65,0},{32,64,65,63,1},{127,8,20,34,65},{127,64,64,64,64},
-            {127,2,12,2,127},{127,4,8,16,127},{62,65,65,65,62},{127,9,9,9,6},
-            {62,65,81,33,94},{127,9,25,41,70},{38,73,73,73,50},{1,1,127,1,1},
-            {63,64,64,64,63},{31,32,64,32,31},{63,64,56,64,63},{99,20,8,20,99},
-            {3,4,120,4,3},{97,81,73,69,67},{0,0,36,0,0},{0,0,64,0,0}
-        };
-        for (; *str; ++str, x+=7)
-        {
-            const char ch = *str;
-            const int index = ch >= '0' && ch <= '9' ? ch-'0' :
-                ch >= 'A' && ch <= 'Z' ? 10+ch-'A' : ch == ':' ? 36 : ch == '.' ? 37 : -1;
-            if (index < 0)
-                continue;
-            for (int col=0; col<5; ++col)
-            {
-                const auto bits = glyphs[index][col];
-                for (int row=0; row<7; )
-                {
-                    if (!(bits & (1 << row))) { ++row; continue; }
-                    const int first = row;
-                    while (bits & (1 << row))
-                        ++row;
-                    line(x+col,y+first-.5f,x+col,y+row-.5f,1,color);
-                }
-            }
-        }
+        if (count+6>limit) return;
+        // Pretransformed D3D9 vertices use pixel centers at integer coordinates.
+        const float l=x-.5f,t=y-.5f,r=l+w,b=t+h;
+        const Vertex p{l,t,0,1,c}, q{r,t,0,1,c}, u{r,b,0,1,c}, v{l,b,0,1,c};
+        for (auto vertex:{p,q,u,p,u,v}) triangles[count++]=vertex;
     }
 
     void ghostWire(const Sample& s)
@@ -163,8 +138,11 @@ class Overlay
     }
 
 public:
+    void toggleDetails() { panel.details=!panel.details; }
     void draw(IDirect3DDevice9* dev, const Replay& replay, DWORD now,
-              const Sample& player, const Sample* ghost, bool hud, const Models& models)
+              const Sample& player, const Sample* ghost, bool hud, const Models& models,
+              const char* network=nullptr, int runner=0, const char* race=nullptr,
+              const SegmentMenu* menu=nullptr, const Board* board=nullptr)
     {
         count = 0;
         unsigned vertices=0;
@@ -180,22 +158,23 @@ public:
             if (!vertices)
                 ghostWire(*ghost);
         }
-        if (hud)
+        auto fill=[this](int x,int y,int w,int h,DWORD c){ rect(x,y,w,h,c); };
+        if (menu && menu->visible)
+            panel.drawMenu(*menu,fill);
+        else if (hud)
+            panel.drawPanel(replay,now,player,vertices ? (depth ? "MESH" : "FLAT") :
+                ghost ? "WIRE" : "",network,race,fill,board);
+        if (ghost && runner>0 && runner<=8)
         {
-            line(18,40,282,40,50,0xC0101924);
-            line(18,40,20,40,50,cyan);
-            const auto time = replay.elapsed(now);
-            char buf[64];
-            sprintf_s(buf,"GHOSTRUN  %s  %02lu:%02lu.%03lu",
-                replay.mode == Replay::Recording ? "REC" :
-                replay.mode == Replay::Playing ? "PLAY" : "READY",
-                time/60000,time/1000%60,time%1000);
-            text(27,23,buf,cyan);
-            sprintf_s(buf,"%s %u   AREA %u   HP %.0f  %s",player.riding ? "VEH" : "PED",
-                unsigned(player.model),unsigned(player.area),player.health,
-                vertices ? (depth ? "MESH" : "FLAT") : ghost ? "WIRE" : "");
-            text(27,37,buf,0xFFFFFFFF);
-            text(27,51,"F5 REC STOP   F6 PLAY STOP   F7 HUD",0xFFBAD0DF);
+            using Project = bool (__cdecl*)(const Position&, Position*, float*, float*, bool, bool);
+            Position anchor=ghost->position, screen{};
+            anchor.z+=ghost->riding ? 1.65f : 1.2f;
+            float w{},h{};
+            if (reinterpret_cast<Project>(0x70CE30)(anchor,&screen,&w,&h,true,true) &&
+                screen.z>.5f && screen.x>0 && screen.y>0 && screen.x<16384 && screen.y<16384)
+            {
+                panel.tag(int(std::round(screen.x)),int(std::round(screen.y)),runner,fill);
+            }
         }
         if (!count && !vertices)
             return;

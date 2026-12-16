@@ -267,6 +267,31 @@ class Models
     }
 public:
     explicit Models(Getter get=gameGetter) : getter(get) {}
+    // The LAN renderer owns a separate cache. Its palettes last only one frame.
+    void beginLiveFrame()
+    {
+        if (bones.empty()) bones.emplace_back();
+        bones.front().clear();
+        bones.front().reserve(chunk);
+    }
+    unsigned findMesh(bool riding, WORD model, unsigned boneCount) const
+    {
+        for (size_t i=meshes.size();i>0;--i)
+        {
+            const auto& m=meshes[i-1];
+            if (m.riding==riding && m.model==model && m.bind.size()==boneCount)
+                return unsigned(i);
+        }
+        return 0;
+    }
+    unsigned storePose(const Transform* pose, unsigned count)
+    {
+        auto& page=bones.front();
+        const auto offset=unsigned(page.size());
+        if (offset+count>chunk) return UINT32_MAX;
+        page.insert(page.end(),pose,pose+count);
+        return offset;
+    }
     void reset()
     {
         meshes.clear();

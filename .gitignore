@@ -3,3 +3,6 @@
 *.user
 __pycache__/
 *.pyc
+/rooms/
+GhostRunLAN.ini
+GhostRunSA.v1

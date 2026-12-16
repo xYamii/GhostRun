@@ -56,17 +56,40 @@ def install_save(number, satchel, destination):
     raise ValueError("Unknown checkpoint")
 
 
+def pack(destination):
+    text = (HERE / "Checkpoints.inc").read_text(encoding="utf-8")
+    if catalogue() != text:
+        raise SystemExit("V1 saves differ from the pinned catalogue")
+    blocks = []
+    for line in text.splitlines():
+        if line.startswith("{"):
+            _, _, name, rel, digest = json.loads("[" + line[1:-2] + "]")
+            data = (ROOT / rel).read_bytes()
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError(f"Checkpoint changed during packing: {name}")
+            blocks.append(data)
+    if len(blocks) != 131:
+        raise ValueError("Unexpected catalogue length")
+    with Path(destination).open("xb") as file:
+        file.writelines(blocks)
+    print(f"Packed {len(blocks)} verified saves into {destination}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--saves", type=Path, default=ROOT, help="Path to the 2025 V1 save directory")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--write", action="store_true", help="Replace the trusted catalogue")
+    actions.add_argument("--pack", metavar="NEW_FILE", help="Build a verified local game save pack")
     actions.add_argument("--install", nargs=2, metavar=("NUMBER", "EMPTY_SLOT_PATH"))
     parser.add_argument("--satchel", action="store_true")
     args = parser.parse_args()
     ROOT = args.saves.resolve()
     if not ROOT.is_dir():
         parser.error(f"Missing V1 saves at {ROOT}. Specify --saves PATH.")
+    if args.pack:
+        pack(args.pack)
+        raise SystemExit(0)
     if args.install:
         install_save(int(args.install[0]), args.satchel, args.install[1])
         raise SystemExit(0)

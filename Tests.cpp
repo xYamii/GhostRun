@@ -1,3 +1,7 @@
+#include "LanTests.h"
+#include "StartTests.h"
+#include "MissionTests.h"
+#include "SegmentTests.h"
 #include "Race.h"
 #include <cassert>
 #include <windows.h>
@@ -11,6 +15,10 @@ int main()
 {
     using namespace ghost;
     modeltest::run();
+    testLan();
+    testStart();
+    testMissions();
+    testSegments();
     int desc = 17, packet = 42;
     auto copy = [](void* dst, const void* src) {
         *static_cast<int*>(dst) = *static_cast<const int*>(src);
