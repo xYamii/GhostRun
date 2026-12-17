@@ -74,7 +74,8 @@ class Models
     std::vector<Mesh> meshes;
     std::vector<std::vector<Transform>> bones;
     struct Key { uintptr_t clump, geometry; WORD model; bool riding; };
-    std::array<Key,24> keys{};
+    // Players, cars and loaded vehicle models seen this session.
+    std::array<Key,128> keys{};
 
     static uintptr_t gameGetter(uintptr_t fn, uintptr_t object)
     {
@@ -258,6 +259,55 @@ class Models
         s.mesh=unsigned(meshes.size());
     }
 
+    // A frame's transform relative to its clump's root, from the modelling
+    // matrices. Template clumps are never drawn, so their LTMs are not kept.
+    static bool frameChain(uintptr_t frame, uintptr_t root, Transform& out)
+    {
+        out={{1,0,0},{0,1,0},{0,0,1},{}};
+        for (int depth=0;frame && frame!=root;++depth)
+        {
+            RwTransform local{};
+            uintptr_t parent{};
+            if (depth>32 || !readAt(frame,16,local) || !readAt(frame,4,parent))
+                return false;
+            out=local.unpack().compose(out);
+            frame=parent;
+        }
+        return frame==root && out.valid();
+    }
+
+    void collectTemplate(uintptr_t clump, WORD model)
+    {
+        uintptr_t link{}, root{};
+        BYTE type{};
+        if (!readAt(clump,0,type) || type!=2 || !readAt(clump,4,root) || !readAt(clump,8,link))
+            return;
+        Mesh m;
+        m.model=model;
+        m.riding=true;
+        unsigned visited=0;
+        while (link!=clump+8)
+        {
+            if (++visited>192 || link<0x10040)
+                return;
+            uintptr_t atomic=link-64, owner{}, geo{}, frame{};
+            BYTE flags{};
+            if (!readAt(atomic,0,type) || type!=1 || !readAt(atomic,60,owner) ||
+                owner!=clump || !readAt(atomic,2,flags) || !readAt(link,0,link))
+                return;
+            // Hidden atomics (damaged parts) stay hidden, as on a live car.
+            if (!(flags & 4) || !readAt(atomic,24,geo) || !geo || !readAt(atomic,4,frame))
+                continue;
+            Transform part{};
+            if (frameChain(frame,root,part))
+                geometry(m,geo,&part);
+        }
+        if (m.faces.empty() || meshes.size()>=keys.size())
+            return;
+        meshes.push_back(std::move(m));
+        keys[meshes.size()-1]={clump,0,model,true};
+    }
+
     const Transform* palette(unsigned index, size_t count) const
     {
         if (index/chunk>=bones.size())
@@ -302,6 +352,18 @@ public:
         s.mesh=0;
         try { collect(entity,s); }
         catch (...) { s.mesh=0; }
+    }
+    // Vehicle geometry from a loaded model's own clump, for cars that do not
+    // exist in this world. Returns the mesh, or 0.
+    unsigned captureModel(uintptr_t clump, WORD model) noexcept
+    {
+        try
+        {
+            if (auto found=findMesh(true,model,0)) return found;
+            collectTemplate(clump,model);
+            return findMesh(true,model,0);
+        }
+        catch (...) { return 0; }
     }
     const Mesh* resolve(const Sample& s, const Transform*& a, const Transform*& b) const
     {

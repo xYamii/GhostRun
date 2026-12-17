@@ -189,12 +189,13 @@ void __cdecl drawFrame()
     drawPlayback(now,s,hud);
 }
 
-// Leave calls redirected by another mod alone.
-bool replaceCall(uintptr_t site, uintptr_t expected, uintptr_t target)
+// Leave calls redirected by another mod alone. A tail jump (E9) is
+// replaced the same way, for functions the game reaches by jmp.
+bool replaceCall(uintptr_t site, uintptr_t expected, uintptr_t target, BYTE kind=0xE8)
 {
     BYTE opcode{};
     DWORD original{};
-    if (!ghost::readAt(site,0,opcode) || opcode != 0xE8 ||
+    if (!ghost::readAt(site,0,opcode) || opcode != kind ||
         !ghost::readAt(site,1,original) || site+5+original != expected)
         return false;
     auto operand = reinterpret_cast<void*>(site+1);
@@ -206,6 +207,15 @@ bool replaceCall(uintptr_t site, uintptr_t expected, uintptr_t target)
     VirtualProtect(operand,sizeof(DWORD),old,&old);
     FlushInstructionCache(GetCurrentProcess(),operand,sizeof(DWORD));
     return true;
+}
+
+// CRadar::DrawBlips, reached by jmp from the HUD radar and by call from the
+// pause-menu map. Any argument is passed through unchanged.
+constexpr uintptr_t drawBlips = 0x588050;
+void __cdecl radarBlips(DWORD argument)
+{
+    reinterpret_cast<void(__cdecl*)(DWORD)>(drawBlips)(argument);
+    lanGame.drawRadar(GetTickCount());
 }
 
 void install(HMODULE self)
@@ -229,6 +239,9 @@ void install(HMODULE self)
         ghost::readAt(0x45CEA0,1,displacement) && 0x45CEA5u + displacement == 0x156ED70 &&
         ghost::readAt(restoreClothes,0,prologue) && prologue == 0x0824448B)
         replaceCall(0x156EE60, restoreClothes, uintptr_t(&replayClothes));
+    // Player arrows: optional. Another mod owning these sites only loses them.
+    replaceCall(0x58AA2D, drawBlips, uintptr_t(&radarBlips), 0xE9);
+    replaceCall(0x575B44, drawBlips, uintptr_t(&radarBlips));
 }
 }
 

@@ -2,11 +2,26 @@
 #include "Lobby.h"
 #include "Overlay.h"
 #include "Invite.h"
+#include "Radar.h"
 
 namespace ghost::lan
 {
-// Use only existing local vehicle geometry. A peer can never request streaming,
-// select an address, or cause a game entity to be constructed.
+// Vehicle geometry comes from a local car of that model, or from the model
+// itself: a valid vehicle id (400-611) is loaded in the background like the
+// game's own traffic, and only its template is read. A peer can never select
+// an address or cause a game entity to be constructed.
+inline bool modelTablesKnown()
+{
+    // The game's own reads of the streaming states and model infos, as in
+    // 1.0 US. A limit adjuster that moved the tables changes these bytes.
+    static const BYTE states[]={0x80,0x3C,0x95,0xD0,0x4C,0x8E,0x00,0x01};
+    static const BYTE infos[]={0x8B,0x1C,0xB5,0xC8,0xB0,0xA9,0x00};
+    static const BYTE request[]={0x53,0x8B,0x5C,0x24,0x0C,0x55,0x8B,0x6C,0x24,0x0C};
+    BYTE a[sizeof(states)]{}, b[sizeof(infos)]{}, c[sizeof(request)]{};
+    return readAt(0x47EFFF,0,a) && !memcmp(a,states,sizeof(a)) &&
+        readAt(0x4089CF,0,b) && !memcmp(b,infos,sizeof(b)) &&
+        readAt(0x4087E0,0,c) && !memcmp(c,request,sizeof(c));
+}
 inline uintptr_t localCar(WORD model, Sample& car)
 {
     struct Pool { uintptr_t objects, flags; int size; };
@@ -36,6 +51,10 @@ inline uintptr_t localCar(WORD model, Sample& car)
     return 0;
 }
 
+// Remote players' models and tags are drawn within this many metres,
+// about GTA's own draw distance for cars. Radar arrows have no limit.
+constexpr float drawRange=300;
+
 class Live
 {
     Session net;
@@ -55,6 +74,8 @@ class Live
     // user reapplies a segment or toggles the connection again.
     bool dropped{};
     char status[80]{};
+    // Other players for the radar, refreshed every frame while online.
+    radar::Markers markers;
     // This player's name from GhostRunSA.ini, sent with every update.
     RunnerName me{};
     // Shift+F8 as host needs a second press within three seconds.
@@ -176,6 +197,30 @@ class Live
         haveState=valid(outgoing);
     }
 
+    // Per vehicle model: when it was last requested (0: never).
+    DWORD requested[212]{};
+    int tablesKnown=-1;
+    unsigned modelMesh(WORD model, DWORD now)
+    {
+        if (model<400 || model>611) return 0;
+        if (tablesKnown<0) tablesKnown=modelTablesKnown() ? 1 : 0;
+        if (!tablesKnown) return 0;
+        BYTE state{};
+        uintptr_t info{}, clump{};
+        if (!readAt(0x8E4CD0,model*0x14u,state)) return 0;
+        if (state==1)
+            return readAt(0xA9B0C8,model*4u,info) && readAt(info,0x1C,clump) && clump ?
+                cache.captureModel(clump,model) : 0;
+        auto& last=requested[model-400];
+        if (!last || now-last>=2000)
+        {
+            // CStreaming::RequestModel(model, 0): an ordinary background load
+            // the streamer may drop again once the mesh has been copied.
+            reinterpret_cast<void(__cdecl*)(int,int)>(0x4087E0)(model,0);
+            last=now|1;
+        }
+        return 0;
+    }
     void prepare(Sample& s, const Track& peer, DWORD now, bool native)
     {
         if (s.riding)
@@ -190,6 +235,7 @@ class Live
                     cache.capture(local,car);
                     s.mesh=car.mesh;
                 }
+                if (!s.mesh) s.mesh=modelMesh(s.model,now);
             }
             return;
         }
@@ -284,7 +330,8 @@ public:
         {
             if (!loadHook) return "Save hook unavailable";
             if (!menu.confirmed) return menu.selected.source ?
-                "F4 to review the selected save" : "F4 then F11 to prepare slot 8";
+                (net.slot>0 ? "Host shared a save: F4 then F11 to download" : "F4 to review the selected save") :
+                "F4 then F11 to prepare slot 8";
             if (grid.pending()) return "Waiting for the fade to clear";
             if (!grid.held()) return "Load slot 8 before F9";
         }
@@ -294,6 +341,7 @@ public:
         return standings.finish[0] ? standings.finish : lobby.label();
     }
     const char* label() const { return status; }
+    void drawRadar(DWORD now) const noexcept { radar::draw(markers,now); }
     template<class Calls=WeaponCalls>
     void frame(HMODULE self, DWORD now, unsigned pressed, const Sample& viewer, uintptr_t entity,
                Overlay& overlay, const Replay& replay, bool hud) noexcept
@@ -456,13 +504,17 @@ public:
             }
             if (haveState) mirror.frame(now,outgoing);
             int online=1;
+            markers.count=0;
+            markers.updated=now;
             for (int i=0;i<capacity;++i)
             {
                 auto& peer=net.tracks[i];
                 if (!peer.active(now)) continue;
                 ++online;
+                // F7 hides tags and the HUD; the radar arrows go with them.
+                if (hud && peer.current.actor.area==viewer.area) markers.add(peer.pose(now),i);
                 if (peer.current.actor.area!=viewer.area ||
-                    !bounded(peer.current.actor.position+viewer.position*-1,200)) continue;
+                    !bounded(peer.current.actor.position+viewer.position*-1,drawRange)) continue;
                 IDirect3DDevice9* device{};
                 if (!readAt(0xC97C28,0,device) || !device) continue;
                 if (peer.current.entering)

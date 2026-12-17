@@ -120,30 +120,47 @@ def install_text(proto, asi_hash, with_pack):
     return f"""GhostRunSA protocol {proto}
 ==========================
 
-For GTA San Andreas 1.0 US through DxWnd, beside SilentPatchSA.
-Every PC in a room needs this same protocol {proto} build.
+For GTA San Andreas 1.0 US (the original, not the Definitive Edition or
+the Steam/Rockstar Launcher versions). Every player needs this same build.
 
-Files
-GhostRunSA.asi  plugin, SHA-256 {asi_hash}
-{pack_line}install.ps1     backs up and installs, then verifies
-rollback.ps1    restores the newest backup made by install.ps1
-GhostRunSA.example.ini   copy to GhostRunSA.ini and set your name
-GhostRunLAN.example.ini  format reference only, contains no keys
+Install by hand
+1. Close GTA San Andreas.
+2. Open your GTA San Andreas folder (the one with gta_sa.exe).
+   You need an ASI loader there. If you already use SilentPatch or other
+   .asi mods, you have one. If not, install "Ultimate ASI Loader" first
+   (its readme says which file name to use).
+3. Copy these two files from this zip into the GTA folder:
+     GhostRunSA.asi
+     GhostRunSA.v1
+   If Windows asks to replace older copies, say yes (or keep a copy of
+   the old GhostRunSA.asi somewhere first if you want to go back).
+4. Copy GhostRunSA.example.ini into the GTA folder too and rename it to
+   GhostRunSA.ini. Open it in Notepad and change the name after Name=
+   (1-12 letters/digits, no brackets). That name is what others see.
+5. Start the game as usual and load a save. You are done.
 
-Install (GTA closed), in PowerShell from this folder:
-  powershell -ExecutionPolicy Bypass -File .\\install.ps1 -GameDir "C:\\path\\to\\gta"
-Copy GhostRunSA.example.ini to GhostRunSA.ini beside the ASI and set
-[Player] Name. Without a room, F8 starts a one-PC loopback demo.
+Your saves and other mods are not touched. To uninstall, close GTA and
+delete GhostRunSA.asi (and GhostRunSA.v1, GhostRunSA.ini) from the folder.
+Quick test without anyone else: press F8 in gameplay for a one-PC demo
+(a second runner P2 appears next to you), F8 again to stop.
 
-Rooms (in gameplay, disconnected):
+Join a friend's room
+1. Copy the room code your friend sent you (it starts with GR2-).
+2. In GTA, during gameplay (not in the menu), press Shift+F8.
+   The screen says "Room code saved".
+3. Press F8. You see JOINING ROOM..., then your name and JOINED.
+   No router or firewall settings are needed.
+
+Host a room yourself (in gameplay, disconnected):
   Host:  set [Host] Relay= (or nothing for LAN), press Shift+F8 twice.
          The room code is copied to the clipboard and saved in
          GhostRunRoomCode.txt. Share it privately; it works like a password.
   Guest: copy the room code, press Shift+F8, then F8 to join.
 
-Rollback (GTA closed):
+Optional scripts (PowerShell, same result as the steps above, plus
+file checks and an automatic backup):
+  powershell -ExecutionPolicy Bypass -File .\\install.ps1 -GameDir "C:\\path\\to\\gta"
   powershell -ExecutionPolicy Bypass -File .\\rollback.ps1 -GameDir "C:\\path\\to\\gta"
-To remove the plugin entirely, delete GhostRunSA.asi with GTA closed.
 
 Controls
 F8   connect / leave          Shift+F8  create room / use copied room code

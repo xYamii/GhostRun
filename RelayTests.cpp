@@ -1,6 +1,7 @@
 // End-to-end check of relay mode against a running relay.py.
 // Run through relay_e2e.py, which starts the relay and passes its port.
 #include "Invite.h"
+#include "LanTests.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -74,6 +75,41 @@ static void roomFiles(char** paths)
     puts("room.py relay INIs: IPv6 host and guest plus an IPv4 guest connected");
 }
 
+// A fresh room-code pair through the relay, seated, then the shared-save
+// download exactly as F4/F11 drives it on LAN.
+static void sharedSave(int port,bool tcp)
+{
+    invite::Settings settings;
+    settings.relay=L"localhost:"+std::to_wstring(port);
+    invite::Room room;
+    const char* error="";
+    assert(invite::create(settings,room,error));
+    wchar_t dir[MAX_PATH]{};
+    GetTempPathW(MAX_PATH,dir);
+    const std::wstring file=std::wstring(dir)+L"GhostRunSaveRoom.ini";
+    Session host, guest;
+    Config h{}, g{};
+    assert(invite::writeFile(file.c_str(),room.hostConfig) && load(file.c_str(),h));
+    invite::Invite v{};
+    assert(invite::unpack(room.code,v) && invite::writeFile(file.c_str(),invite::guestConfig(v)) && load(file.c_str(),g));
+    DeleteFileW(file.c_str());
+    if (tcp) h.relay.transport=g.relay.transport=RelayConfig::tcpOnly;
+    assert(host.open(h) && guest.open(g));
+    State s{};
+    s.actor.right.x=s.actor.forward.y=s.actor.up.z=1;
+    for (DWORD t=100;t<=3000 && !(guest.slot==1 && guest.tracks[0].active(t) && host.tracks[1].active(t));t+=50)
+    {
+        host.poll(t); host.sendState(t,s);
+        guest.poll(t); guest.sendState(t,s);
+        Sleep(10);
+    }
+    assert(guest.slot==1 && host.overTcp()==tcp && guest.overTcp()==tcp);
+    testSnapshot(host,guest);
+    host.close();
+    guest.close();
+    printf("Shared save download through the relay over %s passed\n",tcp ? "TCP" : "UDP");
+}
+
 // Against a relay that serves TCP only: room code players start on UDP,
 // hear nothing, and switch to TCP after three seconds. One player forces
 // TCP from the start with RelayTransport=tcp.
@@ -133,6 +169,7 @@ static void tcpFallback(int port)
     DeleteFileW(hostIni.c_str());
     DeleteFileW(guestIni.c_str());
     puts("TCP fallback: auto switch after UDP silence, forced TCP, seats and relaying passed");
+    sharedSave(port,true);
 }
 
 int main(int argc,char** argv)
@@ -298,6 +335,7 @@ int main(int argc,char** argv)
     uniqueNames(shown);
     assert(!strcmp(shown[0].data(),"Jeff") && !strcmp(shown[coded[1].slot].data(),"Jeff(2)"));
     for (auto& c:coded) c.close();
+    sharedSave(port,false);
     DeleteFileW(hostIni.c_str());
     DeleteFileW(guestIni.c_str());
     puts("Room code through the relay by DNS name: 3 seated, stranger refused, Jeff(2) passed");

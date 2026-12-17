@@ -13,6 +13,17 @@ the ASI, F8 starts a private one-PC test on 127.0.0.1. Walk or drive and
 look four world units east for P2. Both players use real encrypted UDP
 sockets. Press F8 again to disconnect. F7 hides tags and the HUD. Shift+F7 toggles debug details.
 
+Other players in the same interior show as small coloured arrows on the
+radar and the pause-menu map, pointing where they face, one colour per
+slot (P1 yellow, P2 blue, P3 red, P4 green, P5 purple, P6 orange, P7
+cyan, P8 pink). Players beyond the radar's range sit on its edge. F7
+hides the arrows with the rest of the HUD.
+
+Remote players' cars use the real model. If no car of that model is near
+you, the plugin loads the model in the background, as GTA does for
+traffic, and copies its shape. A plain box shows only for a moment while
+it loads.
+
 ### Rooms from inside the game (no Python)
 
 Every player puts a `GhostRunSA.ini` beside the ASI with their own name:
@@ -78,7 +89,7 @@ show as P1 to P8.
    Keep the PCs' clocks within ten seconds of one another. The host
    needs to stay in active gameplay. Leaving, pausing or losing focus
    for two seconds can cause a runner to disappear until updates resume.
-4. Check the online count. Runners appear within 200 world units in the
+4. Check the online count. Runners appear within 300 m in the
    same area. Try vehicle entry, F1 playback, leaving and rejoining.
    F8 leaves. Rename or move the INI while disconnected to use loopback.
 

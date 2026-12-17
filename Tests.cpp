@@ -20,6 +20,7 @@ int main()
     testNames();
     testInviteCodes();
     testInviteRoom();
+    testRadarMarkers();
     testStart();
     testMissions();
     testSegments();

@@ -1,5 +1,6 @@
 #pragma once
 #include "Invite.h"
+#include "Radar.h"
 #include <cassert>
 #include <cstdio>
 
@@ -189,4 +190,32 @@ inline void testInviteRoom()
     DeleteFileW(path(L"host.ini").c_str());
     RemoveDirectoryW(dir);
     puts("Room code: host plus three joiners seated, wrong code refused, rejoin passed");
+}
+
+inline void testRadarMarkers()
+{
+    using namespace ghost;
+    radar::Markers m;
+    Sample north{}, east{};
+    north.position={100,200,10};
+    north.forward={0,1,0};
+    east.forward={1,0,0};
+    m.add(north,0);
+    m.add(east,3);
+    assert(m.count==2 && m.items[0].x==100 && m.items[0].y==200);
+    assert(std::fabs(m.items[0].heading)<1e-6f);                       // facing +Y
+    assert(std::fabs(m.items[1].heading+1.5707963f)<1e-5f);            // facing +X turns right
+    assert(m.items[0].color==radar::colors[0] && m.items[1].color==radar::colors[3]);
+    m.add(north,8);                                                      // no slot 8
+    assert(m.count==2);
+    for (int i=0;i<10;++i) m.add(north,1);
+    assert(m.count==radar::capacity);
+    for (int i=0;i<radar::capacity;++i)
+        for (int k=i+1;k<radar::capacity;++k) assert(radar::colors[i]!=radar::colors[k]);
+    // Stale markers are never drawn (no game calls happen in this case).
+    radar::Markers none;
+    radar::draw(none,1000);
+    m.updated=0;
+    radar::draw(m,1000);
+    puts("Radar markers: headings, slot colours and limits passed");
 }
