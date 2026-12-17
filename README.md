@@ -62,6 +62,14 @@ per-seat INIs when you want each guest to hold only their own key.
 Relay names are looked up in the background when F8 connects; the HUD
 shows CONNECTING... and F8 cancels a slow lookup.
 
+Packets older or newer than 10 s are refused, so all PCs need roughly
+correct Windows clocks. When a room member's packets are genuine but
+their clock differs, both sides show "CLOCKS DIFFER BY N S: SYNC WINDOWS
+TIME" instead of a silent "NO ANSWER". LAN rooms pick the address of the
+adapter with a default gateway, so VirtualBox/VPN host-only adapters are
+skipped; set `[Host] Address=` to override. The host's firewall must
+allow inbound UDP on the LAN port; Internet rooms need no inbound rule.
+
 ### Rooms with room.py
 
 For two to eight PCs on one private IPv4 LAN, the host can also run this
@@ -78,7 +86,7 @@ roster, shown on the standings, status line and ghost tags. A name a
 player sets in GhostRunSA.ini takes priority. Without either, players
 show as P1 to P8.
 
-1. Install the same **protocol 12** GhostRunSA.asi on every PC. Older
+1. Install the same **protocol 13** GhostRunSA.asi on every PC. Older
    builds will not appear in the room. Existing room INIs still work.
    The generator prints a fresh folder inside rooms. Keep the host
    folder private. Copy its GhostRunLAN.ini beside the host ASI.
@@ -330,20 +338,17 @@ mapped missions in order. Skipping one can leave the tracker waiting.
 F11 prepares the checkpoint. **Offline**, custom settings apply once
 when the slot 8 fade clears. **Online**, including the one-PC demo,
 settings apply once at GO. Press F9 to ready and F10 to start as host.
-Shift+F7 shows live HP, armour, the target weather preset and total ammo
-when holding a supported firearm.
+Shift+F7 shows live HP, armour and total ammo when holding a supported
+firearm.
 
-Original preserves the current game value. Left and Right cycle values. From Original,
-press Right once for midnight and then Shift+Right three times for 03:00.
-Clock steps are one minute or one hour with Shift. Health ranges from
-1 to 100, capped at CJ's maximum. Armour ranges from 0 to 100.
-Shift changes these in steps of ten. Left from Original selects the maximum.
+Original preserves the current game value. Left and Right cycle values.
+Health ranges from 1 to 100, capped at CJ's maximum. Armour ranges from
+0 to 100. Shift changes these in steps of ten. Left from Original selects
+the maximum.
 
-Weather selects one of the 20 outdoor presets. Weather sync controls
-subsequent changes. Local lets GTA choose them. Follow host copies the
-host's weather transition to guests while racing. It has no effect offline
-or on the host. Local scripts and regional effects can still change
-the result. Traffic and gameplay RNG remain independent.
+Game time and weather are never changed. They come from the save, and
+GTA's own weather pattern follows from there, the same on every PC that
+loads the same save.
 
 Each guest must confirm a custom setup locally with F4 and F11 before F9.
 Retrying a mission does not refill health or reset time. Settings stay in memory and

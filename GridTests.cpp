@@ -210,7 +210,10 @@ int main()
     viewer.right.x=viewer.forward.y=viewer.up.z=1;
     game.hooksReady=game.loadHook=true;
     game.menu.confirmed=true;
-    game.menu.selected={2,5,0,0,{0,9,0,31,51}};
+    game.menu.selected={2,5,0,0,{{},31,51}};
+    // Time and weather belong to the save: the plugin never changes them.
+    const auto weatherNow=[] { return *reinterpret_cast<short*>(0xC8131C); };
+    *reinterpret_cast<short*>(0xC8131C)=4;
     game.menu.selected.settings.items=presets[3].items;
     const auto ped=uintptr_t(actor);
     auto& pistol=TestWeapons::slot(ped,2);
@@ -253,14 +256,14 @@ int main()
     assert(hp==100 && !TestWeapons::grants && TestWeapons::requests==2);
     TestWeapons::status(356)=1;
     frame(200); frame(250);
-    assert(!game.frozen(250) && hp==31 && armour==50 && readWeather().to==9);
+    assert(!game.frozen(250) && hp==31 && armour==50 && weatherNow()==4);
     assert(TestWeapons::grants==2 && smg.type==29 && smg.total==150 && smg.clip==150);
     assert(rifle.type==31 && rifle.total==150 && rifle.clip==150 && pistol.total==37);
     assert(equippedWeapon().type==29 && equippedWeapon().ammo==150);
     smg.total=smg.clip=2;
-    hp=80; armour=0; setWeather({2,2,0});
+    hp=80; armour=0;
     frame(300);
-    assert(hp==80 && armour==0 && readWeather().to==2 && smg.total==2);
+    assert(hp==80 && armour==0 && weatherNow()==4 && smg.total==2);
     // Loopback P2 must reconnect even after the host stops polling on load.
     frame(350,8);
     for(DWORD t=400;t<=800;t+=50) frame(t);
@@ -295,18 +298,18 @@ int main()
     frame(8500,32);
     assert(strstr(game.raceLabel(),"START IN"));
     for(DWORD t=8550;t<11500;t+=50) {
-        assert(game.frozen(t) && hp==80 && armour==0 && readWeather().to==2 && TestWeapons::grants==2);
+        assert(game.frozen(t) && hp==80 && armour==0 && TestWeapons::grants==2);
         frame(t);
     }
     frame(11500);
     assert(strstr(game.raceLabel(),"GO"));
-    assert(!game.frozen(11501) && hp==31 && armour==50 && readWeather().to==9);
+    assert(!game.frozen(11501) && hp==31 && armour==50 && weatherNow()==4);
     assert(TestWeapons::grants==4 && smg.total==150 && rifle.total==150 && pistol.total==37);
     smg.total=smg.clip=1;
     rifle.total=275;
-    hp=21; armour=2; setWeather({3,3,0});
+    hp=21; armour=2;
     frame(11550);
-    assert(hp==21 && armour==2 && readWeather().to==3);
+    assert(hp==21 && armour==2);
     assert(TestWeapons::grants==4 && smg.total==1 && rifle.total==275);
     game.restarting();
     frame(12100);

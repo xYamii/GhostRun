@@ -166,7 +166,7 @@ public:
             panel.drawMenu(*menu,fill);
         else if (hud)
             panel.drawPanel(replay,now,player,vertices ? (depth ? "MESH" : "FLAT") :
-                ghost ? "WIRE" : "",network,race,fill,board,panel.details ? readWeather().to : 0,
+                ghost ? "WIRE" : "",network,race,fill,board,
                 panel.details ? equippedWeapon() : WeaponChoice{});
         if (ghost && runner>0 && runner<=8)
         {

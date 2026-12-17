@@ -14,26 +14,30 @@
 
 namespace ghost
 {
-// Zero keeps the current game value. Minutes and armour use a one-based
-// encoding so midnight and zero armour can be selected explicitly.
+// Zero keeps the current game value. Armour uses a one-based encoding so
+// zero armour can be selected explicitly. Game time and weather are never
+// changed: the save sets them and the game's own pattern follows. The four
+// retired bytes (once clock, weather and weather sync) must stay zero.
 struct Conditions
 {
-    WORD time{};
-    BYTE weather{}, follow{}, health{}, armour{};
+    BYTE retired[4]{};
+    BYTE health{}, armour{};
     WORD reserved{};
     Loadout items{};
 
     bool valid() const
     {
-        return time<=1440 && weather<=20 && follow<=1 && health<=100 &&
+        return !retired[0] && !retired[1] && !retired[2] && !retired[3] && health<=100 &&
             armour<=101 && !reserved && validLoadout(items);
     }
-    bool custom() const { return time || weather || follow || health || armour || items!=Loadout{}; }
+    bool custom() const { return health || armour || items!=Loadout{}; }
     bool operator==(const Conditions& b) const
     {
-        return time==b.time && weather==b.weather && follow==b.follow &&
+        return !memcmp(retired,b.retired,sizeof(retired)) &&
             health==b.health && armour==b.armour && reserved==b.reserved && items==b.items;
     }
+    // Menu fields 3 to 5 (clock, weather, weather sync) are retired.
+    static bool hidden(int field) { return field>=3 && field<=5; }
     void change(int field,int direction,bool fast,bool ctrl=false)
     {
         auto cycle=[&](int value,int maximum,int step) {
@@ -43,9 +47,6 @@ struct Conditions
         };
         switch (field)
         {
-        case 3: time=WORD(cycle(time,1440,fast ? 60 : 1)); break;
-        case 4: weather=BYTE(cycle(weather,20,1)); break;
-        case 5: follow^=1; break;
         case 6: health=BYTE(cycle(health,100,fast ? 10 : 1)); break;
         case 7: armour=BYTE(cycle(armour,101,fast ? 10 : 1)); break;
         default: if (field>=8) changeLoadout(items,field-8,direction,fast,ctrl); break;
@@ -53,16 +54,7 @@ struct Conditions
     }
     void describe(int field,char (&text)[48]) const
     {
-        static constexpr const char* names[]={
-            "Original","Extra sunny LA","Sunny LA","Bright smog LA","Smog LA","Cloudy LA",
-            "Sunny SF","Extra sunny SF","Cloudy SF","Rain SF","Fog SF","Sunny Vegas",
-            "Extra sunny Vegas","Cloudy Vegas","Extra sunny countryside","Sunny countryside",
-            "Cloudy countryside","Rain countryside","Extra sunny desert","Sunny desert","Sandstorm"
-        };
         strcpy_s(text,"Original");
-        if (field==3 && time) sprintf_s(text,"%02d:%02d",(time-1)/60,(time-1)%60);
-        if (field==4 && weather<=20) strcpy_s(text,names[weather]);
-        if (field==5) strcpy_s(text,follow ? "Follow host" : "Local");
         if (field==6 && health) sprintf_s(text,"%d",int(health));
         if (field==7 && armour) sprintf_s(text,"%d",armour-1);
         if (field==8)
@@ -567,8 +559,8 @@ struct SegmentMenu
         if (move)
         {
             field=(field+move+fields)%fields;
-            while ((field==1 && draft.source && (draft.activity || draft.order.count)) ||
-                   (field==2 && draft.order.count)) field+=move;
+            while (Conditions::hidden(field) || (field==1 && draft.source && (draft.activity || draft.order.count)) ||
+                   (field==2 && draft.order.count)) field=(field+move+fields)%fields;
         }
         if (!direction) return;
         result=saves::Result::None;
@@ -577,7 +569,7 @@ struct SegmentMenu
             draft.source=BYTE((draft.source+8+direction)%8);
             draft.hash={};
         }
-        else if (field>=3) draft.settings.change(field,direction,(keys & Fast)!=0,(keys & Ctrl)!=0);
+        else if (field>=6) draft.settings.change(field,direction,(keys & Fast)!=0,(keys & Ctrl)!=0);
         else if (!field)
         {
             const int count=int(std::size(goals))+1;

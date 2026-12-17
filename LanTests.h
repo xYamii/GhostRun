@@ -126,7 +126,7 @@ inline void testRoomRace(ghost::lan::Session (&peers)[ghost::lan::capacity])
     StartGate gates[capacity];
     int applied[capacity]{};
     DWORD started[capacity]{};
-    Segment plan{2,4,0,0,{181,9,1,31,51}};
+    Segment plan{2,4,0,0,{{},31,51}};
     plan.order={3,{2,3,4}};
     plan.settings.items=presets[5].items;
     Route route(plan);
@@ -155,7 +155,7 @@ inline void testRoomRace(ghost::lan::Session (&peers)[ghost::lan::capacity])
             if (ms<0) assert(gates[i].frozen(now) && !applied[i]);
             else
             {
-                assert(applied[i]==1 && gates[i].following() && !gates[i].frozen(now));
+                assert(applied[i]==1 && gates[i].applied() && !gates[i].frozen(now));
                 auto& tracker=trackers[i];
                 if (started[i]==tick) tracker.begin(s.control.epoch,plan,route);
                 // Later slots start their missions later. P2 fails Ryder once.
@@ -346,6 +346,48 @@ inline void testMalformedTraffic()
     Sleep(20);
     host.poll(now);
     for (int i=0;i<capacity;++i) assert(!host.tracks[i].stamp);
+    // A genuine joiner whose clock is 60 s behind: refused, but the host
+    // reports the skew and answers with a seatless reply (fresh stamp).
+    Secret joinKey=cfg.keys[0];
+    Cipher room;
+    assert(room.open(joinKey));
+    using Body=std::array<BYTE,sizeof(State)>;
+    auto forgeJoin=[&](uint64_t stamp,BYTE from,BYTE to,BYTE seat) {
+        Datagram d{};
+        d.header={stamp,0x314A5247,from,to,from==255 ? BYTE(255) : BYTE(0),protocol};
+        Body body{};
+        body[0]=0x34; body[1]=0x12;      // client id 0x1234
+        body[8]=seat;
+        assert(room.crypt(d,body,true));
+        return d;
+    };
+    for (int i=0;i<300;++i) host.poll(now);  // drain queued fuzz packets
+    now+=1000;
+    assert(!host.clockSkew(now));
+    auto late=forgeJoin(wallTime()-600000000ull,255,0,0);
+    sendto(raw,reinterpret_cast<const char*>(&late),sizeof(late),0,reinterpret_cast<const sockaddr*>(&to),sizeof(to));
+    Sleep(20);
+    host.poll(now);
+    assert(host.clockSkew(now)<=-59 && host.clockSkew(now)>=-61 && !host.clockSkew(now+6000));
+    for (int i=0;i<capacity;++i) assert(!host.tracks[i].stamp);
+    {
+        Datagram reply{};
+        Sleep(20);
+        assert(recv(raw,reinterpret_cast<char*>(&reply),sizeof(reply),0)==int(sizeof(reply)));
+        Body body{};
+        assert(reply.header.magic==0x314A5247 && reply.header.from==0 && reply.header.to==1 && room.crypt(reply,body,false));
+        assert(body==Body{});            // seat 0: never adopted
+        char extra[2048];
+        assert(recv(raw,extra,sizeof(extra),0)<0);
+    }
+    // Throttled: a second skewed join within 100 ms gets no reply.
+    sendto(raw,reinterpret_cast<const char*>(&late),sizeof(late),0,reinterpret_cast<const sockaddr*>(&to),sizeof(to));
+    Sleep(20);
+    host.poll(now+50);
+    {
+        char extra[2048];
+        assert(recv(raw,extra,sizeof(extra),0)<0);
+    }
     // Still healthy: a real room-code guest joins and is seen.
     Config g=cfg;
     g.join=true;
@@ -366,6 +408,36 @@ inline void testMalformedTraffic()
     assert(guest.slot>=1 && guest.slot<capacity && host.tracks[guest.slot].stamp);
     guest.close();
     host.close();
+    // Guest side: a fake host 90 s ahead answers the join. The guest stays
+    // unseated and reports the skew; a seat-0 reply is never adopted.
+    {
+        SOCKET fake=socket(AF_INET,SOCK_DGRAM,IPPROTO_UDP);
+        assert(fake!=INVALID_SOCKET && !bind(fake,reinterpret_cast<const sockaddr*>(&to),sizeof(to)));
+        ioctlsocket(fake,FIONBIO,&nonblocking);
+        Session joiner;
+        assert(joiner.open(g) && joiner.joining());
+        joiner.poll(now+2000);
+        joiner.sendState(now+2000,s);
+        Sleep(20);
+        Datagram ask{};
+        sockaddr_in from{};
+        int n=sizeof(from);
+        assert(recvfrom(fake,reinterpret_cast<char*>(&ask),sizeof(ask),0,reinterpret_cast<sockaddr*>(&from),&n)==int(sizeof(ask)));
+        assert(ask.header.magic==0x314A5247);
+        auto ahead=forgeJoin(wallTime()+900000000ull,0,1,1);
+        sendto(fake,reinterpret_cast<const char*>(&ahead),sizeof(ahead),0,reinterpret_cast<const sockaddr*>(&from),sizeof(from));
+        Sleep(20);
+        joiner.poll(now+2100);
+        assert(joiner.joining() && joiner.clockSkew(now+2100)>=89 && joiner.clockSkew(now+2100)<=91);
+        auto noSeat=forgeJoin(wallTime(),0,1,0);
+        sendto(fake,reinterpret_cast<const char*>(&noSeat),sizeof(noSeat),0,reinterpret_cast<const sockaddr*>(&from),sizeof(from));
+        Sleep(20);
+        joiner.poll(now+2300);
+        assert(joiner.joining());
+        joiner.close();
+        assert(!joiner.clockSkew(now+2300));
+        closesocket(fake);
+    }
     closesocket(raw);
     WSACleanup();
     puts("Malformed and forged traffic: no crash, no runner, no seat, host still healthy");
@@ -597,11 +669,9 @@ inline void testLan()
         sample.actor.position.x=0;
         sample.progress={};
         sample.control.segment={42,64,1,0};
-        sample.control.segment.settings.time=181;
-        sample.weather={1,9,1234};
+        sample.control.segment.settings.health=57;
         peers[0].sendState(now,sample);
         sample.control.segment={};
-        sample.weather={};
         Sleep(10);
         for (int i=1;i<capacity;++i) peers[i].poll(now);
     }
@@ -613,7 +683,7 @@ inline void testLan()
             assert(track.active(300)==(i!=j));
             if (i!=j) assert(track.current.progress.completed==j);
             if (i!=j) assert(track.pose(350).position.x==float(j));
-            if (i && !j) assert(track.current.control.segment.settings.time==181 && track.current.weather.to==9);
+            if (i && !j) assert(track.current.control.segment.settings.health==57);
             assert(!track.active(2300));
         }
     }
@@ -649,11 +719,11 @@ inline void testLan()
     int applications=0;
     auto checkStart=[&](DWORD now) {
         Segment setup{2,5,0,0};
-        setup.settings.time=181;
+        setup.settings.health=57;
         gate.update(now,h.control.epoch,leader.elapsedAt(now),(leader.participants()&1)!=0,
             h.control.ready!=0,true,setup,true,[&](Conditions c) {
                 ++applications;
-                return c.time==181;
+                return c.health==57;
             });
     };
     checkStart(120);

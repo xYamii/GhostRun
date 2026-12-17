@@ -111,8 +111,10 @@ public:
         auto right=[&](int row,const char* text,DWORD color) {
             label(row,text,color,w-14-normal.width(text));
         };
-        rect(x,y,w,460,0xF10D1621);
-        rect(x,y,2,460,mint);
+        // The setup view is 60 px shorter: three retired rows are hidden.
+        const int height=menu.editingOrder ? 460 : 400;
+        rect(x,y,w,height,0xF10D1621);
+        rect(x,y,2,height,mint);
         clock.draw(x+14,y+18,menu.editingOrder ? "Mission order" : "Practice segment",white,rect);
         right(18,menu.editingOrder ? "F6   Back to setup" : "F4   Close",muted);
         rect(x+14,y+35,w-28,1,0xFF2D4351);
@@ -159,10 +161,12 @@ public:
                 menu.locked ? "Race in progress. Order locked." : "Only the host can edit the order.",mint);
             return;
         }
-        rect(x+14,y+219,w-28,1,0xFF2D4351);
+        rect(x+14,y+159,w-28,1,0xFF2D4351);
         for (int i=0;i<SegmentMenu::fields;++i)
         {
-            const int row=48+20*((i+1)%SegmentMenu::fields)+(i>=8 && i!=SegmentMenu::sourceField ? 8 : 0);
+            if (Conditions::hidden(i)) continue;
+            const int row=48+20*((i+1)%SegmentMenu::fields)+(i>=8 && i!=SegmentMenu::sourceField ? 8 : 0)-
+                (i>=6 && i!=SegmentMenu::sourceField ? 60 : 0);
             const bool focus=edit && menu.field==i;
             if (focus)
             {
@@ -170,7 +174,7 @@ public:
                 rect(x+7,y+row-10,2,21,mint);
             }
             static constexpr const char* labels[]={
-                "Route","Start","Finish","Clock","Weather","Weather sync","Health","Armour",
+                "Route","Start","Finish","","","","Health","Armour",
                 "Loadout","Handgun","Shotgun","SMG","Assault rifle","Rifle","Save"
             };
             static_assert(std::size(labels)==SegmentMenu::fields);
@@ -254,30 +258,29 @@ public:
             }
             label(row,title,white,84);
         }
-        rect(x+14,y+353,w-28,1,0xFF2D4351);
-        label(369,edit ? "Up / Down   Select     Left / Right   Change" :
+        rect(x+14,y+293,w-28,1,0xFF2D4351);
+        label(309,edit ? "Up / Down   Select     Left / Right   Change" :
               menu.locked ? "Segment selection is locked during a race." :
               menu.draft.source ? "Request the save, then confirm to use slot 8." :
               "F11 accepts these settings for the next GO.",muted);
-        label(388,menu.draft.order.count ? menu.orderWarning() :
+        label(328,menu.draft.order.count ? menu.orderWarning() :
             edit && menu.field==SegmentMenu::sourceField ? "Choose V1 or a copy of your own slot 1 to 7." :
             edit && menu.field>=9 ? "Ammo steps    Ctrl  1     Shift  10     Both  100" :
             edit && menu.field==8 ? "Choose a preset or edit the five slots below." :
-            edit && menu.field==5 ? "Follow host copies weather during LAN races." :
             menu.draft.activity==RaceWin ? "First win is automatic. Ctrl+F9 for a repeat." :
             menu.draft.first && !Route(menu.draft).autoFinish ? "F6   Mission order     Ctrl+F9   Manual finish" :
             menu.draft.first && !menu.draft.activity ? "F6   View or edit mission order" :
             menu.online ? "Start settings apply at GO." :
             "Offline settings apply after loading slot 8.",muted);
-        rect(x+8,y+403,w-16,26,0xFF152731);
+        rect(x+8,y+343,w-16,26,0xFF152731);
         char download[48]{};
         if (menu.downloaded>=0) sprintf_s(download,"Receiving save   %d%%",menu.downloaded);
-        label(416,menu.mismatch ? "Incompatible setup" : menu.locked ? "Race in progress" : !menu.draft.first ? "No segment selected" :
+        label(356,menu.mismatch ? "Incompatible setup" : menu.locked ? "Race in progress" : !menu.draft.first ? "No segment selected" :
             menu.draft.source && menu.guest && menu.downloaded<100 ?
                 (menu.downloaded<0 ? "F11   Request host save" : download) :
             menu.draft.source && menu.online && !menu.guest ? "Ctrl+F11   Share save and prepare slot 8" :
             menu.guest ? "F11   Prepare local slot 8" : "F11   Set segment and prepare slot 8",mint);
-        label(443,menu.message(),menu.result==saves::Result::None ||
+        label(383,menu.message(),menu.result==saves::Result::None ||
             menu.result==saves::Result::Loaded ? muted : 0xFFFFBB91);
     }
 
@@ -293,7 +296,7 @@ public:
     template<class Rect>
     void drawPanel(const Replay& replay,DWORD now,const Sample& player,const char* render,
                const char* network,const char* race,Rect rect,const Board* board=nullptr,
-               BYTE weather=0,WeaponChoice equipped={})
+               WeaponChoice equipped={})
     {
         if (!normal.init(14) || !clock.init(17)) return;
         struct Row { const HudFont* font; const char* left; const char* right; DWORD color; };
@@ -304,7 +307,7 @@ public:
             const int needed=font.width(left)+normal.width(right)+38;
             if (width<needed) width=needed;
         };
-        char primary[64]{}, take[48]{}, stats[64]{}, weatherName[48]{}, rounds[32]{};
+        char primary[64]{}, take[48]{}, stats[64]{}, rounds[32]{};
         const bool online=network && *network;
         const bool racing=race && *race;
         const bool active=replay.mode!=Replay::Idle;
@@ -341,13 +344,6 @@ public:
                     add(normal,w.name,rounds,muted);
                     break;
                 }
-            if (weather)
-            {
-                Conditions current{};
-                current.weather=weather;
-                current.describe(4,weatherName);
-                add(normal,"Weather target",weatherName,muted);
-            }
             if (board && board->diagnostic[0]) add(normal,board->diagnostic,"",muted);
             add(normal,"F5 REC    F6 PLAY    F7 HUD","SHIFT F7",muted);
         }

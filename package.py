@@ -173,6 +173,15 @@ F5/F6  record / play ghost    F7   HUD    Shift+F7  details
 
 Load slot 8 through GTA's Load Game menu after F11, then press F9.
 Internet rooms go through the host's relay: no router port forwarding.
+
+If joining fails
+- "CLOCKS DIFFER BY .. S": Windows Settings > Time & language >
+  Date & time > Sync now, on both PCs. Clocks must agree within 10 s.
+- "NO ANSWER. HOST ONLINE?": the host must press F8 after creating the
+  room, and you need their newest room code.
+- "RELAY NOT ANSWERING": the relay is down or blocked; try again later.
+- LAN rooms (no Relay=): the host's Windows Firewall must allow inbound
+  UDP 29570 on a Private network.
 Never port-forward a direct LAN room to the Internet.
 See README.md in the repository for the full guide.
 """

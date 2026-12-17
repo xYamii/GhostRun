@@ -37,7 +37,7 @@ import time
 VERSION = 1
 UP = struct.Struct("<4sBBBB16s16s")
 DOWN = struct.Struct("<4sBBBB")
-MAX_INNER = 1400        # any game datagram up to this size; protocol 12 uses 1368
+MAX_INNER = 1400        # any game datagram up to this size; protocol 13 uses 1368
 HELLO = 255
 JOIN = 255              # sender value for a guest without a seat yet
 SLOTS = 8

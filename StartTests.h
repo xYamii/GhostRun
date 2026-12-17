@@ -46,22 +46,20 @@ inline void testStart()
     Segment plan{2,5,0,0};
     auto& c=plan.settings;
     assert(!c.custom());
-    c.change(3,1,false);
-    for (int i=0;i<3;++i) c.change(3,1,true);
-    char line[48]{};
-    c.describe(3,line);
-    assert(!strcmp(line,"03:00"));
-    c.change(4,1,false);
-    c.change(5,1,false);
+    // Clock, weather and weather sync (fields 3 to 5) are retired: they
+    // change nothing and any nonzero retired byte is invalid.
+    for (int f=3;f<=5;++f) c.change(f,1,true);
+    assert(!c.custom());
     c.change(6,-1,false);
     c.change(7,1,false);
-    assert(c.health==100 && c.armour==1 && c.follow && c.weather==1);
+    assert(c.health==100 && c.armour==1 && c.custom());
     assert(plan.valid());
-    Segment bad=plan;
-    bad.settings.time=1441;
-    assert(!bad.valid());
-    auto invalid=WeatherFrame{1,21,0};
-    assert(!invalid.valid());
+    for (int i=0;i<4;++i)
+    {
+        Segment bad=plan;
+        bad.settings.retired[i]=1;
+        assert(!bad.valid());
+    }
 
     StartGrid grid;
     grid.begin(100,plan);
@@ -99,12 +97,12 @@ inline void testStart()
     assert(!gate.frozen(800) && !calls);
     gate.update(1000,2,-3000,true,true,true,plan,true,apply);
     gate.update(4000,2,0,true,true,true,plan,true,apply);
-    assert(!gate.frozen(4000) && gate.following() && calls==1);
+    assert(!gate.frozen(4000) && gate.applied() && calls==1);
     gate.update(4010,2,10,true,true,true,plan,true,apply);
     gate.update(50000,2,46000,true,true,true,plan,true,apply);
     assert(calls==1);
     gate.update(51000,3,-3000,true,true,false,plan,true,apply);
-    assert(!gate.frozen(51000) && !gate.following());
+    assert(!gate.frozen(51000) && !gate.applied());
     gate.update(54000,3,0,false,true,true,plan,true,apply);
     assert(calls==1);
     gate.update(55000,4,-3000,true,true,true,plan,true,apply);
@@ -117,7 +115,7 @@ inline void testStart()
     assert(calls==2 && gate.failed && !gate.frozen(62000));
     gate.update(63000,6,-3000,true,true,true,plan,true,apply);
     gate.update(67501,6,1501,true,true,true,plan,true,apply);
-    assert(calls==2 && gate.failed && !gate.following());
+    assert(calls==2 && gate.failed && !gate.applied());
     BYTE code=0;
     pausedStep(true,code,[&]{assert(code==1);});
     assert(!code);

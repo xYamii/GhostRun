@@ -117,6 +117,16 @@ class Live
         auto slash=n && n<MAX_PATH ? wcsrchr(file,L'\\') : nullptr;
         return slash && !wcscpy_s(slash+1,MAX_PATH-size_t(slash-file)-1,name);
     }
+    // A room member's packets are genuine but their Windows clock differs
+    // by more than 10 s, so they are refused. Name the fix.
+    void clockWarning(DWORD now,char* line)
+    {
+        const int off=net.clockSkew(now);
+        char text[64];
+        sprintf_s(text,"CLOCKS DIFFER BY %d S: SYNC WINDOWS TIME",off<0 ? -off : off);
+        if (line) strcpy_s(line,80,text);
+        else say(now,text);
+    }
     void say(DWORD now,const char* text)
     {
         strcpy_s(noticeText,text);
@@ -431,11 +441,17 @@ public:
                 // Room code guest: nothing is sent until the host gives a seat.
                 overlay.names={};
                 if (!joinStarted) joinStarted=now;
+                if (net.clockSkew(now))
+                {
+                    clockWarning(now,status);
+                    return;
+                }
                 strcpy_s(status,net.relayQuiet(now) ? "RELAY NOT ANSWERING   F8 CANCEL" :
                     now-joinStarted<10000 ? "JOINING ROOM...   F8 CANCEL" : "NO ANSWER. HOST ONLINE? F8 CANCEL");
                 return;
             }
             joinStarted=0;
+            if (net.online() && net.clockSkew(now)) clockWarning(now,nullptr);
             // Each player's own name wins over a room roster; duplicates get (n).
             RunnerNames shown=names;
             if (net.online())
@@ -554,9 +570,6 @@ public:
                 standings.compare(splits,control.epoch);
                 tracker.trace(standings.diagnostic);
             }
-            const bool syncWeather=gate.following() && (!net.slot || !standings.finish[0]) && !native;
-            if (syncWeather && net.slot && host.active(now) && !host.current.holding)
-                setWeather(host.current.weather);
             if (net.due(now))
             {
                 if (!native) capture(entity,viewer);
@@ -567,7 +580,6 @@ public:
                         !menu.mismatch && menu.selected.source && net.transfer.hash==menu.selected.hash)
                         outgoing.control.request=net.transfer.request();
                     if (gate.failed) outgoing.control.ready=0;
-                    outgoing.weather=syncWeather && !net.slot ? readWeather() : WeatherFrame{};
                     outgoing.progress=local;
                     outgoing.name=me;
                     outgoing.holding=BYTE(native);

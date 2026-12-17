@@ -1,6 +1,8 @@
 #pragma once
 #include "Lan.h"
+#include <iphlpapi.h>
 #include <cctype>
+#pragma comment(lib,"iphlpapi.lib")
 #include <string>
 #include <vector>
 
@@ -191,8 +193,42 @@ inline std::string guestConfig(const Invite& v)
 }
 
 // This PC's first private IPv4 address, for LAN rooms without Address=.
+// Picks the private IPv4 of an adapter that is up and has a default
+// gateway: the real home network, not a VirtualBox/VPN host-only adapter
+// (192.168.56.1 has no gateway). Falls back to the first private address.
+inline std::string gatewayAddress()
+{
+    ULONG size=16384;
+    std::vector<BYTE> buffer;
+    ULONG result=ERROR_BUFFER_OVERFLOW;
+    for (int tries=0;tries<3 && result==ERROR_BUFFER_OVERFLOW;++tries)
+    {
+        buffer.resize(size);
+        result=GetAdaptersAddresses(AF_INET,GAA_FLAG_INCLUDE_GATEWAYS|GAA_FLAG_SKIP_ANYCAST|
+            GAA_FLAG_SKIP_MULTICAST|GAA_FLAG_SKIP_DNS_SERVER,nullptr,
+            reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data()),&size);
+    }
+    if (result!=NO_ERROR) return {};
+    for (auto* a=reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data());a;a=a->Next)
+    {
+        if (a->OperStatus!=IfOperStatusUp || a->IfType==IF_TYPE_SOFTWARE_LOOPBACK || !a->FirstGatewayAddress)
+            continue;
+        for (auto* u=a->FirstUnicastAddress;u;u=u->Next)
+        {
+            const auto* sa=u->Address.lpSockaddr;
+            if (!sa || sa->sa_family!=AF_INET) continue;
+            const auto addr=reinterpret_cast<const sockaddr_in*>(sa)->sin_addr;
+            if (!privateAddress(addr) || ntohl(addr.s_addr)>>24==127) continue;
+            char text[16]{};
+            InetNtopA(AF_INET,&addr,text,sizeof(text));
+            return text;
+        }
+    }
+    return {};
+}
 inline std::string lanAddress()
 {
+    if (auto best=gatewayAddress(); !best.empty()) return best;
     WSADATA wsa{};
     if (WSAStartup(MAKEWORD(2,2),&wsa)) return {};
     std::string found;

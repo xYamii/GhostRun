@@ -16,7 +16,7 @@ namespace ghost::lan
 constexpr int capacity=8;
 constexpr int maxBones=42;
 constexpr DWORD timeout=2000;
-constexpr BYTE protocol=12;
+constexpr BYTE protocol=13;
 using Secret=std::array<BYTE,32>;
 
 // FNV-1a identifies accidental setup differences. The local SHA-256 checks
@@ -81,7 +81,7 @@ struct State
     Bone bones[maxBones];
     Control control;
     Progress progress;
-    WeatherFrame weather;
+    BYTE retired[4];    // once the host's weather; always zero
     RunnerName name;    // sender's chosen name, NUL padded; empty for none
 };
 struct Header
@@ -135,7 +135,7 @@ inline bool validPose(const Pose& p)
 inline bool valid(const State& s)
 {
     const auto& c=s.control;
-    if (!s.weather.valid() || !s.progress.valid() || !c.segment.valid() || c.ready>1 ||
+    if (s.retired[0] || s.retired[1] || s.retired[2] || s.retired[3] || !s.progress.valid() || !c.segment.valid() || c.ready>1 ||
         c.countdownAck>1 || (c.countdownAck && (!c.ready || !c.epoch || c.runners)) ||
         c.request>saves::chunks || (c.request && (c.ready || c.runners || !c.epoch)) ||
         (c.segment.source && c.segment.hash==SaveHash{}) ||
@@ -743,9 +743,24 @@ class Session
         const auto& h=d.header;
         const auto clock=wallTime();
         JoinPayload p{};
-        if (h.version!=protocol || h.stamp<clock-skew || h.stamp>clock+skew ||
-            !channels[0].ready() || !channels[0].crypt(d,p,false) || !p.client)
+        if (h.version!=protocol || !channels[0].ready()) return;
+        if (h.stamp<clock-skew || h.stamp>clock+skew)
+        {
+            // Host: answer a genuine joiner with a seatless reply (seat 0
+            // is never adopted) so its fresh stamp shows the guest the skew.
+            if (noteSkew<JoinPayload>(d,channels[0],clock,now) && slot==0 && h.from==unseated)
+            {
+                const int seat=relay.enabled ? relaySeat : 1;
+                if (seat<1 || seat>=capacity) return;
+                Datagram reply{};
+                serial=(std::max)(serial+1,wallTime());
+                reply.header={serial,joinMagic,0,BYTE(seat),0,protocol};
+                JoinPayload none{};
+                if (channels[0].crypt(reply,none,true)) sendRaw(reply,0,seat,&source);
+            }
             return;
+        }
+        if (!channels[0].crypt(d,p,false) || !p.client) return;
         if (slot==0)
         {
             if (h.from!=unseated || h.to || h.runner!=unseated) return;
@@ -778,6 +793,30 @@ class Session
             slot=h.to;
         }
     }
+    // A packet that authenticates but lies outside the freshness window
+    // comes from a room member whose Windows clock differs from ours. It is
+    // still dropped; the offset is only remembered for the HUD. Decrypting
+    // does not change d. At most one check per 100 ms.
+    int64_t skewSeconds{};
+    DWORD skewSeen{}, skewTried{};
+    bool skewKnown{}, skewTriedOnce{};
+    template<class Payload>
+    bool noteSkew(Datagram& d,const Cipher& c,uint64_t clock,DWORD now)
+    {
+        if (skewTriedOnce && now-skewTried<100) return false;
+        skewTried=now;
+        skewTriedOnce=true;
+        Payload p{};
+        const bool genuine=c.ready() && c.crypt(d,p,false);
+        if (genuine)
+        {
+            skewSeconds=(int64_t(d.header.stamp)-int64_t(clock))/10000000;
+            skewSeen=now;
+            skewKnown=true;
+        }
+        SecureZeroMemory(&p,sizeof(p));
+        return genuine;
+    }
     // The host announces its address and the invited guest digests about
     // once a second, so guests can reach it before any state was sent.
     void hello(DWORD now)
@@ -803,6 +842,12 @@ public:
     bool online() const { return slot>=0; }
     // A room code guest waiting for its seat: online, but not yet a runner.
     bool joining() const { return slot==capacity; }
+    // Seconds the other PC's clock is ahead (negative: behind), if a
+    // genuine packet was refused for its timestamp in the last 5 s.
+    int clockSkew(DWORD now) const
+    {
+        return skewKnown && now-skewSeen<5000 ? int(skewSeconds) : 0;
+    }
     // Relay link for the HUD: TCP fallback in use, or nothing heard yet.
     bool overTcp() const { return relay.enabled && link==Link::tcp; }
     bool relayQuiet(DWORD now) const
@@ -816,6 +861,7 @@ public:
         dropStream(0);
         link=Link::udp;
         relayHeard=linkStarted=false;
+        skewKnown=skewTriedOnce=false;
         for (auto& c:channels) c.close();
         for (int i=0;i<capacity;++i) floor[i]=(std::max)(floor[i],tracks[i].stamp);
         for (auto& t:tracks) t={};
@@ -1011,7 +1057,11 @@ public:
 
             auto& track=tracks[h.runner];
             const auto clock=wallTime();
-            if (h.stamp<clock-skew || h.stamp>clock+skew) continue;
+            if (h.stamp<clock-skew || h.stamp>clock+skew)
+            {
+                if (h.magic==magic) noteSkew<State>(d,channels[slot ? slot : h.runner],clock,now);
+                continue;
+            }
             if (h.magic==saveMagic)
             {
                 if (!slot || h.runner || !transfer.request()) continue;
@@ -1026,7 +1076,7 @@ public:
             State state{};
             if (!channels[slot ? slot : h.runner].crypt(d,state,false) || !valid(state) ||
                 (!h.runner && (state.control.countdownAck || state.control.request)) ||
-                (h.runner!=0 && (state.control.runners || state.control.segment.first || state.weather.from)))
+                (h.runner!=0 && (state.control.runners || state.control.segment.first)))
                 continue;
             track.update(state,h.stamp,now);
             if (!slot)
@@ -1074,7 +1124,6 @@ public:
         // After a slow load both endpoints may have expired. Like a real
         // guest, keep sending so the host can learn our address again.
         State reply=host.active(now) ? host.current : initial;
-        reply.weather={};
         reply.name={};
         const auto clock=reply.control;
         reply.control={clock.epoch,0,1,0,BYTE(clock.runners && clock.elapsed<0),0,{},clock.setup};

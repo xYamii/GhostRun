@@ -48,12 +48,23 @@ int main()
     spans=ink=0;
     SegmentMenu menu;
     menu.update(SegmentMenu::Menu,-1,false,{});
+    // The retired clock, weather and weather sync rows are skipped.
+    menu.field=2;
+    menu.update(SegmentMenu::Down,-1,false,{});
+    assert(menu.field==6);
+    menu.update(SegmentMenu::Up,-1,false,{});
+    assert(menu.field==2);
+    menu.field=6;
+    menu.update(SegmentMenu::Left,-1,false,{});
+    assert(menu.draft.settings.health==100 && menu.draft.settings.valid());
+    menu.draft.settings={};
+    menu.field=1;
     hud.drawMenu(menu,rect);
     assert(ink>100);
     offset+=bottom;
     spans=ink=0;
     menu.draft={57,93,0,0};
-    menu.draft.settings={181,9,1,100,51,0};
+    menu.draft.settings={{},100,51,0};
     menu.draft.settings.items=presets[5].items;
     menu.draft.settings.items[2].ammo=125;
     menu.field=11;
@@ -141,7 +152,7 @@ int main()
     strcpy_s(board.diagnostic,"Script: INTRO2    Pass: INTRO_1");
     replay.record(0,s);
     hud.drawPanel(replay,47297,s,"MESH","P1   HOST   8 ONLINE   F4 002-005",
-        "RACE  02:14.821  CTRL+F10 RESET",rect,&board,15,{23,999});
+        "RACE  02:14.821  CTRL+F10 RESET",rect,&board,{23,999});
     assert(ink>100);
     for (const auto& entry:checkpoints)
     {

@@ -6,43 +6,12 @@
 
 namespace ghost
 {
-struct WeatherFrame
-{
-    BYTE from{},to{};
-    WORD blend{};
-    bool valid() const
-    {
-        return (!from && !to && !blend) || (from && from<=20 && to && to<=20);
-    }
-};
-static_assert(sizeof(WeatherFrame)==4);
-
-inline WeatherFrame readWeather()
-{
-    short from{},to{};
-    float blend{};
-    if (!readAt(0xC81320,0,from) || !readAt(0xC8131C,0,to) || !readAt(0xC8130C,0,blend) ||
-        from<0 || from>=20 || to<0 || to>=20 || !(blend>=0 && blend<=1)) return {};
-    return {BYTE(from+1),BYTE(to+1),WORD(blend*65535.f+.5f)};
-}
-
-inline void setWeather(WeatherFrame w)
-{
-    if (!w.valid() || !w.from) return;
-    // Do not touch GTA's forced-weather flag or the gameplay RNG.
-    *reinterpret_cast<short*>(0xC81320)=short(w.from-1);
-    *reinterpret_cast<short*>(0xC8131C)=short(w.to-1);
-    *reinterpret_cast<float*>(0xC8130C)=w.blend/65535.f;
-}
-
 template<class Calls=WeaponCalls>
 inline bool applyConditions(const Conditions& c)
 {
     if (!c.valid()) return false;
     uintptr_t ped{};
     float hp{},maxHp{};
-    DWORD clockCode{};
-    if (c.time && (!readAt(0x52D150,0,clockCode) || clockCode!=0xB7CB84A1)) return false;
     if (c.health || c.armour || c.items!=Loadout{})
     {
         if (!readAt(0xB7CD98,0,ped) || !readAt(ped,0x540,hp) ||
@@ -52,10 +21,6 @@ inline bool applyConditions(const Conditions& c)
         if (c.health) *reinterpret_cast<float*>(ped+0x540)=(std::min)(float(c.health),maxHp);
         if (c.armour) *reinterpret_cast<float*>(ped+0x548)=float(c.armour-1);
     }
-    if (c.time)
-        reinterpret_cast<void(__cdecl*)(BYTE,BYTE,BYTE)>(0x52D150)(
-            BYTE((c.time-1)/60),BYTE((c.time-1)%60),0);
-    if (c.weather) setWeather({c.weather,c.weather,0});
     return true;
 }
 
@@ -129,7 +94,7 @@ class StartGate
 public:
     bool failed{};
     bool frozen(DWORD now) const { return waiting && LONG(deadline-now)>0; }
-    bool following() const { return started && approved.settings.follow && !failed; }
+    bool applied() const { return started && !failed; }
 
     template<class Apply>
     void update(DWORD now,DWORD round,LONG elapsed,bool participating,bool ready,
