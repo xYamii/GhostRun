@@ -141,21 +141,23 @@ Install by hand
 
 Your saves and other mods are not touched. To uninstall, close GTA and
 delete GhostRunSA.asi (and GhostRunSA.v1, GhostRunSA.ini) from the folder.
-Quick test without anyone else: press F8 in gameplay for a one-PC demo
-(a second runner P2 appears next to you), F8 again to stop.
+Quick test without anyone else: press F4 in gameplay and choose
+"Demo room (solo test)". A second runner P2 appears next to you.
+Choose "Leave room" in F4 to stop.
 
 Join a friend's room
 1. Copy the room code your friend sent you (it starts with GR2-).
-2. In GTA, during gameplay (not in the menu), press Shift+F8.
-   The screen says "Room code saved".
-3. Press F8. You see JOINING ROOM..., then your name and JOINED.
+2. In GTA, during gameplay (not in the pause menu), press F4 and
+   choose "Join copied room code" with Enter.
+3. You see JOINING ROOM..., then your name and JOINED.
    No router or firewall settings are needed.
 
 Host a room yourself (in gameplay, disconnected):
-  Host:  set [Host] Relay= (or nothing for LAN), press Ctrl+Shift+F8 twice.
-         The room code is copied to the clipboard and saved in
-         GhostRunRoomCode.txt. Share it privately; it works like a password.
-  Guest: copy the room code, press Shift+F8, then F8 to join.
+  Host:  set [Host] Relay= (or nothing for LAN), then F4 > "Create new
+         room". You host it at once. The room code is copied to the
+         clipboard and saved in GhostRunRoomCode.txt ("Copy room code" in
+         F4 copies it again). Share it privately; it works like a password.
+  Guest: copy the room code, then F4 > "Join copied room code".
 
 Optional scripts (PowerShell, same result as the steps above, plus
 file checks and an automatic backup):
@@ -163,22 +165,24 @@ file checks and an automatic backup):
   powershell -ExecutionPolicy Bypass -File .\\rollback.ps1 -GameDir "C:\\path\\to\\gta"
 
 Controls
-F8   connect / leave          Shift+F8  use a copied room code
-Ctrl+Shift+F8 (twice)  host: create a new room
-F4   segment menu (F6 inside: mission order)
-F11  prepare slot 8           Ctrl+F11  host: share own save (slot 1-7)
-F9   ready / unready          F10  host: start countdown
-Ctrl+F10  host: reset race    Ctrl+F9   manual finish
-F5/F6  record / play ghost    F7   HUD    Shift+F7  details
+F4         open / close the GhostRun menu (everything is in there)
+F9         ready / unready          F10   host: start the countdown
+In the menu: Up / Down select, Enter choose, Left / Right change,
+Backspace back, Shift + Left / Right steps of ten.
+Mission order (F4 > Segment setup > Order): Enter picks up a mission
+to move it, Insert adds, Delete removes.
 
-Load slot 8 through GTA's Load Game menu after F11, then press F9.
+Race: F4 > Segment setup, pick the segment, Enter prepares slot 8.
+Load slot 8 through GTA's Load Game menu, then press F9.
+When you finish you see your time and place; when everyone is done a
+results table appears (F4 closes it).
 Internet rooms go through the host's relay: no router port forwarding.
 
 If joining fails
 - "CLOCKS DIFFER BY .. S": Windows Settings > Time & language >
   Date & time > Sync now, on both PCs. Clocks must agree within 10 s.
-- "NO ANSWER. HOST ONLINE?": the host must press F8 after creating the
-  room, and you need their newest room code.
+- "NO ANSWER. IS THE HOST ONLINE?": the host must be in the room (F4 >
+  Reconnect to last room), and you need their newest room code.
 - "RELAY NOT ANSWERING": the relay is down or blocked; try again later.
 - LAN rooms (no Relay=): the host's Windows Firewall must allow inbound
   UDP 29570 on a Private network.

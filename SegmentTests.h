@@ -1,5 +1,6 @@
 #pragma once
 #include "Segment.h"
+#include "Menu.h"
 #include <cassert>
 #include <string>
 #include <iostream>
@@ -11,48 +12,75 @@ inline void testOrderMenu()
     using namespace ghost;
     using M=SegmentMenu;
     M host;
+    MainMenu ui;
+    MenuContext context{};
+    DWORD now=1000;
+    // Physical keys through the F4 menu, as the plugin passes them on.
     auto key=[&](unsigned k) {
-        host.update(M::menuKeys(k),0,false,{});
+        now+=1000;
+        host.update(ui.update(k&~unsigned(KeyShift),k,now,context,host),0,false,{});
         assert(host.draft.valid());
     };
-    key(M::Menu);
-    key(2); // F6
+    key(KeyMenu);
+    assert(ui.page==MainMenu::Main && ui.focused()==MainMenu::Join);
+    for (int i=0;i<3;++i) key(KeyDown);
+    assert(ui.focused()==MainMenu::SetupItem);
+    key(KeyEnter);
+    assert(ui.page==MainMenu::Setup && host.visible && host.field==1);
+    key(KeyDown);
+    key(KeyDown);
+    assert(host.field==M::orderField);
+    key(KeyEnter);
     assert(host.editingOrder && !host.draft.order.count);
-    key(M::Down);
-    key(4); // F7
+    key(KeyDown);
+    key(KeyDelete);
     assert((host.draft.order==StoryOrder{3,{2,4,5}}));
-    key(M::Ctrl|M::Down);
+    key(KeyEnter);
+    assert(ui.grabbed);
+    key(KeyDown);
+    key(KeyEnter);
+    assert(!ui.grabbed);
     assert((host.draft.order==StoryOrder{3,{2,5,4}}) && strstr(host.orderWarning(),"prerequisites"));
-    key(1); // F5
+    key(KeyInsert);
     assert((host.draft.order==StoryOrder{4,{2,5,4,6}}));
-    key(M::Left);
+    key(KeyLeft);
     assert((host.draft.order==StoryOrder{4,{2,5,4,3}}));
-    key(M::Ctrl|4);
-    assert(!host.draft.order.count && !host.step);
-    key(2);
+    key(KeyBack);
+    assert(!host.editingOrder && host.visible && host.field==M::orderField);
+    key(KeyDelete);
+    assert(!host.draft.order.count);
     host.draft={46,47,0,Story};
-    key(2);
-    key(1);
-    // 46-47 holds the Jizzy cutscene step; F5 adds Jizzy after it.
+    key(KeyEnter);
+    assert(host.editingOrder);
+    key(KeyInsert);
+    // 46-47 holds the Jizzy cutscene step; Insert adds Jizzy after it.
     assert((host.draft.order==StoryOrder{2,{47,48}}) && host.step==1);
-    key(M::Left);
+    key(KeyLeft);
     assert(host.draft.order.ids[1]==45 && strstr(host.orderWarning(),"already"));
-    for (unsigned i=2;i<missionCount;++i) key(1);
+    for (unsigned i=2;i<missionCount;++i) key(KeyInsert);
     const auto full=host.draft;
     assert(full.order.count==missionCount);
-    key(1);
-    key(M::Right|M::Fast);
+    key(KeyInsert);
+    key(KeyRight|KeyShift);
     assert(host.draft==full);
-    key(M::Up|M::Fast);
+    key(KeyUp|KeyShift);
     assert(host.step==int(missionCount)-11);
     host.update(M::Remove,0,true,{});
     assert(host.draft==full);
-    key(2);
-    key(M::Right);
-    key(M::Right);
+    key(KeyBack);
+    key(KeyUp);
+    key(KeyUp);
+    assert(host.field==0);
+    key(KeyRight);
+    key(KeyRight);
     assert(host.draft.activity==Taxi && !host.draft.order.count);
-    key(2);
-    assert(!host.editingOrder);
+    key(KeyDown);
+    key(KeyDown);
+    assert(host.field!=M::orderField);
+    key(KeyBack);
+    assert(ui.page==MainMenu::Main && !host.visible && !host.editingOrder);
+    key(KeyMenu);
+    assert(!ui.open());
 
     M guest;
     guest.update(M::Menu,1,false,full);

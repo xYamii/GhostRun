@@ -54,7 +54,7 @@ inline WeaponChoice equippedWeapon()
 enum class WeaponStatus { Ready, Loading, Unavailable };
 
 // Check every selected slot before making any inventory changes. Request
-// models only for an F11-confirmed local load, never for a received pose.
+// models only for a locally confirmed load, never for a received pose.
 template<class Calls=WeaponCalls>
 inline WeaponStatus checkWeapons(uintptr_t ped,const Loadout& items,bool preload)
 {

@@ -457,9 +457,8 @@ struct Board
             if (row.slot==local && (route.autoFinish || row.progress.manual) && row.progress.completed==route.count)
             {
                 const auto t=row.progress.split;
-                sprintf_s(finish,"%s  %02lu:%02lu.%03lu%s",row.progress.manual ? "MANUAL" : "FINISH",
-                    t/60000,t/1000%60,t%1000,
-                    local==0 ? "  CTRL+F10 RESET" : "");
+                sprintf_s(finish,"%s  %02lu:%02lu.%03lu",row.progress.manual ? "MANUAL" : "FINISH",
+                    t/60000,t/1000%60,t%1000);
             }
         }
     }

@@ -3,6 +3,8 @@
 #include "Overlay.h"
 #include "Invite.h"
 #include "Radar.h"
+#include "Menu.h"
+#include "Results.h"
 #include <memory>
 #include <thread>
 
@@ -53,7 +55,7 @@ inline uintptr_t localCar(WORD model, Sample& car)
     return 0;
 }
 
-// F8 reads the room file on a worker thread: looking up a relay's DNS name
+// Connecting reads the room file on a worker thread: looking up a relay's DNS name
 // can take seconds, and the game must keep running meanwhile. The thread
 // only fills this job; the game thread opens the connection afterwards.
 struct ConfigJob
@@ -99,7 +101,7 @@ class Live
     SplitLog splits;
     RunnerNames names{};
     bool loadingWeapons{};
-    // F8 dropped a custom save. Block a checkpoint-free ready until the
+    // Connecting dropped a custom save. Block a checkpoint-free ready until the
     // user reapplies a segment or toggles the connection again.
     bool dropped{};
     char status[80]{};
@@ -107,10 +109,11 @@ class Live
     radar::Markers markers;
     // This player's name from GhostRunSA.ini, sent with every update.
     RunnerName me{};
-    // Ctrl+Shift+F8 (new room) needs a second press within three seconds.
-    DWORD armedAt{}, joinStarted{};
-    bool armed{};
+    DWORD joinStarted{};
     char noticeText[64]{};
+    // GhostRunLAN.ini and GhostRunRoomCode.txt exist (checked once a second).
+    bool roomFile{}, roomCode{};
+    DWORD filesCheckedAt{};
     static bool beside(HMODULE self,const wchar_t* name,wchar_t (&file)[MAX_PATH])
     {
         const auto n=GetModuleFileNameW(self,file,MAX_PATH);
@@ -133,58 +136,76 @@ class Live
         notice=noticeText;
         noticeAt=now;
     }
-    // Shift+F8 (guest): save the copied room code for joining.
-    // Ctrl+Shift+F8 twice (host): create a new room and copy its code.
-    // Separate keys: the host's own code on the clipboard must never turn
-    // the host into a guest of its own room.
-    void rooms(HMODULE self,DWORD now,bool create)
+    // Join: save the copied room code, then connect. Create: make a new
+    // room and copy its code. The menu asks before a new room replaces an
+    // old one. The host's own code on the clipboard never makes the host
+    // a guest of its own room.
+    bool rooms(HMODULE self,DWORD now,bool create)
     {
-        if (net.online() || pending) { say(now,"Press F8 to leave before changing rooms."); return; }
+        if (net.online() || pending) { say(now,"Leave the room first."); return false; }
         wchar_t lanFile[MAX_PATH]{}, settingsFile[MAX_PATH]{}, codeFile[MAX_PATH]{};
         if (!beside(self,L"GhostRunLAN.ini",lanFile) || !beside(self,L"GhostRunSA.ini",settingsFile) ||
-            !beside(self,L"GhostRunRoomCode.txt",codeFile)) { say(now,"Plugin folder path too long."); return; }
+            !beside(self,L"GhostRunRoomCode.txt",codeFile)) { say(now,"Plugin folder path too long."); return false; }
+        filesCheckedAt=0;
         if (!create)
         {
-            armed=false;
             std::string clip, own;
             invite::Invite code{}, mine{};
             if (!invite::readClipboard(clip) || !invite::unpack(clip,code))
             {
-                say(now,"Copy a room code first. Host: CTRL+SHIFT+F8");
-                return;
+                say(now,"Copy a room code first, then choose Join.");
+                return false;
             }
             const bool same=invite::readFile(codeFile,own) && invite::unpack(own,mine) && mine.secret==code.secret;
             SecureZeroMemory(&mine.secret,sizeof(mine.secret));
             if (same)
             {
                 SecureZeroMemory(&code.secret,sizeof(code.secret));
-                say(now,"That is your own room code. F8 to host.");
-                return;
+                say(now,"That is your own room. Choose Reconnect.");
+                return false;
             }
             const bool saved=invite::writeFile(lanFile,invite::guestConfig(code));
             SecureZeroMemory(&code.secret,sizeof(code.secret));
-            say(now,saved ? "Room code saved. Press F8 to join." : "Could not save the room code.");
-            return;
+            if (!saved) say(now,"Could not save the room code.");
+            return saved;
         }
-        if (!armed || now-armedAt>3000)
-        {
-            armed=true;
-            armedAt=now;
-            say(now,"CTRL+SHIFT+F8 again: new room, old code stops");
-            return;
-        }
-        armed=false;
         invite::Room room;
         const char* error="";
-        if (!invite::create(invite::loadSettings(settingsFile),room,error)) { say(now,error); return; }
+        if (!invite::create(invite::loadSettings(settingsFile),room,error)) { say(now,error); return false; }
         if (!invite::writeFile(lanFile,room.hostConfig) ||
             !invite::writeFile(codeFile,"Room code: "+room.code+"\r\n"))
         {
             say(now,"Could not write the room files.");
+            return false;
+        }
+        say(now,invite::writeClipboard(room.code) ? "Room code copied. Paste it to your friends." :
+            "Room ready. Code in GhostRunRoomCode.txt");
+        return true;
+    }
+    void copyCode(HMODULE self,DWORD now)
+    {
+        wchar_t codeFile[MAX_PATH]{};
+        std::string text;
+        invite::Invite code{};
+        if (!beside(self,L"GhostRunRoomCode.txt",codeFile) || !invite::readFile(codeFile,text) ||
+            !invite::unpack(text,code))
+        {
+            say(now,"No room code found.");
             return;
         }
-        say(now,invite::writeClipboard(room.code) ? "Room code copied. Paste it to friends, F8 to host." :
-            "Room ready. Code in GhostRunRoomCode.txt");
+        std::string value=invite::pack(code);
+        SecureZeroMemory(&code.secret,sizeof(code.secret));
+        say(now,invite::writeClipboard(value) ? "Room code copied." : "Could not copy the room code.");
+        SecureZeroMemory(value.data(),value.size());
+        SecureZeroMemory(text.data(),text.size());
+    }
+    void checkFiles(HMODULE self,DWORD now)
+    {
+        if (filesCheckedAt && now-filesCheckedAt<1000) return;
+        filesCheckedAt=now|1;
+        wchar_t file[MAX_PATH]{};
+        roomFile=beside(self,L"GhostRunLAN.ini",file) && GetFileAttributesW(file)!=INVALID_FILE_ATTRIBUTES;
+        roomCode=beside(self,L"GhostRunRoomCode.txt",file) && GetFileAttributesW(file)!=INVALID_FILE_ATTRIBUTES;
     }
     std::shared_ptr<ConfigJob> pending;
     RelayConfig::Transport pendingTransport=RelayConfig::automatic;
@@ -204,14 +225,14 @@ class Live
     {
         if (pending)
         {
-            // F8 while connecting cancels the lookup.
+            // Cancel while connecting drops the lookup.
             pending.reset();
             failed=false;
             return;
         }
         failed=false;
         // A custom save is published for one connection only. Never
-        // share an offline selection when F8 connects to a new room.
+        // share an offline selection when connecting to a new room.
         dropped=!net.online() && menu.selected.source;
         if (menu.selected.source || menu.draft.source) menu={};
         net.transfer={};
@@ -339,6 +360,7 @@ class Live
 public:
     Board standings;
     SegmentMenu menu;
+    FinishFeed feed;
     StartGate gate;
     bool hooksReady{},loadHook{};
     bool blockingMovement() const { return net.online() && grid.pending(); }
@@ -403,23 +425,59 @@ public:
         if (grid.pending() && loadingWeapons) return "Loading starting weapons";
         if (!net.online()) return nullptr;
         if (!hooksReady) return "Countdown unavailable: hook conflict";
-        if (dropped) return "F8 cleared custom save. F4, CTRL+F11";
+        if (dropped) return "Custom save cleared. Share it again in F4.";
         if (menu.mismatch) return "Route mismatch. Match host ASI and pack.";
         if (!lobby.active() && menu.selected.first)
         {
             if (!loadHook) return "Save hook unavailable";
             if (!menu.confirmed) return menu.selected.source ?
-                (net.slot>0 ? "Host shared a save: F4 then F11 to download" : "F4 to review the selected save") :
-                "F4 then F11 to prepare slot 8";
+                (net.slot>0 ? "Host shared a save. Get it in F4 > Segment setup" : "Review the save in F4 > Segment setup") :
+                "Prepare slot 8 in F4 > Segment setup";
             if (grid.pending()) return "Waiting for the fade to clear";
-            if (!grid.held()) return "Load slot 8 before F9";
+            if (!grid.held()) return "Load slot 8 in GTA, then F9";
         }
-        if (!lobby.active() && needsApproval()) return "F4 then F11 to accept settings";
+        if (!lobby.active() && needsApproval()) return "Accept the settings in F4 > Segment setup";
         if (gate.failed) return net.slot ? "Start missed. Wait for host reset." :
-            "Start missed  CTRL+F10 RESET";
+            "Start missed. Reset the race in F4.";
         return standings.finish[0] ? standings.finish : lobby.label();
     }
     const char* label() const { return status; }
+    MenuContext context(const Replay& replay,bool hud,bool details) const
+    {
+        MenuContext c{};
+        c.link=pending || net.joining() ? MenuContext::Connecting :
+            net.online() ? MenuContext::Online : MenuContext::Offline;
+        c.host=net.slot==0;
+        c.roomFile=roomFile;
+        c.roomCode=roomCode;
+        c.racing=lobby.active();
+        c.ready=lobby.isReady();
+        c.canReady=hooksReady && !dropped && !menu.mismatch && !needsApproval() &&
+            (!menu.selected.first || grid.held());
+        c.canStart=lobby.startable();
+        if (lobby.inRace() && menu.selected.first)
+        {
+            const Route route(menu.selected);
+            c.finishable=!route.autoFinish || route.activity==RaceWin;
+        }
+        c.results=feed.results;
+        c.resultsShown=feed.results && feed.shown;
+        c.recording=replay.mode==Replay::Recording;
+        c.playing=replay.mode==Replay::Playing;
+        c.take=replay.duration()!=0;
+        c.hud=hud;
+        c.details=details;
+        const auto& s=menu.selected;
+        if (s.order.count) sprintf_s(c.segment,"%u custom splits",unsigned(s.order.count));
+        else if (s.activity==RaceWin)
+        {
+            const auto* event=raceEvent(s.last);
+            strcpy_s(c.segment,event ? event->title : "Any race win");
+        }
+        else if (s.activity) sprintf_s(c.segment,"%s  %u",goals[s.activity].name,unsigned(s.last));
+        else if (s.first) sprintf_s(c.segment,"%03u - %03u%s",unsigned(s.first),unsigned(s.last),s.satchel ? "  Satchel" : "");
+        return c;
+    }
     void drawRadar(DWORD now) const noexcept { radar::draw(markers,now); }
     template<class Calls=WeaponCalls>
     void frame(HMODULE self, DWORD now, unsigned pressed, const Sample& viewer, uintptr_t entity,
@@ -429,11 +487,18 @@ public:
         {
             standings={};
             const bool native=!entity;
-            if (pressed & 8)
-            {
-                if (pressed & SegmentMenu::Fast) rooms(self,now,(pressed & SegmentMenu::Ctrl)!=0);
-                else toggle(self);
-            }
+            checkFiles(self,now);
+            // Join and Create connect at once; keep their message on screen.
+            auto connect=[&] {
+                const char* keep=notice;
+                toggle(self);
+                if (keep) { notice=keep; noticeAt=now; }
+            };
+            if (pressed & CmdJoin) { if (rooms(self,now,false)) connect(); }
+            else if (pressed & CmdCreate) { if (rooms(self,now,true)) connect(); }
+            else if (pressed & CmdConnect) toggle(self);
+            if (pressed & CmdCopyCode) copyCode(self,now);
+            if (pressed & CmdResults) feed.toggle();
             if (pending && pending->finished()) finishConnect();
             if (net.online()) net.poll(now);
             if (net.joining())
@@ -446,8 +511,8 @@ public:
                     clockWarning(now,status);
                     return;
                 }
-                strcpy_s(status,net.relayQuiet(now) ? "RELAY NOT ANSWERING   F8 CANCEL" :
-                    now-joinStarted<10000 ? "JOINING ROOM...   F8 CANCEL" : "NO ANSWER. HOST ONLINE? F8 CANCEL");
+                strcpy_s(status,net.relayQuiet(now) ? "RELAY NOT ANSWERING" :
+                    now-joinStarted<10000 ? "JOINING ROOM..." : "NO ANSWER. IS THE HOST ONLINE?");
                 return;
             }
             joinStarted=0;
@@ -467,7 +532,7 @@ public:
             const Segment remote=net.slot>0 && (host.active(now) || lobby.inRace() || grid.held() || grid.pending()) ?
                 host.current.control.segment : Segment{};
             // If the host changes the selection on the exact keypress frame,
-            // require a new local F11 press after the new checkpoint was drawn.
+            // require a new local Enter press after the new checkpoint was drawn.
             if (net.slot>0 && !(remote==menu.selected))
             {
                 pressed&=~unsigned(SegmentMenu::Apply);
@@ -513,19 +578,18 @@ public:
                         "Practice settings applied" : "Practice settings failed. Reload slot 8.";
                     noticeAt=now;
                 }
-                strcpy_s(status,pending ? (now-pendingSince<8000 ? "CONNECTING...   F8 CANCEL" :
-                    "RELAY LOOKUP SLOW. CHECK NAME   F8 CANCEL") :
-                    failed ? "F8 FAILED: CHECK ROOM FILE OR RELAY" : "");
+                strcpy_s(status,pending ? (now-pendingSince<8000 ? "CONNECTING..." :
+                    "RELAY LOOKUP SLOW. CHECK THE NAME") :
+                    failed ? "CONNECT FAILED: CHECK ROOM FILE OR RELAY" : "");
                 return;
             }
             cache.beginLiveFrame();
-            const bool ctrl=(pressed&32) && GetAsyncKeyState(VK_CONTROL)<0;
             const bool canReady=hooksReady && !native && !dropped && !menu.mismatch && !needsApproval() &&
                 (!menu.selected.first || grid.held());
             const bool counting=lobby.active() && !lobby.inRace();
-            const bool manual=(pressed&SegmentMenu::Ctrl) && (pressed&16);
-            auto control=lobby.update(now,net.slot,net.tracks,canReady && !manual && (pressed&16)!=0,
-                canReady && (pressed&32)!=0 && !ctrl,ctrl || changed,canReady,menu.selected);
+            const bool manual=(pressed&CmdFinish)!=0;
+            auto control=lobby.update(now,net.slot,net.tracks,canReady && (pressed&CmdReady)!=0,
+                canReady && (pressed&CmdStart)!=0,(pressed&CmdReset)!=0 || changed,canReady,menu.selected);
             if (counting && !lobby.active() && !notice)
             {
                 notice="Start cancelled. Check roster and ready up.";
@@ -569,6 +633,7 @@ public:
                 standings.rank();
                 standings.compare(splits,control.epoch);
                 tracker.trace(standings.diagnostic);
+                feed.update(now,standings,control.epoch);
             }
             if (net.due(now))
             {
@@ -595,7 +660,7 @@ public:
                 auto& peer=net.tracks[i];
                 if (!peer.active(now)) continue;
                 ++online;
-                // F7 hides tags and the HUD; the radar arrows go with them.
+                // Hiding the HUD hides tags too; the radar arrows go with them.
                 if (hud && peer.current.actor.area==viewer.area) markers.add(peer.pose(now),i);
                 if (peer.current.actor.area!=viewer.area ||
                     !bounded(peer.current.actor.position+viewer.position*-1,drawRange)) continue;
@@ -613,7 +678,7 @@ public:
             }
             char label[16]{};
             runnerLabel(shown,net.slot,label);
-            sprintf_s(status,"%s   %s   %d ONLINE   F4",label,
+            sprintf_s(status,"%s   %s   %d ONLINE",label,
                 mirror.active() ? "DEMO" : net.slot==0 ? "HOST" : net.tracks[0].active(now) ? "JOINED" : "WAIT",online);
             if (net.overTcp()) strcat_s(status,"   TCP");
             else if (net.relayQuiet(now)) strcat_s(status,"   NO RELAY");

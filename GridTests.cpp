@@ -114,8 +114,8 @@ static void testConfigJob()
     puts("Room file loads on a worker thread, cancel and failure passed");
 }
 
-// The real in-game path: Shift+F8 twice creates a LAN room, F8 hosts; a
-// second Live saves the room code and joins with F8. Both run frame().
+// The real in-game path through the F4 menu commands: Create makes a LAN
+// room and hosts it; a second Live joins with the copied code. Both run frame().
 static lan::Live hostGame, guestGame;
 static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
 {
@@ -129,7 +129,7 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     auto write=[](const std::wstring& path,const std::string& text) { assert(lan::invite::writeFile(path.c_str(),text)); };
     const int port=40000+int(GetCurrentProcessId()%9000);
     write(settings,"[Player]\r\nName=Jeff\r\n[Host]\r\nAddress=127.0.0.1\r\nPort="+std::to_string(port)+"\r\n");
-    const unsigned f8=8, shiftF8=8|SegmentMenu::Fast, create=shiftF8|SegmentMenu::Ctrl;
+    const unsigned f8=CmdConnect, join=CmdJoin, create=CmdCreate;
     // A stale room code on the host's clipboard must not matter any more.
     {
         lan::invite::Settings old;
@@ -141,17 +141,24 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     auto step=[&](lan::Live& g,DWORD t,unsigned keys) {
         g.frame<TestWeapons>(nullptr,t,keys,viewer,ped,overlay,replay,true);
     };
+    auto hosting=[&](DWORD& t) {
+        for (const DWORD end=t+5000;t<end && !strstr(hostGame.label(),"HOST");t+=50) { step(hostGame,t,0); Sleep(5); }
+        assert(strstr(hostGame.label(),"HOST"));
+    };
     step(hostGame,20000,create);
-    step(hostGame,20100,0);
-    step(hostGame,20200,create);
     assert(GetFileAttributesW(lan.c_str())!=INVALID_FILE_ATTRIBUTES);
-    // Shift+F8 on the host with its own fresh code copied: refused.
-    step(hostGame,20250,shiftF8);
-    assert(strstr(hostGame.raceLabel(),"your own room code"));
-    step(hostGame,20300,f8);
-    DWORD t=20350;
-    for (;t<25000 && !strstr(hostGame.label(),"HOST");t+=50) { step(hostGame,t,0); Sleep(5); }
-    assert(strstr(hostGame.label(),"HOST"));
+    assert(strstr(hostGame.raceLabel(),"Room code copied"));
+    DWORD t=20050;
+    hosting(t);
+    // Join on the host with its own fresh code copied: refused.
+    step(hostGame,t,join);
+    assert(strstr(hostGame.raceLabel(),"Leave the room first"));
+    step(hostGame,t+50,f8);
+    step(hostGame,t+100,join);
+    assert(strstr(hostGame.raceLabel(),"your own room") && !strstr(hostGame.label(),"HOST"));
+    step(hostGame,t+150,f8);
+    t+=200;
+    hosting(t);
     // The guest copies the code (the file holds "Room code: GR2-...").
     char text[512]{};
     HANDLE h=CreateFileW(codeFile.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
@@ -162,8 +169,7 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     // The guest's PC has its own folder: no host code file, its own name.
     DeleteFileW(codeFile.c_str());
     write(settings,"[Player]\r\nName=Kacper\r\n");
-    step(guestGame,t,shiftF8);
-    step(guestGame,t+50,f8);
+    step(guestGame,t,join);
     for (t+=100;t<35000 && !strstr(guestGame.label(),"JOINED");t+=50)
     {
         step(hostGame,t,0);
@@ -176,7 +182,7 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     step(guestGame,t,f8);
     if (hadClip) lan::invite::writeClipboard(saved);
     for (const auto& f:{lan,settings,codeFile}) DeleteFileW(f.c_str());
-    puts("Room code in game: Shift+F8 host, code import, F8 join passed");
+    puts("Room code in game: create and host, own code refused, join passed");
 }
 
 int main()
@@ -326,12 +332,12 @@ int main()
     frame(12250,8);
     frame(12300,16);
     for(DWORD t=12350;t<=12800;t+=50) frame(t);
-    assert(!game.menu.selected.first && strstr(game.raceLabel(),"CTRL+F11"));
+    assert(!game.menu.selected.first && strstr(game.raceLabel(),"Custom save cleared"));
     assert(!strstr(game.raceLabel(),"F10 START") && !game.frozen(12850));
     frame(12850,8);
     frame(12900,8);
     for(DWORD t=12950;t<=13300;t+=50) frame(t);
-    assert(!strstr(game.raceLabel(),"CTRL+F11"));
+    assert(!strstr(game.raceLabel(),"Custom save cleared"));
     puts("Grid smoke passed");
     testRoomCodeInGame(viewer,ped);
 }

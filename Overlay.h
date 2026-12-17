@@ -142,10 +142,11 @@ public:
     // Room roster for ghost tags. Empty names fall back to P1 through P8.
     RunnerNames names{};
     void toggleDetails() { panel.details=!panel.details; }
+    bool detailsOn() const { return panel.details; }
     void draw(IDirect3DDevice9* dev, const Replay& replay, DWORD now,
               const Sample& player, const Sample* ghost, bool hud, const Models& models,
               const char* network=nullptr, int runner=0, const char* race=nullptr,
-              const SegmentMenu* menu=nullptr, const Board* board=nullptr)
+              const MenuView* view=nullptr, const Board* board=nullptr)
     {
         count = 0;
         unsigned vertices=0;
@@ -162,12 +163,21 @@ public:
                 ghostWire(*ghost);
         }
         auto fill=[this](int x,int y,int w,int h,DWORD c){ rect(x,y,w,h,c); };
-        if (menu && menu->visible)
-            panel.drawMenu(*menu,fill);
+        const auto* main=view ? view->main : nullptr;
+        if (main && main->page==MainMenu::Setup && view->segment && view->segment->visible)
+            panel.drawMenu(*view->segment,fill,main->grabbed);
+        else if (main && main->page==MainMenu::Main && view->context)
+            panel.drawMain(*main,*view->context,now,network,race,fill);
         else if (hud)
             panel.drawPanel(replay,now,player,vertices ? (depth ? "MESH" : "FLAT") :
                 ghost ? "WIRE" : "",network,race,fill,board,
                 panel.details ? equippedWeapon() : WeaponChoice{});
+        if (view && view->feed)
+        {
+            D3DVIEWPORT9 port{};
+            if (FAILED(dev->GetViewport(&port))) port.Width=1280, port.Height=720;
+            panel.drawFeed(*view->feed,now,int(port.Width),int(port.Height),hud,fill);
+        }
         if (ghost && runner>0 && runner<=8)
         {
             using Project = bool (__cdecl*)(const Position&, Position*, float*, float*, bool, bool);

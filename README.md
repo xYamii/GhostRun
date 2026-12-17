@@ -4,20 +4,49 @@ Win32 local replay and LAN preview for GTA San Andreas 1.0 US. Copy the Release
 ASI next to gta_sa.exe while the game is closed. Launch through DxWnd
 as usual. The plugin checks the US signature and expected Render2dStuff
 call before installing its game-thread callback. A conflicting hook at
-that call site disables this preview. Networking starts only on F8.
+that call site disables this preview. Networking starts only from the F4 menu.
+
+## Controls
+
+Everything is in one menu. **F4** opens and closes it during gameplay.
+While it is open the game ignores your movement keys.
+
+| Key | Action |
+| --- | --- |
+| F4 | Open or close the GhostRun menu; closes the results table |
+| Up / Down | Select a row (hold to repeat) |
+| Enter | Choose. Asks twice before Create new room, Reset race, or Leave room during a race |
+| Left / Right | Change a value (hold to repeat); Shift steps by ten |
+| Backspace | Back one page, or close |
+| F9 | Ready / unready, with or without the menu |
+| F10 | Host: start the countdown |
+
+The menu has four groups. **Room**: Join copied room code, Create new
+room, Reconnect to last room, Copy room code, Leave room. **Race**:
+Segment setup, Ready, Start countdown, Finish now, Reset race, Show
+results. **Ghost**: Record ghost, Play last take. **View**: HUD and
+Details. Rows appear only when they apply. The line under the list
+explains the selected row.
+
+When you finish a race a banner shows your time and place. Other
+runners' finishes appear as short notices at the top. When every
+runner has finished or dropped out, a results table shows place, time
+and gap to the winner (DNF for runners who left). F4 closes it; F4 >
+Show results opens it again until the next race starts.
 
 ## LAN preview
 
-F8 toggles networking during gameplay. With no GhostRunLAN.ini beside
-the ASI, F8 starts a private one-PC test on 127.0.0.1. Walk or drive and
+With no GhostRunLAN.ini beside the ASI, F4 > Demo room starts a private
+one-PC test on 127.0.0.1. Walk or drive and
 look four world units east for P2. Both players use real encrypted UDP
-sockets. Press F8 again to disconnect. F7 hides tags and the HUD. Shift+F7 toggles debug details.
+sockets. F4 > Leave room disconnects. F4 > HUD hides tags and the HUD;
+Details toggles debug details.
 
 Other players in the same interior show as small coloured arrows on the
 radar and the pause-menu map, pointing where they face, one colour per
 slot (P1 yellow, P2 blue, P3 red, P4 green, P5 purple, P6 orange, P7
-cyan, P8 pink). Players beyond the radar's range sit on its edge. F7
-hides the arrows with the rest of the HUD.
+cyan, P8 pink). Players beyond the radar's range sit on its edge. Turning
+the HUD off hides the arrows with the rest of the HUD.
 
 Remote players' cars use the real model. If no car of that model is near
 you, the plugin loads the model in the background, as GTA does for
@@ -44,14 +73,15 @@ Names are 1 to 12 ASCII characters without parentheses. Everyone sees
 the name each player chose. Equal names get a number in join order,
 for example Jeff and Jeff(2). Names only label the HUD.
 
-1. **Host:** in gameplay, while disconnected, press **Ctrl+Shift+F8** twice
-   within three seconds. The plugin creates a new room, saves your
-   GhostRunLAN.ini and GhostRunRoomCode.txt, and copies the room code
-   (`GR2-…`) to the clipboard. Press F8 to host.
+1. **Host:** in gameplay, while disconnected, open F4 and choose **Create
+   new room** (Enter twice if you already have a room). The plugin
+   creates a new room, saves your GhostRunLAN.ini and
+   GhostRunRoomCode.txt, copies the room code (`GR2-…`) to the clipboard
+   and starts hosting. **Copy room code** copies it again later.
 2. Paste the room code to your friends, for example in a private group
    chat. Everyone with the code can join, so treat it like a password.
-3. **Guest:** copy the room code, go into gameplay while disconnected and
-   press **Shift+F8** ("Room code saved"), then **F8**. The host (or the
+3. **Guest:** copy the room code, go into gameplay while disconnected,
+   open F4 and choose **Join copied room code**. The host (or the
    relay) gives you the next free seat; the HUD shows JOINING ROOM until
    then. Up to seven guests.
 
@@ -59,8 +89,9 @@ The host needs no router port forwarding: Internet rooms only make
 outgoing connections to the relay. Creating a new room replaces your
 GhostRunLAN.ini, and the old code stops working. room.py still makes
 per-seat INIs when you want each guest to hold only their own key.
-Relay names are looked up in the background when F8 connects; the HUD
-shows CONNECTING... and F8 cancels a slow lookup.
+Relay names are looked up in the background while connecting; the HUD
+shows CONNECTING... and F4 > Cancel connecting stops a slow lookup.
+**Reconnect to last room** uses the room you last created or joined.
 
 Packets older or newer than 10 s are refused, so all PCs need roughly
 correct Windows clocks. When a room member's packets are genuine but
@@ -93,20 +124,20 @@ show as P1 to P8.
 2. Give each guest only their own guest-N/GhostRunLAN.ini in private.
    Each guest puts that file beside their ASI. Slot 0 displays as P1,
    guest-1 as P2 and so on. Never share the whole room folder.
-3. Load into gameplay, then press F8 on each PC. The host listens on
+3. Load into gameplay, then choose F4 > Reconnect to last room on each PC. The host listens on
    the chosen address at UDP 29570 by default. Change it with --port.
    Keep the PCs' clocks within ten seconds of one another. The host
    needs to stay in active gameplay. Leaving, pausing or losing focus
    for two seconds can cause a runner to disappear until updates resume.
 4. Check the online count. Runners appear within 300 m in the
    same area. Try vehicle entry, F1 playback, leaving and rejoining.
-   F8 leaves. Rename or move the INI while disconnected to use loopback.
+   F4 > Leave room leaves. Rename or move the INI while disconnected to use the demo.
 
 Use a fresh room for each group. Configuration files contain bearer keys.
 Each guest has a distinct AES-256-GCM key shared with the host. The host
 validates and relays snapshots. Participants can misrepresent their own
 state and the host controls relayed data. Freshness uses timestamps with
-a ten-second window and a per-runner high-water mark that survives F8
+a ten-second window and a per-runner high-water mark that survives
 reconnects until GTA closes, so captured packets cannot be replayed.
 This prototype has no anti-cheat or matchmaking. Never port-forward the
 host's UDP port. For players on different networks use the relay below.
@@ -148,7 +179,7 @@ splits and shared saves stay AES-256-GCM encrypted between host and guest.
    whatever they have, and one room can mix both, because the relay
    routes by token, not address.
 
-3. Hand out the INIs exactly as for LAN rooms and press F8 in gameplay.
+3. Hand out the INIs exactly as for LAN rooms and choose F4 > Reconnect to last room in gameplay.
    The host announces the room to the relay about once a second.
 
 Relay access uses separate 128-bit tokens in the INIs. The room ID commits
@@ -176,29 +207,30 @@ Position, orientation, area, vehicle entry and compressed CJ transforms
 are sent at up to 20 Hz. Custom saves are shared only by explicit request.
 Geometry stays local. A matching
 local vehicle or CJ mesh must be available, otherwise an outline is used.
-The LAN renderer keeps its own mesh cache, separate from F5 recordings.
+The LAN renderer keeps its own mesh cache, separate from ghost recordings.
 
 ## Practice segments
 
 For the **V1** option, run `python catalogue.py --pack build/GhostRunSA.v1` from the repository
 after building. The output must be a new file. Copy it beside GhostRunSA.asi
 on each PC. The pack contains 131 unmodified V1 checkpoints in catalogue
-order. F11 checks all 131 blocks against their built-in SHA-256 digests
+order. Preparing slot 8 checks all 131 blocks against their built-in SHA-256 digests
 before opening slot 8 for writing. Run the tests from build with the pack present to
 exercise slot switching and protection in a temporary directory.
 
-1. In gameplay press F4. Offline and host users can edit the route, first
-   checkpoint and finish. Up/Down selects a field, Left/Right changes it,
-   and Shift jumps ten entries. This overlay does not pause GTA or
-   intercept game controls. Choose a safe place before opening it.
-2. F11 prepares slot 8 and publishes a changed segment to connected guests,
-   clearing readiness. F4 closes the menu and discards unapplied changes.
-   Guests see the host's selection and must press F11 themselves. Each
-   PC reads V1 checkpoints from its own pack.
+1. In gameplay press F4 and choose **Segment setup**. Offline and host
+   users can edit the route, first checkpoint and finish. Up/Down selects
+   a row, Left/Right changes it, and Shift jumps ten entries. This menu
+   does not pause GTA, but your movement keys are ignored while it is
+   open. Choose a safe place before opening it.
+2. Enter prepares slot 8 and publishes a changed segment to connected
+   guests, clearing readiness. Backspace or F4 leaves and discards
+   unapplied changes. Guests see the host's selection and press Enter in
+   Segment setup themselves. Each PC reads V1 checkpoints from its own pack.
 3. GhostRunSA creates slot 8 if empty. It replaces only a known V1
    checkpoint or an unchanged custom copy it previously prepared.
    Unknown or modified saves are protected.
-   For a timed run, connect with F8 before loading. Use GTA's Load Game
+   For a timed run, join the room before loading. Use GTA's Load Game
    menu to load slot 8 on each machine. A save title can be the previous
    mission, for example Big Smoke for Ryder. GhostRunSA checks the slot
    name and the SHA-256 of the bytes from GTA's open save stream.
@@ -206,11 +238,11 @@ exercise slot switching and protection in a temporary directory.
    scripts run until the view clears, then gameplay freezes. F9 toggles
    readiness. Unreadying or cancelling keeps everyone at the start.
    F10 starts the countdown once all runners are ready. GO releases everyone.
-   F8 disconnects and releases the hold. After disconnecting or resetting a
+   Leaving the room releases the hold. After disconnecting or resetting a
    started race, reload slot 8 before readying up. Offline practice and
    races without a selected checkpoint remain free to move before countdown.
    Enter mission markers normally. Every main checkpoint ends on an
-   automatic split; Ctrl+F9 is only needed for a repeat tournament win.
+   automatic split; F4 > Finish now is only needed for a repeat tournament win.
 
 If the fade never clears within 15 seconds or the grid loses visible
 gameplay for three seconds, the plugin releases controls and clears
@@ -224,20 +256,22 @@ Save normally in **slot 1–7** on the host. Pick a save with the desired
 mission or activity available. A custom start works without the V1 pack.
 The plugin leaves the source alone and uses slot 8 for practice.
 
-1. For a timed run, press F8 first. Open F4 and move up twice from Start
-   to **Save**. Choose **My slot** and its number. Choose a Route and Goal
+1. For a timed run, join or create the room first. Open F4 > Segment
+   setup and move up to **Save**, the top row. Choose **My slot** and its number. Choose a Route and Goal
    or the first and last story missions. These mission numbers tell the
    timer what to expect. They do not unlock missions or change the spawn.
-2. The host presses **Ctrl+F11** to prepare slot 8 and offer a snapshot
-   to the room. Offline practice uses F11 and has no sharing. A new
-   connection clears custom selections. Reapply to share a newer version.
-   After F8 the HUD shows **F8 cleared custom save** and F9 stays blocked
-   until you reapply with F4 and Ctrl+F11, then reload slot 8. Press F8
-   twice to race without a checkpoint instead.
-3. Each guest opens F4 and presses **F11** to request the full save into
-   memory. Wait for **Prepare local slot 8**, then press **F11 again** to
-   write the verified copy. Guests can skip the download or leave with F8
-   after closing F4. The one-PC demo mirrors P1 and skips the download.
+2. The host presses Enter on **Share my save and prepare slot 8** to
+   prepare slot 8 and offer a snapshot to the room. Offline practice
+   prepares slot 8 without sharing. A new connection clears custom
+   selections. Reapply to share a newer version. After joining or leaving
+   a room the HUD shows **Custom save cleared** and F9 stays blocked until
+   you share it again, then reload slot 8. Leave and rejoin to race
+   without a checkpoint instead.
+3. Each guest opens F4 > Segment setup and presses Enter to request the
+   full save into memory. Wait for **Prepare local slot 8**, then press
+   **Enter again** to write the verified copy. Guests can skip the
+   download or leave the room. The one-PC demo mirrors P1 and skips the
+   download.
 4. Compare the eight digits beside the save on each PC. Close F4, load
    slot 8 through GTA, then ready with F9. P1 presses F10 for the countdown.
    Enter the mission or start the activity after GO.
@@ -253,8 +287,9 @@ Replacing slot 8 yourself can cause the next preparation to be blocked.
 
 ## Pick individual story splits
 
-Open F4, choose Main or Satchel and pick the starting save. Press **F6**
-inside F4 to see the timed missions in the current range. The number on
+Open F4 > Segment setup, choose Main or Satchel and pick the starting
+save. Select the **Order** row and press Enter to see the timed missions
+in the current range. The number on
 the left is the split position. The number on the right is the mission's
 canonical checkpoint. Guests can scroll the host's list. Only the host
 or an offline player can edit it before a race.
@@ -264,17 +299,16 @@ or an offline player can edit it before a race.
 | Up / Down | Select a split |
 | Left / Right | Choose a different mission, skipping duplicates |
 | Shift + arrow | Jump ten positions or choices |
-| Ctrl + Up / Down | Move the selected split |
-| F5 | Insert the next unused mission after the selection |
-| F7 | Remove the selected split while keeping at least one |
-| Ctrl + F7 | Restore the Start to Finish range |
-| F6 | Return to setup with edits pending |
+| Enter | Pick up the selected split; Up / Down moves it; Enter drops it |
+| Insert | Insert the next unused mission after the selection |
+| Delete | Remove the selected split while keeping at least one |
+| Backspace | Return to setup with edits pending |
 
-The first edit creates a custom list. Its last split becomes the automatic
-finish. Press **F6** to return, then **F11** to apply, or **Ctrl+F11** to
-share a personal save as host. Closing F4 before applying discards edits.
-Changing to a side activity clears the draft list. Outside F4 the usual
-recording, playback and HUD keys still work.
+On the setup page, Delete on the **Order** row restores the Start to
+Finish range. The first edit creates a custom list. Its last split
+becomes the automatic finish. Press Backspace to return, then Enter to
+apply (or share a personal save as host). Closing F4 before applying
+discards edits. Changing to a side activity clears the draft list.
 
 For example, start with 002 through 005 and remove 003. Ryder, Cleaning
 the Hood and Drive-thru now get timed splits. You still play Tagging up
@@ -309,7 +343,7 @@ six air races, 8-Track, Dirt Track, Kickstart, Blood Bowl, and the
 driving, bike, boat and flight schools. Each splits when its "won" or
 "passed" flag rises during the race, as the SA LiveSplit autosplitter
 splits. A save where the event is already won cannot split again: press
-**Ctrl+F9** at the finish of a repeat win. Standings mark this as manual.
+**F4 > Finish now** at the finish of a repeat win. Standings mark this as manual.
 Agree on a courier location before starting. Activity detection
 is experimental on the target US game and still needs in-game testing.
 
@@ -321,7 +355,7 @@ independently for each runner. The demo P2 repeats P1's progress.
 An amber **+s.mmm** beside a split is that runner's gap to the fastest
 time seen at the same split this race. Each PC builds this from the
 updates it receives, so a split missed during a network gap shows none.
-The host can reset with Ctrl+F10. Shift+F7 shows the observed mission
+The host can reset with F4 > Reset race. F4 > Details shows the observed mission
 script and last pass key while tracking a route.
 
 The 84 entries in Story.h pair mission threads with GTA's latest
@@ -355,10 +389,10 @@ the steps in order. Skipping one can leave the tracker waiting.
 
 ## Starting conditions
 
-F11 prepares the checkpoint. **Offline**, custom settings apply once
+Enter in Segment setup prepares the checkpoint. **Offline**, custom settings apply once
 when the slot 8 fade clears. **Online**, including the one-PC demo,
 settings apply once at GO. Press F9 to ready and F10 to start as host.
-Shift+F7 shows live HP, armour and total ammo when holding a supported
+F4 > Details shows live HP, armour and total ammo when holding a supported
 firearm.
 
 Original preserves the current game value. Left and Right cycle values.
@@ -370,7 +404,7 @@ Game time and weather are never changed. They come from the save, and
 GTA's own weather pattern follows from there, the same on every PC that
 loads the same save.
 
-Each guest must confirm a custom setup locally with F4 and F11 before F9.
+Each guest must confirm a custom setup locally in F4 > Segment setup before F9.
 Retrying a mission does not refill health or reset time. Settings stay in memory and
 are not patched into the V1 save pack.
 
@@ -383,10 +417,10 @@ replaces the draft choices for all five rows. Edit any row to customize it.
 
 - Left/Right cycles the weapons in that slot. Original leaves that slot
   and its ammunition untouched. Other slots and equipment stay unchanged.
-- On a chosen weapon, hold Ctrl with Left/Right to adjust ammo by one,
-  Shift for ten or both for a hundred. The range is 1 to 999 total rounds,
+- On a chosen weapon, hold Shift with Left/Right to adjust ammo by ten.
+  Holding the key repeats. The range is 1 to 999 total rounds,
   including the loaded magazine. Changing weapons selects a default count.
-- F11 confirms the exact list. Changing any item or ammo count requires
+- Enter confirms the exact list. Changing any item or ammo count requires
   every guest to confirm and load slot 8 again.
 
 The plugin requests local models while the checkpoint loads. If a check
@@ -414,12 +448,12 @@ hold stays in place unless the setup changes or the hold times out.
 Guests wait for the host's GO packet. If the first one is lost, the next
 race update can confirm the start. Missing the countdown, falling over
 1.5 seconds behind at GO, or reconnecting mid-race puts a guest in WATCH.
-The host can use Ctrl+F10 to reset. For a started segment, reload slot 8
-before readying again. F8 leaves the room and releases the hold.
+The host can use F4 > Reset race (Enter twice). For a started segment,
+reload slot 8 before readying again. Leaving the room releases the hold.
 
 The top HUD timer follows host elapsed time between network updates.
 Guests can lag by network and frame delay. The clock keeps running through
-failures, replay skips and pauses. A separate timer tracks active F5/F6 takes.
+failures, replay skips and pauses. A separate timer tracks active ghost takes.
 Late joiners see WATCH. The countdown freezes local simulation for ready
 participants until GO. F9 cancels during the countdown. Escape after GO
 still counts against race time, including on guests. A paused or stalled
@@ -427,19 +461,20 @@ game may temporarily disappear from other players' screens.
 
 ## Local recording
 
-During gameplay use F5 to begin or stop a recording, F6 to play from the
-beginning or stop playback, and F7 to toggle the HUD. Recording again
+During gameplay use F4 > Record ghost to begin or stop a recording,
+Play last take to play from the beginning or stop playback, and HUD to
+toggle the HUD. Recording again
 replaces the in-memory take. Closing the game clears it. Sampling targets
 20 Hz, limited by rendered frames, with space for about 30 minutes. The
 clock includes pauses and time spent away from the game.
 
 GTA retains F1 through F3 and its own replay file. While CReplay reports
 playback, the recorder holds the last live pose until gameplay resumes.
-Elapsed time continues. An active F6 ghost keeps playing during a local
+Elapsed time continues. An active ghost playback keeps playing during a local
 native replay using the viewer's last live area, with the HUD hidden.
-The plugin never samples GTA's temporary player. To check a fade skip, start F5
+The plugin never samples GTA's temporary player. To check a fade skip, start a
 recording, perform the usual replay skip, move a few steps, then stop
-with F5 and review with F6. Check that the native replay path is absent.
+it and play it back. Check that the native replay path is absent.
 
 Experimental replay crash workaround for the US executable with the
 redirected DealWithNewPedPacket at 0x156ED70. Both with and without
@@ -451,7 +486,7 @@ The guard now runs silently. Check repeated F1
 entry and exit, CJ's appearance, and control after returning to play.
 Removing the ASI with the game closed disables the workaround.
 
-Walk away from the starting point before playback. Press Shift+F7 and watch the diagnostic HUD
+Walk away from the starting point before playback. Turn on F4 > Details and watch the diagnostic HUD
 line while the recorded runner is on screen.
 
 - MESH means the preview submitted translucent geometry with depth testing.

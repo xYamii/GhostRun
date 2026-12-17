@@ -6,9 +6,9 @@
 #include <string>
 #include <vector>
 
-// In-game rooms without room.py. The host creates a room with Ctrl+Shift+F8 and
+// In-game rooms without room.py. The host creates a room from the F4 menu and
 // sends each guest a private invite code. A guest copies the code and
-// presses Shift+F8 to save it as GhostRunLAN.ini. Codes are bearer secrets
+// chooses Join to save it as GhostRunLAN.ini. Codes are bearer secrets
 // exactly like the INI files: each holds that guest's AES key.
 namespace ghost::lan::invite
 {

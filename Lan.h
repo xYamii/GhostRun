@@ -346,7 +346,7 @@ inline bool hostName(const wchar_t* name)
     }
     return true;
 }
-// Resolve at F8. Windows orders results by RFC 6724, so an IPv6 address is
+// Resolve on connect. Windows orders results by RFC 6724, so an IPv6 address is
 // tried first only when this PC has working IPv6. Blocks briefly on lookup.
 inline bool resolveRelay(const wchar_t* name,int port,SOCKADDR_INET& out)
 {
@@ -537,7 +537,7 @@ class Session
     bool started{};
     DWORD sent{};
     uint64_t serial{};
-    // Highest accepted stamp per runner, kept across F8 reconnects in this
+    // Highest accepted stamp per runner, kept across reconnects in this
     // process so a captured datagram cannot be replayed into a new session
     // during the freshness window.
     uint64_t floor[capacity]{};
@@ -1090,7 +1090,7 @@ public:
     }
 };
 
-// With no room file, F8 creates an ephemeral pair bound only to loopback.
+// With no room file, the demo room creates an ephemeral pair bound only to loopback.
 // The second socket receives P1 through the normal relay and returns P2.
 class Mirror
 {

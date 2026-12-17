@@ -75,7 +75,7 @@ enum Activity : BYTE { Story, Taxi, Vigilante, Firefighter, Trucking, Courier, R
 // autosplitter splits on them. Races are $RACES_WON[i] ($2300+i, CPRACE
 // sets it and the pass key only on a first win); 8-Track and Dirt Track
 // are race indices 25 and 26. Lowrider and the Badlands races are story.
-// A repeat win changes nothing in memory: use Ctrl+F9.
+// A repeat win changes nothing in memory: use Finish now in F4.
 inline constexpr Mission raceEvents[]={
     {1,"CPRACE","","Little Loop",2301,Step::Counter},
     {1,"CPRACE","","Backroad Wanderer",2302,Step::Counter},
@@ -495,15 +495,19 @@ struct SegmentMenu
     bool confirmed{}, editingOrder{};
     int step{};
     int field=1;
-    static constexpr int sourceField=9+int(Loadout{}.size()), fields=sourceField+1;
+    static constexpr int sourceField=9+int(Loadout{}.size()), orderField=sourceField+1, fields=orderField+1;
+    // Rows top to bottom. Up and Down follow this order.
+    static constexpr int layout[]={sourceField,0,1,2,orderField,6,7,8,9,10,11,12,13};
     int downloaded=-1;
     enum Key : unsigned { Menu=64, Up=128, Down=256, Left=512, Right=1024, Apply=2048, Fast=4096, Ctrl=8192,
         Insert=16384, Order=32768, Remove=65536 };
 
-    // Inside F4 the replay and HUD keys operate the list instead.
-    static unsigned menuKeys(unsigned pressed)
+    bool hasOrder() const { return draft.first && !draft.activity; }
+    // Rows shown but not selectable in the current draft.
+    bool skipped(int f) const
     {
-        return (pressed&~63u) | ((pressed&7u)<<14);
+        return Conditions::hidden(f) || (f==1 && draft.source && (draft.activity || draft.order.count)) ||
+            (f==2 && draft.order.count) || (f==orderField && !hasOrder());
     }
 
     const char* orderWarning() const
@@ -594,21 +598,34 @@ struct SegmentMenu
         if ((keys&Order) && draft.first && !draft.activity)
         {
             editingOrder=!editingOrder;
-            if (!editingOrder) field=0;
+            if (!editingOrder) field=orderField;
             step=0;
             return;
         }
         const int move=(keys & Down ? 1 : 0)-(keys & Up ? 1 : 0);
         const int direction=(keys & Right ? 1 : 0)-(keys & Left ? 1 : 0);
         if (editingOrder) { updateOrder(keys,move,direction); return; }
-        if (guest || locked) return;
+        // Guests and locked menus can still move, to review rows and the order.
         if (move)
         {
-            field=(field+move+fields)%fields;
-            while (Conditions::hidden(field) || (field==1 && draft.source && (draft.activity || draft.order.count)) ||
-                   (field==2 && draft.order.count)) field=(field+move+fields)%fields;
+            constexpr int rows=int(std::size(layout));
+            int at=0;
+            while (at<rows && layout[at]!=field) ++at;
+            for (int n=0;n<rows;++n)
+            {
+                at=(at+move+rows)%rows;
+                if (!skipped(layout[at])) break;
+            }
+            field=layout[at];
         }
-        if (!direction) return;
+        if (guest || locked) return;
+        if (field==orderField && (keys&Remove) && draft.order.count)
+        {
+            draft.order={};
+            result=saves::Result::None;
+            return;
+        }
+        if (!direction || field==orderField) return;
         result=saves::Result::None;
         if (field==sourceField)
         {
@@ -683,7 +700,7 @@ struct SegmentMenu
         case saves::Result::Protected: return "Slot 8 protected. No changes made.";
         case saves::Result::Failed: return "Could not write slot 8. Check the save folder.";
         default:
-            if (draft.source && guest) return downloaded==-2 ? "Check failed. F11 to retry." :
+            if (draft.source && guest) return downloaded==-2 ? "Check failed. Enter to retry." :
                 "Only accept saves from a trusted host.";
             if (draft.source) return "The selected source slot stays unchanged.";
             return "Use an empty slot 8 or a practice checkpoint.";

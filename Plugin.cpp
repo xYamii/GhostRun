@@ -20,6 +20,9 @@ namespace
 constexpr uintptr_t render2D = 0x53E230;
 ghost::Replay replay;
 ghost::lan::Live lanGame;
+// F4 menu. F9 and F10 work with or without it.
+ghost::MainMenu ui;
+ghost::MenuContext uiContext;
 HMODULE moduleHandle{};
 ghost::Overlay overlay;
 ghost::Models models;
@@ -48,12 +51,13 @@ void drawPlayback(DWORD now, const ghost::Sample& viewer, bool hud)
     ghost::Sample pose{}, target{};
     const bool visible = replay.pose(now,viewer.area,pose,&target);
     IDirect3DDevice9* device{};
-    const auto* menu=lanGame.menu.visible ? &lanGame.menu : nullptr;
-    if ((!hud && !visible && !menu) || !ghost::readAt(0xC97C28,0,device) || !device)
+    const ghost::MenuView view{&ui,&uiContext,&lanGame.menu,&lanGame.feed};
+    const bool shown=ui.open() || (lanGame.feed.results && lanGame.feed.shown);
+    if ((!hud && !visible && !shown) || !ghost::readAt(0xC97C28,0,device) || !device)
         return;
     if (visible && target.riding)
         overlay.draw(device,replay,now,viewer,&target,false,models);
-    overlay.draw(device,replay,now,viewer,visible ? &pose : nullptr,hud,models,lanGame.label(),0,lanGame.raceLabel(),menu,&lanGame.standings);
+    overlay.draw(device,replay,now,viewer,visible ? &pose : nullptr,hud,models,lanGame.label(),0,lanGame.raceLabel(),&view,&lanGame.standings);
 }
 
 // The timer and simulation get the same decision for this frame. Code pause
@@ -106,7 +110,8 @@ void __cdecl updateGameTimer()
 }
 void __cdecl processGame()
 {
-    ghost::blockMovement(lanGame.blockingMovement(),*reinterpret_cast<volatile WORD*>(0xB73566),[] {
+    // The open menu takes the arrow keys and Enter from the game.
+    ghost::blockMovement(lanGame.blockingMovement() || ui.open(),*reinterpret_cast<volatile WORD*>(0xB73566),[] {
         ghost::pausedStep(freezeFrame,*reinterpret_cast<volatile BYTE*>(0xB7CB48),
             reinterpret_cast<void(__cdecl*)()>(0x53BEE0));
     });
@@ -123,22 +128,20 @@ void __cdecl drawFrame()
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     if (pid != GetCurrentProcessId())
     {
-        previous = 4095;
+        previous = ~0u;
         return;
     }
-    const unsigned keys = (GetAsyncKeyState(VK_F5) < 0 ? 1 : 0) |
-        (GetAsyncKeyState(VK_F6) < 0 ? 2 : 0) | (GetAsyncKeyState(VK_F7) < 0 ? 4 : 0) |
-        (GetAsyncKeyState(VK_F8) < 0 ? 8 : 0) | (GetAsyncKeyState(VK_F9) < 0 ? 16 : 0) |
-        (GetAsyncKeyState(VK_F10) < 0 ? 32 : 0) |
-        (GetAsyncKeyState(VK_F4) < 0 ? 64 : 0) | (GetAsyncKeyState(VK_UP) < 0 ? 128 : 0) |
-        (GetAsyncKeyState(VK_DOWN) < 0 ? 256 : 0) | (GetAsyncKeyState(VK_LEFT) < 0 ? 512 : 0) |
-        (GetAsyncKeyState(VK_RIGHT) < 0 ? 1024 : 0) | (GetAsyncKeyState(VK_F11) < 0 ? 2048 : 0);
-    auto pressed = keys & ~previous;
-    if (GetAsyncKeyState(VK_SHIFT)<0) pressed|=ghost::SegmentMenu::Fast;
-    if (GetAsyncKeyState(VK_CONTROL)<0) pressed|=ghost::SegmentMenu::Ctrl;
+    auto down=[](int key) { return GetAsyncKeyState(key)<0; };
+    using namespace ghost;
+    const unsigned keys = (down(VK_F4) ? KeyMenu : 0) | (down(VK_UP) ? KeyUp : 0) |
+        (down(VK_DOWN) ? KeyDown : 0) | (down(VK_LEFT) ? KeyLeft : 0) | (down(VK_RIGHT) ? KeyRight : 0) |
+        (down(VK_RETURN) ? KeyEnter : 0) | (down(VK_BACK) ? KeyBack : 0) | (down(VK_DELETE) ? KeyDelete : 0) |
+        (down(VK_INSERT) ? KeyInsert : 0) | (down(VK_F9) ? KeyReady : 0) | (down(VK_F10) ? KeyStart : 0);
+    const unsigned pressed = keys & ~previous;
+    const unsigned held = keys | (down(VK_SHIFT) ? KeyShift : 0);
     previous = keys;
     const DWORD now = GetTickCount();
-    // Never sample the temporary replay player. An already playing F6 ghost
+    // Never sample the temporary replay player. An already playing ghost
     // can still draw from its own data, using the last live area and position.
     static ghost::Sample lastLive{};
     BYTE nativeMode{};
@@ -148,6 +151,7 @@ void __cdecl drawFrame()
     if (nativeMode != 0)
     {
         lanGame.menu.visible=false;
+        ui.close();
         replay.nativePlayback(now);
         lanGame.frame(moduleHandle,now,0,lastLive,0,overlay,replay,false);
         drawPlayback(now,lastLive,false);
@@ -157,16 +161,13 @@ void __cdecl drawFrame()
     if (!ghost::sample(0xB7CD98, s, &entity))
         return;
     lastLive = s;
-    if ((pressed&ghost::SegmentMenu::Menu) || lanGame.menu.visible)
-        pressed=ghost::SegmentMenu::menuKeys(pressed);
-    if (pressed & 4)
-    {
-        if (GetAsyncKeyState(VK_SHIFT)<0)
-            overlay.toggleDetails();
-        else
-            hud = !hud;
-    }
-    if (pressed & 1)
+    uiContext=lanGame.context(replay,hud,overlay.detailsOn());
+    const unsigned command=ui.update(pressed,held,now,uiContext,lanGame.menu);
+    if (command & CmdHud)
+        hud = !hud;
+    if (command & CmdDetails)
+        overlay.toggleDetails();
+    if (command & CmdRecord)
     {
         if (replay.mode == ghost::Replay::Recording)
             replay.mode = ghost::Replay::Idle;
@@ -176,7 +177,7 @@ void __cdecl drawFrame()
             recordFrame(now,entity,s,true);
         }
     }
-    else if (pressed & 2)
+    else if (command & CmdPlay)
     {
         if (replay.mode == ghost::Replay::Playing)
             replay.mode = ghost::Replay::Idle;
@@ -185,7 +186,7 @@ void __cdecl drawFrame()
     }
     if (replay.due(now))
         recordFrame(now,entity,s,false);
-    lanGame.frame(moduleHandle,now,pressed,s,entity,overlay,replay,hud);
+    lanGame.frame(moduleHandle,now,command,s,entity,overlay,replay,hud);
     drawPlayback(now,s,hud);
 }
 

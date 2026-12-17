@@ -11,7 +11,7 @@ class Lobby
     static constexpr DWORD readyTimeout=500;
     DWORD epoch{}, start{};
     BYTE runners{}, lastPresent{};
-    bool ready{},running{};
+    bool ready{},running{},canStart{};
     char line[48]{};
 
     void reset(DWORD id)
@@ -30,6 +30,9 @@ public:
     }
     BYTE participants() const { return runners; }
     bool inRace() const { return running; }
+    bool isReady() const { return ready; }
+    // The host could start the countdown now.
+    bool startable() const { return canStart; }
     bool active() const { return runners!=0; }
     void withdraw(int slot)
     {
@@ -107,13 +110,14 @@ public:
             runners=present;
             start=now+3000;
         }
+        canStart=!slot && !runners && all && confirmed==connected;
         const LONG ms=runners ? LONG(now-start) : 0;
         running=runners && ms>=0 && (!slot || clock.elapsed>=0);
         if (!runners && mismatch>=0 && !slot)
             sprintf_s(line,"P%d setup mismatch. Check ASI and pack.",mismatch+1);
         else if (!runners)
-            sprintf_s(line,"F9 %s    %d/%d READY%s",ready ? "UNREADY" : "READY",confirmed,connected,
-                !slot && confirmed==connected && connected>1 ? "  F10 START" : "");
+            sprintf_s(line,"%d/%d READY%s",confirmed,connected,
+                !slot && confirmed==connected && connected>1 ? "  F10 START" : ready ? "  F9 UNREADY" : "  F9 READY");
         else if (!running && ms>=0)
             strcpy_s(line,"WAITING FOR GO");
         else if (ms<0)
@@ -122,7 +126,7 @@ public:
         {
             const bool spectator=!ready || (runners & (1<<slot))==0;
             sprintf_s(line,"%s  %02ld:%02ld.%03ld%s",spectator ? "WATCH" : ms<1000 ? "GO" : "RACE",
-                ms/60000,ms/1000%60,ms%1000,slot ? "" : "  CTRL+F10 RESET");
+                ms/60000,ms/1000%60,ms%1000,"");
         }
         return {epoch,slot ? 0 : ms,BYTE(ready),BYTE(slot ? 0 : runners),
             BYTE(slot && runners && !running && ready),0,slot ? Segment{} : selected,setup};

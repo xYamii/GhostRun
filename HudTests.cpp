@@ -5,7 +5,7 @@
 int main()
 {
     using namespace ghost;
-    static constexpr int w=392,h=4000;
+    static constexpr int w=420,h=6000;
     static DWORD pixels[h][w];
     for (auto& row:pixels)
         for (auto& p:row) p=0x9E835E;
@@ -37,21 +37,26 @@ int main()
         assert(ink>100);
         offset+=bottom;
     };
-    panel("RACE  00:47.297  CTRL+F10 RESET");
-    panel("F9 UNREADY    8/8 READY  F10 START","P1   HOST   8 ONLINE");
+    panel("RACE  00:47.297");
+    panel("8/8 READY  F10 START","P1   HOST   8 ONLINE");
     panel("START IN 3  F9 CANCEL");
     panel(nullptr,nullptr);
     hud.details=true;
     replay.record(0,s);
-    panel("RACE  00:47.297  CTRL+F10 RESET");
+    panel("RACE  00:47.297");
     offset+=5;
     spans=ink=0;
     SegmentMenu menu;
     menu.update(SegmentMenu::Menu,-1,false,{});
-    // The retired clock, weather and weather sync rows are skipped.
+    // The retired clock, weather and weather sync rows are skipped. The
+    // order row sits between the finish and the start settings.
     menu.field=2;
     menu.update(SegmentMenu::Down,-1,false,{});
+    assert(menu.field==SegmentMenu::orderField);
+    menu.update(SegmentMenu::Down,-1,false,{});
     assert(menu.field==6);
+    menu.update(SegmentMenu::Up,-1,false,{});
+    assert(menu.field==SegmentMenu::orderField);
     menu.update(SegmentMenu::Up,-1,false,{});
     assert(menu.field==2);
     menu.field=6;
@@ -104,8 +109,38 @@ int main()
     menu.step=26;
     offset+=bottom;
     spans=ink=0;
-    hud.drawMenu(menu,rect);
+    hud.drawMenu(menu,rect,true);
     menu.editingOrder=false;
+    menu.field=SegmentMenu::orderField;
+    offset+=bottom;
+    spans=ink=0;
+    hud.drawMenu(menu,rect);
+    assert(ink>100);
+    // The F4 main page, offline and as a racing host.
+    MainMenu main;
+    MenuContext context{};
+    context.roomFile=true;
+    main.page=MainMenu::Main;
+    main.build(context);
+    offset+=bottom;
+    spans=ink=0;
+    hud.drawMain(main,context,1000,"",nullptr,rect);
+    assert(ink>100 && main.count==7);
+    context.link=MenuContext::Online;
+    context.host=context.roomCode=context.racing=context.ready=context.finishable=true;
+    context.results=context.take=true;
+    strcpy_s(context.segment,"002 - 005");
+    main.build(context);
+    main.focus=main.count-1;
+    main.update(KeyUp,KeyUp,2000,context,menu);
+    assert(main.focused()==MainMenu::Hud);
+    while (main.focused()!=MainMenu::Reset) main.update(KeyUp,KeyUp,3000,context,menu);
+    assert(!main.update(KeyEnter,KeyEnter,3000,context,menu) && main.confirming(MainMenu::Reset,3000));
+    offset+=bottom;
+    spans=ink=0;
+    hud.drawMain(main,context,3000,"P1   HOST   3 ONLINE","RACE  01:02.003",rect);
+    assert(ink>100);
+    assert(main.update(KeyEnter,KeyEnter,3500,context,menu)==CmdReset && main.open());
     offset+=bottom;
     spans=ink=0;
     Board board;
@@ -131,7 +166,7 @@ int main()
     hud.details=false;
     replay.mode=Replay::Idle;
     hud.drawPanel(replay,47297,s,"MESH","P1   HOST   4 ONLINE   F4 002-005",
-        "RACE  02:14.821  CTRL+F10 RESET",rect,&board);
+        "RACE  02:14.821",rect,&board);
     assert(ink>100);
     BITMAPFILEHEADER f{};
     BITMAPINFOHEADER b{};
@@ -158,7 +193,7 @@ int main()
     strcpy_s(board.diagnostic,"Script: INTRO2    Pass: INTRO_1");
     replay.record(0,s);
     hud.drawPanel(replay,47297,s,"MESH","P1   HOST   8 ONLINE   F4 002-005",
-        "RACE  02:14.821  CTRL+F10 RESET",rect,&board,{23,999});
+        "RACE  02:14.821",rect,&board,{23,999});
     assert(ink>100);
     for (const auto& entry:checkpoints)
     {
@@ -188,6 +223,87 @@ int main()
         menu.guest=i%2==0;
         hud.drawMenu(menu,rect);
         assert(ink>100);
+    }
+    // Finish notices and the final table stay inside a 640 x 480 screen.
+    {
+        int screenInk=0;
+        static DWORD shot[480][640];
+        for (auto& row:shot) for (auto& p:row) p=0x6E8E5A;
+        auto screen=[&](int x,int y,int width,int height,DWORD color) {
+            assert(x>=0 && y>=0 && x+width<=640 && y+height<=480);
+            ++screenInk;
+            const DWORD a=color>>24;
+            for (int j=y;j<y+height;++j)
+                for (int i=x;i<x+width;++i)
+                {
+                    DWORD& p=shot[j][i], c=0;
+                    for (int k=0;k<24;k+=8)
+                        c|=((((color>>k)&255)*a+((p>>k)&255)*(255-a))/255)<<k;
+                    p=c;
+                }
+        };
+        auto save=[&](const char* name) {
+            BITMAPFILEHEADER f{};
+            BITMAPINFOHEADER b{};
+            f.bfType=0x4D42;
+            f.bfOffBits=sizeof(f)+sizeof(b);
+            f.bfSize=f.bfOffBits+sizeof(shot);
+            b.biSize=sizeof(b);
+            b.biWidth=640;
+            b.biHeight=-480;
+            b.biPlanes=1;
+            b.biBitCount=32;
+            FILE* out{};
+            if (fopen_s(&out,name,"wb")) return;
+            fwrite(&f,sizeof(f),1,out);
+            fwrite(&b,sizeof(b),1,out);
+            fwrite(shot,sizeof(shot),1,out);
+            fclose(out);
+            for (auto& row:shot) for (auto& p:row) p=0x6E8E5A;
+        };
+        Board race;
+        race.route=Route(Segment{2,5,0,0});
+        race.local=1;
+        strcpy_s(race.names[0].data(),13,"Jeff");
+        strcpy_s(race.names[1].data(),13,"Kacper");
+        const unsigned last=race.route.count;
+        auto standings=[&](DWORD a,DWORD b,bool aDone,bool bDone,bool bOut=false) {
+            race.count=0;
+            race.add(0,{a,BYTE(aDone ? last : last-1)},false);
+            race.add(1,bOut ? Progress{} : Progress{b,BYTE(bDone ? last : last-1)},bOut);
+            race.rank();
+            return race;
+        };
+        FinishFeed feed;
+        feed.update(1000,standings(60000,0,false,false),7);
+        assert(!feed.toasts[0].text[0] && !feed.banner && !feed.results);
+        feed.update(2000,standings(61000,0,true,false),7);
+        assert(strstr(feed.toasts[0].text,"Jeff finished 1st") && !feed.banner && !feed.results);
+        feed.update(3000,standings(61000,65500,true,true),7);
+        assert(feed.banner && !strcmp(feed.bannerPlace,"2nd of 2") && !strcmp(feed.bannerTime,"01:05.500"));
+        assert(feed.results && feed.shown && feed.lineCount==2 && feed.lines[1].gap==4500 && feed.lines[1].local);
+        screenInk=0;
+        hud.drawFeed(feed,3100,640,480,true,screen);
+        assert(screenInk>300);
+        save("results-preview.bmp");
+        feed.toggle();
+        screenInk=0;
+        hud.drawFeed(feed,3200,640,480,true,screen);
+        assert(screenInk>100 && !feed.shown);
+        save("finish-preview.bmp");
+        // The table stays after the clock reset, until the next race runs.
+        feed.update(4000,Board{},8);
+        assert(feed.results);
+        feed.update(5000,standings(1000,0,false,false),8);
+        assert(!feed.results && !feed.banner);
+        // A runner who left is DNF; the table appears once the rest finish.
+        feed.update(6000,standings(70000,0,true,false,true),8);
+        assert(feed.results && feed.lines[1].dnf && !feed.lines[0].dnf);
+        // Joining mid-race does not announce earlier finishes.
+        FinishFeed late;
+        late.update(7000,standings(61000,0,true,false),9);
+        assert(!late.toasts[0].text[0]);
+        puts("Finish notices and results passed");
     }
     return rc;
 }
