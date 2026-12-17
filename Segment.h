@@ -69,6 +69,52 @@ struct Conditions
 static_assert(sizeof(Conditions)==28);
 
 enum Activity : BYTE { Story, Taxi, Vigilante, Firefighter, Trucking, Courier, RaceWin };
+// Races and events: the goal (Segment::last) is 1 for any race tournament
+// win, or 2 + an index here for one event. Each passes when its "won" or
+// "passed" global rises from 0 during the attempt, as the SA LiveSplit
+// autosplitter splits on them. Races are $RACES_WON[i] ($2300+i, CPRACE
+// sets it and the pass key only on a first win); 8-Track and Dirt Track
+// are race indices 25 and 26. Lowrider and the Badlands races are story.
+// A repeat win changes nothing in memory: use Ctrl+F9.
+inline constexpr Mission raceEvents[]={
+    {1,"CPRACE","","Little Loop",2301,Step::Counter},
+    {1,"CPRACE","","Backroad Wanderer",2302,Step::Counter},
+    {1,"CPRACE","","City Circuit",2303,Step::Counter},
+    {1,"CPRACE","","Vinewood",2304,Step::Counter},
+    {1,"CPRACE","","Freeway",2305,Step::Counter},
+    {1,"CPRACE","","Into the Country",2306,Step::Counter},
+    {1,"CPRACE","","Dirtbike Danger",2309,Step::Counter},
+    {1,"CPRACE","","Bandito County",2310,Step::Counter},
+    {1,"CPRACE","","Go-Go Karting",2311,Step::Counter},
+    {1,"CPRACE","","San Fierro Fastlane",2312,Step::Counter},
+    {1,"CPRACE","","San Fierro Hills",2313,Step::Counter},
+    {1,"CPRACE","","Country Endurance",2314,Step::Counter},
+    {1,"CPRACE","","SF to LV",2315,Step::Counter},
+    {1,"CPRACE","","Dam Rider",2316,Step::Counter},
+    {1,"CPRACE","","Desert Tricks",2317,Step::Counter},
+    {1,"CPRACE","","LV Ringroad",2318,Step::Counter},
+    {1,"CPRACE","","World War Ace (air)",2319,Step::Counter},
+    {1,"CPRACE","","Barnstorming (air)",2320,Step::Counter},
+    {1,"CPRACE","","Military Service (air)",2321,Step::Counter},
+    {1,"CPRACE","","Chopper Checkpoint (air)",2322,Step::Counter},
+    {1,"CPRACE","","Whirly Bird Waypoint (air)",2323,Step::Counter},
+    {1,"CPRACE","","Heli Hell (air)",2324,Step::Counter},
+    {1,"CPRACE","","8-Track (stadium)",2325,Step::Counter},
+    {1,"CPRACE","","Dirt Track (stadium)",2326,Step::Counter},
+    {1,"KICKSTA","","Kickstart (stadium)",90,Step::Counter},
+    {1,"BLOOD","","Blood Bowl (stadium)",1941,Step::Counter},
+    {1,"DSKOOL","","Driving school",86,Step::Counter},
+    {1,"BSKOOL","","Bike school",2201,Step::Counter},
+    {1,"BOAT","","Boat school",1969,Step::Counter},
+    {1,"DESERT5","","Flight school",87,Step::Counter},
+};
+constexpr BYTE eventCount=BYTE(std::size(raceEvents));
+// The event a race goal names, or nullptr for any tournament win.
+inline const Mission* raceEvent(BYTE goal)
+{
+    return goal>=2 && goal-2<eventCount ? &raceEvents[goal-2] : nullptr;
+}
+
 struct Goal
 {
     const char* name;
@@ -78,7 +124,7 @@ struct Goal
 inline constexpr Goal goals[]={
     {"Story","",0},{"Taxi","fares",50},{"Vigilante","levels",12},
     {"Firefighter","levels",12},{"Trucking","deliveries",8},
-    {"Courier","runs",4},{"Race tournament","win",1}
+    {"Courier","runs",4},{"Races and schools","win",BYTE(1+eventCount)}
 };
 
 using SaveHash=std::array<BYTE,32>;

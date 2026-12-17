@@ -5,7 +5,7 @@
 int main()
 {
     using namespace ghost;
-    static constexpr int w=392,h=3500;
+    static constexpr int w=392,h=4000;
     static DWORD pixels[h][w];
     for (auto& row:pixels)
         for (auto& p:row) p=0x9E835E;
@@ -70,6 +70,12 @@ int main()
     menu.field=11;
     menu.online=true;
     menu.result=saves::Result::Protected;
+    hud.drawMenu(menu,rect);
+    assert(ink>100);
+    menu.draft={14,2+12,0,RaceWin};      // San Fierro Hills
+    menu.field=2;
+    offset+=bottom;
+    spans=ink=0;
     hud.drawMenu(menu,rect);
     assert(ink>100);
     menu.draft={2,12,0,Firefighter};

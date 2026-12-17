@@ -19,14 +19,16 @@ struct Route
     unsigned count{};
     bool autoFinish{};
     BYTE activity{};
+    const Mission* event{};     // one race, stadium event or school
     explicit Route(Segment segment)
     {
         if (!segment.valid() || !segment.first) return;
         if (segment.activity)
         {
             activity=segment.activity;
-            count=segment.last;
-            std::fill_n(steps,count,&activities[activity]);
+            event=activity==RaceWin ? raceEvent(segment.last) : nullptr;
+            count=activity==RaceWin ? 1 : segment.last;
+            std::fill_n(steps,count,event ? event : &activities[activity]);
             autoFinish=true;
             return;
         }
@@ -43,7 +45,23 @@ struct Observation
     bool active{};
     char thread[9]{};
     int value{};
+    // Strand counter per route step (Story.h strands), when read.
+    bool strandsRead{};
+    std::array<int,missionCount> strands{};
 };
+
+// Reads each route step's strand counter. Steps without one read -1.
+inline bool observeStrands(const Route& route,Observation& out)
+{
+    for (unsigned i=0;i<route.count;++i)
+    {
+        const auto* s=strandOf(route.steps[i]->checkpoint);
+        out.strands[i]=-1;
+        if (s && !readAt(0xA49960,4*s->global,out.strands[i])) return false;
+    }
+    out.strandsRead=true;
+    return true;
+}
 
 // TAXIODD and TRUCK increment cumulative stats. Read mission locals only
 // while the expected script owns them. FIRETRU can exit on its final frame.
@@ -157,6 +175,33 @@ class MissionTracker
     Progress side{};
     int initial{};
     bool armed{};
+    // Strand counters at the first observation of this race.
+    bool strandBase{};
+    std::array<int,missionCount> strandStart{};
+
+    // A step passes when its strand counter reaches its value during this
+    // race, also without an observed attempt or pass key: a dupe passes a
+    // mission twice and skips the next one of its strand. Chains pass at once.
+    void strandPasses(const Route& route,const Observation& obs,DWORD elapsed)
+    {
+        if (!obs.strandsRead) return;
+        if (!strandBase)
+        {
+            strandStart=obs.strands;
+            strandBase=true;
+            return;
+        }
+        while (race.passedCount()<route.count)
+        {
+            const unsigned i=race.passedCount();
+            const auto* s=strandOf(route.steps[i]->checkpoint);
+            if (!s || strandStart[i]<0 || strandStart[i]>=s->value || obs.strands[i]<s->value) return;
+            const int id=route.steps[i]->checkpoint;
+            if (race.phase()==Race::State::Between) race.enter(id,elapsed);
+            if (!race.leave(id,true,elapsed)) return;
+            if (early==id) early=0;
+        }
+    }
 
     void updateGoal(const Route& route,const Observation& obs,DWORD elapsed,bool changed)
     {
@@ -167,6 +212,8 @@ class MissionTracker
         int value=0;
         if (cumulative)
             value=obs.value-initial;
+        else if (activity==RaceWin && route.event)
+            value=initial==0 && obs.value>0 ? 1 : 0;   // won or passed during this race
         else if (activity==RaceWin)
             value=side.active && changed && raceWin(obs.pass) ? 1 : 0;
         else if (activity==Firefighter && side.active && armed && !obs.active && obs.value==12)
@@ -212,6 +259,8 @@ public:
             return;
         }
         baseline=true;
+        strandPasses(route,obs,elapsed);
+        if (race.passedCount()>=route.count) return;
         const auto& expected=*route.steps[race.passedCount()];
         const auto id=expected.checkpoint;
         if (changed && obs.pass[0] && !early)
@@ -282,7 +331,8 @@ public:
         {
             lastPoll=now;
             Observation obs{};
-            if (observe(*route.steps[p.completed],obs) && observeGoal(route.activity,obs,p.active!=0))
+            if (observe(*route.steps[p.completed],obs) && observeGoal(route.activity,obs,p.active!=0) &&
+                (route.activity || observeStrands(route,obs)))
                 ingest(route,obs,DWORD(elapsed));
         }
         const auto after=current();

@@ -178,6 +178,106 @@ inline void testMissions()
         t.ingest(one,{"",true,"GROVE2",1},20);
         assert(!t.current().completed);
     }
+    // One chosen race, stadium event or school: its won/passed global rises
+    // from 0 during the attempt. A failed attempt counts once; a save that
+    // already holds the win never splits (Ctrl+F9 for a repeat).
+    {
+        assert(goals[RaceWin].maximum==1+eventCount && eventCount==30);
+        assert(raceEvent(1)==nullptr && raceEvent(2)->flag==2301 && !raceEvent(2+eventCount));
+        for (BYTE goal=2;goal<2+eventCount;++goal)
+        {
+            const auto* e=raceEvent(goal);
+            assert(e->kind==Step::Counter && e->flag && strlen(e->thread)<=8);
+            Segment pick{14,goal,0,RaceWin};
+            assert(pick.valid());
+            Route r(pick);
+            assert(r.count==1 && r.event==e && r.steps[0]==e && r.autoFinish);
+            t.begin(70+goal,pick,r);
+            t.ingest(r,{"",false,{},0},10);
+            t.ingest(r,{"",true,{},0},20);
+            t.ingest(r,{"",false,{},0},30);
+            assert(!t.current().completed && t.current().failures==1);
+            t.ingest(r,{"",true,{},0},40);
+            t.ingest(r,{"",true,{},goal==2+26 ? 2 : 1},50);    // schools may jump to 2
+            assert(t.current().completed==1 && t.current().split==50 && t.current().failures==1);
+        }
+        Segment won{14,2+25,0,RaceWin};   // Blood Bowl already won in the save
+        Route r(won);
+        assert(!strcmp(r.event->thread,"BLOOD") && r.event->flag==1941);
+        t.begin(120,won,r);
+        t.ingest(r,{"",false,{},1},10);
+        t.ingest(r,{"",true,{},1},20);
+        t.ingest(r,{"",false,{},1},30);
+        assert(!t.current().completed);
+        assert(t.tick(40,120,won,r,40,true,false,true).manual);
+        // "Any race win" keeps the tournament pass-key rule.
+        Segment any{14,1,0,RaceWin};
+        Route a(any);
+        assert(a.count==1 && !a.event && a.steps[0]==&activities[RaceWin]);
+        const Segment beyond{14,BYTE(2+eventCount),0,RaceWin};
+        assert(!beyond.valid());
+    }
+    // Dupes: strand counters pass steps without an attempt or pass key.
+    {
+        auto strands=[](std::initializer_list<int> values) {
+            Observation o{};
+            o.strandsRead=true;
+            unsigned i=0;
+            for (int v:values) o.strands[i++]=v;
+            return o;
+        };
+        // Ran Fa Li duped: Woozie counter 1 -> 3. Lure (three steps later)
+        // is skipped and splits as soon as the route reaches it.
+        Segment woozie{50,53,0,0};
+        Route r(woozie);
+        assert(r.count==4 && r.steps[3]->checkpoint==53 && strandOf(53)->value==3);
+        t.begin(60,woozie,r);
+        t.ingest(r,strands({1,3,3,1}),10);
+        t.ingest(r,strands({1,3,3,1}),20);
+        assert(!t.current().completed);
+        t.ingest(r,strands({3,3,3,3}),100);
+        assert(t.current().completed==1 && t.current().split==100);
+        t.ingest(r,strands({3,4,4,3}),200);
+        assert(t.current().completed==2);
+        t.ingest(r,strands({3,5,5,3}),300);
+        assert(t.current().completed==4 && t.current().split==300 && !t.current().failures);
+        // Verdant Meadows duped: Toreno 3 -> 5. Learning to Fly has its own
+        // flag and must still be flown; its pass then also passes N.O.E.
+        Segment desert{70,72,0,0};
+        Route d(desert);
+        assert(d.count==3 && strandOf(71)->global==87);
+        t.begin(61,desert,d);
+        t.ingest(d,strands({3,0,3}),10);
+        t.ingest(d,strands({5,0,5}),50);
+        assert(t.current().completed==1);
+        t.ingest(d,strands({5,0,5}),70);
+        assert(t.current().completed==1);
+        t.ingest(d,strands({6,1,6}),90);
+        assert(t.current().completed==3 && t.current().split==90);
+        // A save already past the counter never splits by it.
+        t.begin(62,desert,d);
+        t.ingest(d,strands({5,0,5}),10);
+        t.ingest(d,strands({6,0,6}),20);
+        assert(!t.current().completed);
+        // Normal passes still split once, by key or counter, whichever is first.
+        Segment one{3,4,0,0};
+        Route o(one);
+        t.begin(63,one,o);
+        auto first=strands({0,0});
+        t.ingest(o,first,10);
+        auto attempt=strands({0,0});
+        attempt.active=true;
+        strcpy_s(attempt.thread,"SWEET1");
+        t.ingest(o,attempt,20);
+        auto passed=strands({1,1});
+        strcpy_s(passed.pass,"SWEET_1");
+        t.ingest(o,passed,30);
+        assert(t.current().completed==1 && t.current().split==30);
+        auto keyLater=strands({1,1});
+        strcpy_s(keyLater.pass,"SWEET_1");
+        t.ingest(o,keyLater,40);
+        assert(t.current().completed==1);
+    }
     // King in Exile has no pass key. Its success global must rise during
     // an observed attempt. A failed call or an already-set flag never splits.
     Segment exile{32,35,0,0};

@@ -124,6 +124,114 @@ inline constexpr Mission missions[] = {
 };
 constexpr unsigned missionCount=unsigned(std::size(missions));
 
+// Strand counters: the main.scm global a step's pass raises and the value
+// it reaches, as the SA LiveSplit autosplitter splits on them (global
+// index = (autosplitter address - 0x649960) / 4). A duped mission passes
+// twice and raises its strand by two, so the next mission of that strand
+// is skipped without being played; its counter still says it is done.
+// Learning to Fly uses its own flag $87 ($MISSION_LEARNING_TO_FLY_PASSED):
+// a Verdant Meadows dupe raises the Toreno counter past it, but the school
+// still has to be flown. Checked against every V1 pack save: the value is
+// one below before the step and reached by the next save. Wu Zi Mu and
+// Farewell (races won 1, 1, 2 in saves 38-40) keep key-only detection;
+// event steps, End of the Line and King in Exile's flag are separate.
+struct Strand
+{
+    BYTE checkpoint;
+    WORD global;
+    BYTE value;
+};
+inline constexpr Strand strands[]={
+    {2,448,2},
+    {3,452,1},
+    {4,452,2},
+    {5,452,3},
+    {6,452,4},
+    {7,454,1},
+    {8,455,1},
+    {9,454,2},
+    {10,452,5},
+    {11,452,6},
+    {12,452,7},
+    {13,457,1},
+    {14,455,2},
+    {15,455,3},
+    {16,456,1},
+    {17,454,3},
+    {18,454,4},
+    {19,452,8},
+    {20,456,2},
+    {21,452,9},
+    {22,453,1},
+    {24,455,5},
+    {25,453,2},
+    {26,453,3},
+    {27,458,1},
+    {28,458,2},
+    {29,493,1},
+    {31,716,1},
+    {32,491,1},
+    {33,2163,1},
+    {35,715,1},
+    {36,714,1},
+    {37,717,1},
+    {41,491,2},
+    {42,541,1},
+    {43,546,1},
+    {44,541,2},
+    {45,545,1},
+    {47,545,2},
+    {48,545,3},
+    {49,543,1},
+    {50,543,2},
+    {51,545,4},
+    {52,545,5},
+    {53,543,3},
+    {55,545,6},
+    {56,546,2},
+    {58,545,7},
+    {60,543,4},
+    {61,545,8},
+    {63,545,9},
+    {64,543,5},
+    {65,545,10},
+    {67,593,1},
+    {68,593,2},
+    {69,593,3},
+    {70,593,4},
+    {71,87,1},
+    {72,593,6},
+    {73,593,7},
+    {75,597,1},
+    {76,597,2},
+    {77,597,3},
+    {78,597,4},
+    {79,597,5},
+    {80,597,6},
+    {81,597,7},
+    {82,599,1},
+    {84,597,8},
+    {86,598,1},
+    {88,593,8},
+    {89,598,2},
+    {90,593,9},
+    {92,597,9},
+    {94,626,1},
+    {95,626,2},
+    {97,626,3},
+    {98,627,1},
+    {100,627,2},
+    {102,626,4},
+    {104,629,1},
+    {105,629,2}
+};
+inline const Strand* strandOf(int checkpoint)
+{
+    for (const auto& s:strands)
+        if (s.checkpoint==checkpoint) return &s;
+    return nullptr;
+}
+
 inline int canonical(int n)
 {
     switch (n)

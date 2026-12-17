@@ -233,6 +233,12 @@ public:
                 right(row,"F6   View order",mint);
                 continue;
             }
+            if (i==2 && menu.draft.activity==RaceWin)
+            {
+                const auto* event=raceEvent(menu.draft.last);
+                label(row,event ? event->title : "Any race win",white,84);
+                continue;
+            }
             if (i==2 && menu.draft.activity)
             {
                 char goal[48]{};
@@ -267,7 +273,7 @@ public:
             edit && menu.field==SegmentMenu::sourceField ? "Choose V1 or a copy of your own slot 1 to 7." :
             edit && menu.field>=9 ? "Ammo steps    Ctrl  1     Shift  10     Both  100" :
             edit && menu.field==8 ? "Choose a preset or edit the five slots below." :
-            menu.draft.activity==RaceWin ? "First win is automatic. Ctrl+F9 for a repeat." :
+            menu.draft.activity==RaceWin ? "Left / Right: event. First win splits. Ctrl+F9: repeat." :
             menu.draft.first && !Route(menu.draft).autoFinish ? "F6   Mission order     Ctrl+F9   Manual finish" :
             menu.draft.first && !menu.draft.activity ? "F6   View or edit mission order" :
             menu.online ? "Start settings apply at GO." :

@@ -86,7 +86,7 @@ roster, shown on the standings, status line and ghost tags. A name a
 player sets in GhostRunSA.ini takes priority. Without either, players
 show as P1 to P8.
 
-1. Install the same **protocol 14** GhostRunSA.asi on every PC. Older
+1. Install the same **protocol 15** GhostRunSA.asi on every PC. Older
    builds will not appear in the room. Existing room INIs still work.
    The generator prints a fresh folder inside rooms. Keep the host
    folder private. Copy its GhostRunLAN.ini beside the host ASI.
@@ -301,11 +301,16 @@ The timer runs from GO, including travel and retries.
 | Firefighter | 1–12 levels | Best level completed in one attempt |
 | Trucking | 1–8 deliveries | Successful deliveries since GO |
 | Courier | 1–4 runs | Completed returns to the shop in one attempt |
-| Race tournament | 1 win | Any new tournament win with a changed race pass key |
+| Races and schools | Any race win | Any new tournament win with a changed race pass key |
+| Races and schools | One event | That event's first win or pass during the race |
 
-For a repeat tournament win with no new pass key, press **Ctrl+F9**
-at the finish. Standings mark this as manual. There is no course lock.
-Agree on a course or courier location before starting. Activity detection
+Left and Right on the goal row pick the event: the 16 street races, the
+six air races, 8-Track, Dirt Track, Kickstart, Blood Bowl, and the
+driving, bike, boat and flight schools. Each splits when its "won" or
+"passed" flag rises during the race, as the SA LiveSplit autosplitter
+splits. A save where the event is already won cannot split again: press
+**Ctrl+F9** at the finish of a repeat win. Standings mark this as manual.
+Agree on a courier location before starting. Activity detection
 is experimental on the target US game and still needs in-game testing.
 
 ## Automatic splits and standings
@@ -338,7 +343,14 @@ missions split like the SA LiveSplit autosplitter:
   Business starts.
 
 These steps start right after the previous split and never count a
-failure. A save that is already past the event does not split. Complete
+failure.
+
+Mission dupes are supported. Every story step also passes when its strand
+counter (for example `$WUZIMU_TOTAL_PASSED_MISSIONS`) reaches its value
+during the race, the value the autosplitter splits on. A duped mission
+raises its counter by two, so the mission it skips splits as soon as the
+route reaches it, without being played. Learning to Fly uses its own
+flag, because a Verdant Meadows dupe skips N.O.E., not the school. A save that is already past the event does not split. Complete
 the steps in order. Skipping one can leave the tracker waiting.
 
 ## Starting conditions
