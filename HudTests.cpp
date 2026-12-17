@@ -5,7 +5,7 @@
 int main()
 {
     using namespace ghost;
-    static constexpr int w=392,h=1530;
+    static constexpr int w=392,h=3500;
     static DWORD pixels[h][w];
     for (auto& row:pixels)
         for (auto& p:row) p=0x9E835E;
@@ -54,10 +54,41 @@ int main()
     spans=ink=0;
     menu.draft={57,93,0,0};
     menu.draft.settings={181,9,1,100,51,0};
-    menu.field=3;
+    menu.draft.settings.items=presets[5].items;
+    menu.draft.settings.items[2].ammo=125;
+    menu.field=11;
+    menu.online=true;
     menu.result=saves::Result::Protected;
     hud.drawMenu(menu,rect);
     assert(ink>100);
+    menu.draft={2,12,0,Firefighter};
+    menu.draft.source=2;
+    menu.result=saves::Result::None;
+    menu.field=SegmentMenu::sourceField;
+    offset+=bottom;
+    spans=ink=0;
+    hud.drawMenu(menu,rect);
+    menu.guest=true;
+    menu.draft={42,1,0,RaceWin};
+    menu.draft.source=4;
+    menu.draft.hash={24,36,47,85};
+    menu.downloaded=42;
+    offset+=bottom;
+    spans=ink=0;
+    hud.drawMenu(menu,rect);
+    menu.guest=false;
+    menu.draft={2,109,0,Story};
+    menu.draft.order=menu.draft.story();
+    menu.field=0;
+    offset+=bottom;
+    spans=ink=0;
+    hud.drawMenu(menu,rect);
+    menu.editingOrder=true;
+    menu.step=26;
+    offset+=bottom;
+    spans=ink=0;
+    hud.drawMenu(menu,rect);
+    menu.editingOrder=false;
     offset+=bottom;
     spans=ink=0;
     Board board;
@@ -66,7 +97,20 @@ int main()
     board.add(1,{59910,1,0},false);
     board.add(2,{117821,2,1},false);
     board.add(3,{},true);
+    board.early=5;
     board.rank();
+    // The widest legal name must keep the board inside the panel.
+    strcpy_s(board.names[0].data(),13,"Jeff");
+    strcpy_s(board.names[1].data(),13,"WWWWWWWWWWWW");
+    SplitLog log;
+    log.record(1,0,{59000,1});
+    log.record(1,1,{59910,1});
+    log.record(1,2,{117821,2});
+    log.record(1,4,{120000,3});
+    log.record(1,5,{185432,3});
+    board.compare(log,1);
+    assert(board.rows[0].gap==0 && board.rows[1].slot==1 && board.rows[1].gap==910);
+    assert(board.rows[2].slot==0 && board.rows[2].gap==6200 && board.rows[3].gap==-1);
     hud.details=false;
     replay.mode=Replay::Idle;
     hud.drawPanel(replay,47297,s,"MESH","P1   HOST   4 ONLINE   F4 002-005",
@@ -90,18 +134,41 @@ int main()
     const auto rc=fclose(out);
     offset=0;
     spans=ink=0;
-    for (int i=4;i<8;++i) board.add(i,{120000,3,1},false);
+    for (int i=4;i<8;++i) board.add(i,{i==5 ? 185432ul : 120000ul,3,1},false);
+    board.rank();
+    board.compare(log,1);
     hud.details=true;
     strcpy_s(board.diagnostic,"Script: INTRO2    Pass: INTRO_1");
     replay.record(0,s);
     hud.drawPanel(replay,47297,s,"MESH","P1   HOST   8 ONLINE   F4 002-005",
-        "RACE  02:14.821  CTRL+F10 RESET",rect,&board);
+        "RACE  02:14.821  CTRL+F10 RESET",rect,&board,15,{23,999});
     assert(ink>100);
     for (const auto& entry:checkpoints)
     {
         spans=ink=0;
         menu.draft={BYTE(entry.number),BYTE(entry.number),BYTE(entry.satchel),0};
+        menu.draft.settings.items=presets[entry.number%std::size(presets)].items;
+        menu.field=entry.number%SegmentMenu::fields;
         menu.result=saves::Result(entry.number%7);
+        hud.drawMenu(menu,rect);
+        assert(ink>100);
+    }
+    // Ghost tags: slot fallback and the widest legal name.
+    for (const char* name:{"P2","Jeff","WWWWWWWWWWWW"})
+    {
+        spans=ink=0;
+        offset=0;
+        right=0;
+        hud.tag(200,40,name,rect);
+        assert(ink>5);
+    }
+    menu.editingOrder=true;
+    menu.draft={2,109,0,Story};
+    for (unsigned i=0;i<missionCount;++i)
+    {
+        spans=ink=0;
+        menu.step=int(i);
+        menu.guest=i%2==0;
         hud.drawMenu(menu,rect);
         assert(ink>100);
     }

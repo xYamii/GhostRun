@@ -1,0 +1,238 @@
+#include "Live.h"
+#include <cassert>
+using namespace ghost;
+// Standalone x86 test only. Place the game's data addresses in our own
+// zero-filled storage. Never call GTA functions or attach to a running game.
+BYTE storage[12*1024*1024];
+static lan::Live game;
+static Overlay overlay;
+static Replay replay;
+
+struct TestWeapons
+{
+    inline static int requests{},grants{};
+    static bool available() { return true; }
+    static BYTE& status(int model) { return *reinterpret_cast<BYTE*>(0x8E4CD0+20*model); }
+    static void request(int model) { ++requests; status(model)=2; }
+    static WeaponSlot& slot(uintptr_t ped,int id)
+    {
+        return *reinterpret_cast<WeaponSlot*>(ped+0x5A0+id*0x1C);
+    }
+    static int give(uintptr_t ped,int type,unsigned ammo)
+    {
+        ++grants;
+        for (auto& w:weapons)
+            if (w.type==type)
+            {
+                assert(status(w.model)==1);
+                auto& s=slot(ped,w.slot);
+                s.type=w.type;
+                s.total+=ammo;
+                s.clip=s.total;
+                return w.slot;
+            }
+        return -1;
+    }
+    static void setAmmo(uintptr_t ped,int type,unsigned ammo)
+    {
+        for (auto& w:weapons)
+            if (w.type==type)
+            {
+                auto& s=slot(ped,w.slot);
+                s.total=ammo;
+                s.clip=(std::min)(s.clip,s.total);
+            }
+    }
+};
+
+static void testActivityReads()
+{
+    auto script=reinterpret_cast<BYTE*>(0xA8B430);
+    auto stats=reinterpret_cast<int*>(0xB79000);
+    auto locals=reinterpret_cast<int*>(0xA48960);
+    auto globals=reinterpret_cast<int*>(0xA49960);
+    stats[150-120]=32;
+    stats[161-120]=11;
+    locals[51]=4;
+    globals[8213]=6;
+    locals[762]=2;
+    const int expected[]={0,32,4,5,11,2,0};
+    for (BYTE id=1;id<=RaceWin;++id)
+    {
+        Observation obs{};
+        strcpy_s(reinterpret_cast<char*>(script+8),8,activities[id].thread);
+        script[0xC4]=script[0xDC]=1;
+        assert(observe(activities[id],obs) && obs.active && observeGoal(id,obs));
+        assert(obs.value==expected[id]);
+        script[0xDC]=0;
+        assert(observe(activities[id],obs) && !obs.active && observeGoal(id,obs));
+        if (id!=Taxi && id!=Trucking) assert(!obs.value);
+    }
+    memset(script,0,0xE0);
+    Segment goal{2,12,0,Firefighter};
+    Route route(goal);
+    MissionTracker tracker;
+    globals[8213]=13;
+    assert(!tracker.tick(0,1,goal,route,0,true,false).completed);
+    strcpy_s(reinterpret_cast<char*>(script+8),8,"FIRETRU");
+    script[0xC4]=script[0xDC]=1;
+    globals[8213]=1;
+    assert(tracker.tick(50,1,goal,route,50,true,false).active);
+    globals[8213]=12;
+    assert(tracker.tick(100,1,goal,route,100,true,false).completed==11);
+    memset(script,0,0xE0);
+    globals[8213]=13;
+    assert(tracker.tick(150,1,goal,route,150,true,false).completed==12);
+}
+
+int main()
+{
+    static_assert(sizeof(void*)==4);
+    if (uintptr_t(storage)>=0x8E0000 || uintptr_t(storage)+sizeof(storage)<=0xCA0000)
+    {
+        puts("Build GridTests with /link /BASE:0x400000 /DYNAMICBASE:NO");
+        return 1;
+    }
+    testActivityReads();
+    wchar_t path[MAX_PATH]{};
+    auto length=GetModuleFileNameW(nullptr,path,MAX_PATH);
+    if (!length || length>=MAX_PATH || !wcsrchr(path,L'\\')) return 1;
+    *wcsrchr(path,L'\\')=0;
+    if (wcscat_s(path,L"\\GhostRunLAN.ini") ||
+        GetFileAttributesW(path)!=INVALID_FILE_ATTRIBUTES || GetLastError()!=ERROR_FILE_NOT_FOUND)
+    {
+        puts("Run GridTests from a build folder without GhostRunLAN.ini");
+        return 1;
+    }
+    auto& fade=*reinterpret_cast<float*>(0xB6FC24);
+    alignas(float) BYTE actor[0x800]{};
+    *reinterpret_cast<BYTE**>(0xB7CD98)=actor;
+    float& hp=*reinterpret_cast<float*>(actor+0x540);
+    float& maxHp=*reinterpret_cast<float*>(actor+0x544);
+    float& armour=*reinterpret_cast<float*>(actor+0x548);
+    maxHp=hp=100;
+    Sample viewer{};
+    viewer.right.x=viewer.forward.y=viewer.up.z=1;
+    game.hooksReady=game.loadHook=true;
+    game.menu.confirmed=true;
+    game.menu.selected={2,5,0,0,{0,9,0,31,51}};
+    game.menu.selected.settings.items=presets[3].items;
+    const auto ped=uintptr_t(actor);
+    auto& pistol=TestWeapons::slot(ped,2);
+    auto& smg=TestWeapons::slot(ped,4);
+    auto& rifle=TestWeapons::slot(ped,5);
+    pistol={22,0,7,37};
+    smg={28,0,10,20};
+    rifle={31,0,25,400};
+    actor[0x718]=4;
+    for (auto& w:weapons)
+    {
+        auto info=reinterpret_cast<int*>(0xC8AAB8+0x70*w.type+0xC);
+        info[0]=w.model;
+        info[1]=-1;
+        info[2]=w.slot;
+        *reinterpret_cast<uintptr_t*>(0xA9B0C8+4*w.model)=uintptr_t(storage);
+    }
+    auto frame=[&](DWORD t,unsigned keys=0) {
+        game.frame<TestWeapons>(nullptr,t,keys,viewer,ped,overlay,replay,true);
+        Sleep(3);
+    };
+    // Offline practice applies once after the fade, without a countdown.
+    game.restarting();
+    auto model=reinterpret_cast<int*>(0xC8AAB8+0x70*31+0xC);
+    *model=1234;
+    game.loaded(1,true);
+    frame(5);
+    assert(!TestWeapons::requests && !TestWeapons::grants && hp==100);
+    assert(strstr(game.raceLabel(),"Weapons unavailable"));
+    *model=356;
+    game.restarting();
+    game.loaded(10,true);
+    fade=255;
+    assert(!game.frozen(100) && !game.blockingMovement());
+    frame(110);
+    assert(hp==100 && TestWeapons::requests==2 && !TestWeapons::grants);
+    fade=0;
+    TestWeapons::status(353)=1;
+    frame(120); frame(150);
+    assert(hp==100 && !TestWeapons::grants && TestWeapons::requests==2);
+    TestWeapons::status(356)=1;
+    frame(200); frame(250);
+    assert(!game.frozen(250) && hp==31 && armour==50 && readWeather().to==9);
+    assert(TestWeapons::grants==2 && smg.type==29 && smg.total==150 && smg.clip==150);
+    assert(rifle.type==31 && rifle.total==150 && rifle.clip==150 && pistol.total==37);
+    assert(equippedWeapon().type==29 && equippedWeapon().ammo==150);
+    smg.total=smg.clip=2;
+    hp=80; armour=0; setWeather({2,2,0});
+    frame(300);
+    assert(hp==80 && armour==0 && readWeather().to==2 && smg.total==2);
+    // Loopback P2 must reconnect even after the host stops polling on load.
+    frame(350,8);
+    for(DWORD t=400;t<=800;t+=50) frame(t);
+    assert(strstr(game.label(),"DEMO"));
+    game.restarting();
+    game.loaded(900,false);
+    frame(950,16);
+    assert(!game.blockingMovement() && !game.frozen(951));
+    game.restarting();
+    game.loaded(1000,true);
+    frame(1050); frame(1100);
+    assert(game.frozen(1101) && !game.frozen(4101));
+    game.restarting();
+    game.loaded(5000,true);
+    fade=255;
+    assert(!game.frozen(7000) && game.blockingMovement());
+    fade=55;
+    frame(7050,16);
+    assert(!game.frozen(7100));
+    fade=0;
+    frame(7150); frame(7200);
+    assert(game.frozen(7250) && !game.blockingMovement());
+    frame(7250,16);
+    for(DWORD t=7300;t<=7800;t+=50) frame(t);
+    assert(strstr(game.raceLabel(),"F10 START"));
+    frame(7850,32);
+    assert(strstr(game.raceLabel(),"START IN"));
+    frame(7900,16);
+    assert(game.frozen(7901) && !strstr(game.raceLabel(),"START IN"));
+    frame(7950,16);
+    for(DWORD t=8000;t<8500;t+=50) frame(t);
+    frame(8500,32);
+    assert(strstr(game.raceLabel(),"START IN"));
+    for(DWORD t=8550;t<11500;t+=50) {
+        assert(game.frozen(t) && hp==80 && armour==0 && readWeather().to==2 && TestWeapons::grants==2);
+        frame(t);
+    }
+    frame(11500);
+    assert(strstr(game.raceLabel(),"GO"));
+    assert(!game.frozen(11501) && hp==31 && armour==50 && readWeather().to==9);
+    assert(TestWeapons::grants==4 && smg.total==150 && rifle.total==150 && pistol.total==37);
+    smg.total=smg.clip=1;
+    rifle.total=275;
+    hp=21; armour=2; setWeather({3,3,0});
+    frame(11550);
+    assert(hp==21 && armour==2 && readWeather().to==3);
+    assert(TestWeapons::grants==4 && smg.total==1 && rifle.total==275);
+    game.restarting();
+    frame(12100);
+    assert(strstr(game.raceLabel(),"WATCH"));
+    frame(12150,8);
+    assert(!game.frozen(12200));
+    // F8 drops a custom save. F9 must not silently start a free-roam race.
+    game.menu={};
+    game.menu.confirmed=true;
+    game.menu.selected={51,51,0,0};
+    game.menu.selected.source=3;
+    game.menu.selected.hash[0]=1;
+    assert(game.menu.selected.valid());
+    frame(12250,8);
+    frame(12300,16);
+    for(DWORD t=12350;t<=12800;t+=50) frame(t);
+    assert(!game.menu.selected.first && strstr(game.raceLabel(),"CTRL+F11"));
+    assert(!strstr(game.raceLabel(),"F10 START") && !game.frozen(12850));
+    frame(12850,8);
+    frame(12900,8);
+    for(DWORD t=12950;t<=13300;t+=50) frame(t);
+    assert(!strstr(game.raceLabel(),"CTRL+F11"));
+    puts("Grid smoke passed");
+}

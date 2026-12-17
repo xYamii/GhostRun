@@ -8,8 +8,9 @@ namespace ghost::lan
 // Receivers advance it with their local monotonic tick between updates.
 class Lobby
 {
+    static constexpr DWORD readyTimeout=500;
     DWORD epoch{}, start{};
-    BYTE runners{};
+    BYTE runners{}, lastPresent{};
     bool ready{},running{};
     char line[48]{};
 
@@ -21,15 +22,28 @@ class Lobby
         ready=running=false;
     }
 public:
-    LONG elapsedAt(DWORD now) const { return LONG(now-start); }
+    LONG elapsedAt(DWORD now) const
+    {
+        const LONG ms=LONG(now-start);
+        // A guest can predict the countdown, but only the host commits GO.
+        return runners && !running && ms>=0 ? -1 : ms;
+    }
     BYTE participants() const { return runners; }
     bool inRace() const { return running; }
     bool active() const { return runners!=0; }
+    void withdraw(int slot)
+    {
+        ready=false;
+        if (!slot && active() && !running) reset(epoch+1);
+    }
     const char* label() const { return line; }
     Control update(DWORD now, int slot, const Track (&tracks)[capacity],
-                   bool toggleReady, bool startKey, bool resetKey, bool eligible=true)
+                   bool toggleReady, bool startKey, bool resetKey, bool eligible=true,
+                   Segment selected={})
     {
         const auto& host=tracks[0];
+        const auto setup=setupId(selected);
+        const auto& clock=host.current.control;
         if (slot==0)
         {
             if (!epoch) reset(now);
@@ -37,37 +51,53 @@ public:
         }
         else
         {
-            if ((!host.active(now) && !running) || !host.current.control.epoch)
+            if ((!host.active(now) && !running) || !clock.epoch)
             {
                 *this=Lobby{};
                 strcpy_s(line,"WAITING FOR HOST");
                 return {};
             }
-            const auto& clock=host.current.control;
             if (clock.epoch!=epoch) reset(clock.epoch);
+            if (clock.setup!=setup || !(clock.segment==selected)) eligible=false;
             if (clock.runners)
             {
                 // Keep the least delayed observation so jitter cannot rewind the timer.
                 const DWORD candidate=host.arrived-DWORD(clock.elapsed);
                 if (!runners || LONG(candidate-start)<0) start=candidate;
+                if (!running && clock.elapsed>=0 && (!runners || LONG(now-start)>startGraceMs))
+                    ready=false;
+                if (!(clock.runners & (1<<slot))) ready=false;
             }
             runners=clock.runners;
         }
         const LONG elapsed=LONG(now-start);
-        if (!eligible && (!runners || elapsed<0)) ready=false;
-        if (eligible && toggleReady && (!runners || elapsed<0)) ready=!ready;
+        if (!running && !eligible) ready=false;
+        if (eligible && toggleReady && !running && (!runners || (ready && elapsed<0)) &&
+            (slot || !resetKey))
+            ready=!ready;
         int connected=1, confirmed=ready ? 1 : 0;
         BYTE present=BYTE(1<<slot);
+        int mismatch=-1;
+        bool acknowledged=true;
         for (int i=0;i<capacity;++i)
         {
             if (i==slot || !tracks[i].active(now)) continue;
             present|=BYTE(1<<i);
             ++connected;
             auto& peer=tracks[i].current.control;
-            if (peer.ready && peer.epoch==epoch) ++confirmed;
+            if (peer.epoch!=epoch) continue;
+            if (peer.setup!=setup) { mismatch=i; continue; }
+            if (peer.ready && now-tracks[i].arrived<readyTimeout) ++confirmed;
+            if (!peer.countdownAck) acknowledged=false;
         }
         const bool all=connected>=2 && confirmed==connected;
-        if (!slot && runners && elapsed<0 && (present!=runners || !all))
+        const bool lostPeer=(lastPresent & ~present)!=0;
+        lastPresent=present;
+        // Check the final transition too, even if a slow frame crossed GO.
+        const bool missedAck=elapsed>=-500 && !acknowledged;
+        const bool cancel=runners ? present!=runners || !all || missedAck || elapsed>startGraceMs :
+            lostPeer && ready;
+        if (!slot && !running && cancel)
         {
             reset(epoch+1);
             confirmed=0;
@@ -78,19 +108,24 @@ public:
             start=now+3000;
         }
         const LONG ms=runners ? LONG(now-start) : 0;
-        running=runners && ms>=0;
-        if (!runners)
+        running=runners && ms>=0 && (!slot || clock.elapsed>=0);
+        if (!runners && mismatch>=0 && !slot)
+            sprintf_s(line,"P%d setup mismatch. Check ASI and pack.",mismatch+1);
+        else if (!runners)
             sprintf_s(line,"F9 %s    %d/%d READY%s",ready ? "UNREADY" : "READY",confirmed,connected,
                 !slot && confirmed==connected && connected>1 ? "  F10 START" : "");
+        else if (!running && ms>=0)
+            strcpy_s(line,"WAITING FOR GO");
         else if (ms<0)
             sprintf_s(line,"START IN %ld  F9 CANCEL",(-ms+999)/1000);
         else
         {
-            const bool spectator=(runners & (1<<slot))==0;
+            const bool spectator=!ready || (runners & (1<<slot))==0;
             sprintf_s(line,"%s  %02ld:%02ld.%03ld%s",spectator ? "WATCH" : ms<1000 ? "GO" : "RACE",
                 ms/60000,ms/1000%60,ms%1000,slot ? "" : "  CTRL+F10 RESET");
         }
-        return {epoch,slot ? 0 : ms,BYTE(ready),BYTE(slot ? 0 : runners),0};
+        return {epoch,slot ? 0 : ms,BYTE(ready),BYTE(slot ? 0 : runners),
+            BYTE(slot && runners && !running && ready),0,slot ? Segment{} : selected,setup};
     }
 };
 }

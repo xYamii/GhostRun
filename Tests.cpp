@@ -1,4 +1,5 @@
 #include "LanTests.h"
+#include "InviteTests.h"
 #include "StartTests.h"
 #include "MissionTests.h"
 #include "SegmentTests.h"
@@ -16,6 +17,9 @@ int main()
     using namespace ghost;
     modeltest::run();
     testLan();
+    testNames();
+    testInviteCodes();
+    testInviteRoom();
     testStart();
     testMissions();
     testSegments();

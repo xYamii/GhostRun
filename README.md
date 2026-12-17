@@ -13,16 +13,63 @@ the ASI, F8 starts a private one-PC test on 127.0.0.1. Walk or drive and
 look four world units east for P2. Both players use real encrypted UDP
 sockets. Press F8 again to disconnect. F7 hides tags and the HUD. Shift+F7 toggles debug details.
 
-For two to eight PCs on one private IPv4 LAN, the host runs this example
-from the repository, substituting their own LAN address and total players.
+### Rooms from inside the game (no Python)
 
-```powershell
-python room.py 192.168.1.25 --players 4
+Every player puts a `GhostRunSA.ini` beside the ASI with their own name:
+
+```ini
+[Player]
+Name=Kacper
+
+[Host]
+; Only the host needs this. Internet room through relay.py:
+Relay=relay.example.com:29571
+; LAN room instead: leave Relay out. Address defaults to this PC's LAN IP.
+;Address=192.168.1.25
+;Port=29570
 ```
 
-1. Install the same GhostRunSA.asi on every PC. The generator prints a
-   fresh folder inside rooms. Keep the host folder private. Copy its
-   GhostRunLAN.ini beside the host ASI.
+Names are 1 to 12 ASCII characters without parentheses. Everyone sees
+the name each player chose. Equal names get a number in join order,
+for example Jeff and Jeff(2). Names only label the HUD.
+
+1. **Host:** in gameplay, while disconnected, press **Shift+F8** twice
+   within three seconds. The plugin creates a new room, saves your
+   GhostRunLAN.ini and GhostRunRoomCode.txt, and copies the room code
+   (`GR2-…`) to the clipboard. Press F8 to host.
+2. Paste the room code to your friends, for example in a private group
+   chat. Everyone with the code can join, so treat it like a password.
+3. **Guest:** copy the room code, go into gameplay while disconnected and
+   press **Shift+F8** ("Room code saved"), then **F8**. The host (or the
+   relay) gives you the next free seat; the HUD shows JOINING ROOM until
+   then. Up to seven guests.
+
+The host needs no router port forwarding: Internet rooms only make
+outgoing connections to the relay. Creating a new room replaces your
+GhostRunLAN.ini, and the old code stops working. room.py still makes
+per-seat INIs when you want each guest to hold only their own key. Relay names are looked up when F8 connects. GTA can pause
+briefly if DNS is slow.
+
+### Rooms with room.py
+
+For two to eight PCs on one private IPv4 LAN, the host can also run this
+example from the repository, substituting their own LAN address and
+total players.
+
+```powershell
+python room.py 192.168.1.25 --players 4 --names Jeff,Kacper,Sam,Alex
+```
+
+`--names` is optional. List one name per player, host first, each 1 to
+12 ASCII characters without `; = [ ] ( )`. Every INI gets the same
+roster, shown on the standings, status line and ghost tags. A name a
+player sets in GhostRunSA.ini takes priority. Without either, players
+show as P1 to P8.
+
+1. Install the same **protocol 12** GhostRunSA.asi on every PC. Older
+   builds will not appear in the room. Existing room INIs still work.
+   The generator prints a fresh folder inside rooms. Keep the host
+   folder private. Copy its GhostRunLAN.ini beside the host ASI.
 2. Give each guest only their own guest-N/GhostRunLAN.ini in private.
    Each guest puts that file beside their ASI. Slot 0 displays as P1,
    guest-1 as P2 and so on. Never share the whole room folder.
@@ -39,21 +86,81 @@ Use a fresh room for each group. Configuration files contain bearer keys.
 Each guest has a distinct AES-256-GCM key shared with the host. The host
 validates and relays snapshots. Participants can misrepresent their own
 state and the host controls relayed data. Freshness uses timestamps with
-a ten-second window and a per-runner high-water mark for this connection.
-This prototype has no anti-cheat, Internet matchmaking, port forwarding
-or public relay. Do not expose it to the Internet.
+a ten-second window and a per-runner high-water mark that survives F8
+reconnects until GTA closes, so captured packets cannot be replayed.
+This prototype has no anti-cheat or matchmaking. Never port-forward the
+host's UDP port. For players on different networks use the relay below.
+
+## Internet rooms through a relay (prototype)
+
+`relay.py` is a small UDP forwarder for a Linux VPS. Players connect out
+to it, so nobody needs port forwarding and players only see the relay's
+address, not each other's. The relay never receives game keys. Positions,
+splits and shared saves stay AES-256-GCM encrypted between host and guest.
+
+1. On the VPS (Python 3.8+, no packages), open UDP and TCP 29571 and run
+   `python3 relay.py --port 29571`, or install `deploy/ghostrun-relay.service`
+   as described in that file. It prints a status line every minute. By
+   default it listens on `::`, which serves IPv6 and IPv4 clients together.
+   Use `--bind 0.0.0.0` for IPv4 only.
+
+   **TCP fallback.** The relay also accepts TCP on the same port. A player
+   whose UDP gets no answer within three seconds switches to TCP by
+   itself; the HUD status shows `TCP`. This helps behind providers that
+   forward only TCP ports (for example a shared IPv4 address with a few
+   TCP ports for an IPv6-only VPS). TCP can stutter on a lossy line, so
+   UDP stays first. Force a choice with `RelayTransport=tcp` or `udp` under
+   `[Player]` in GhostRunSA.ini. `--no-tcp` serves UDP only. If the HUD
+   shows `NO RELAY`, neither transport reached the relay.
+2. Create the room in game with `[Host] Relay=` in GhostRunSA.ini (see
+   above), or generate it with room.py. Use a DNS name, an IPv4 address,
+   or an IPv6 address in brackets:
+
+   ```powershell
+   python room.py --relay relay.example.com:29571 --players 4
+   python room.py --relay [2001:db8::1]:29571 --players 4 --names Jeff,Kacper,Sam,Alex
+   python room.py --relay 203.0.113.5:29571 --players 4
+   ```
+
+   Every player must be able to reach that address. An IPv6-only VPS
+   (AAAA record only) needs IPv6 at every player's home; check with
+   test-ipv6.com. With both A and AAAA records each player connects with
+   whatever they have, and one room can mix both, because the relay
+   routes by token, not address.
+
+3. Hand out the INIs exactly as for LAN rooms and press F8 in gameplay.
+   The host announces the room to the relay about once a second.
+
+Relay access uses separate 128-bit tokens in the INIs. The room ID commits
+to the host's token, so only the host can open the room, and the host's
+announcement registers a digest of each guest's token. With a room code
+all seats share one guest token, and the relay gives each joiner a free
+seat. The relay acknowledges hellos and seat requests with an 8-byte reply. A guest can only
+use their own slot and can only reach the host. Guest tokens are stripped
+before forwarding. Rooms are forgotten after ten idle minutes. Each slot
+is limited to 1,000 packets a second, enough for save transfers.
+
+Limits: one relay instance, and
+the relay operator can see player IP addresses and traffic timing.
+PC clocks must still agree within ten seconds. Treat it as a trusted-group
+prototype: the relay is not hardened against large floods. Run
+`python test_relay.py` for unit tests and, after building
+`build/RelayTests.exe`, `python relay_e2e.py` for a loopback end-to-end
+test that routes plugin sessions through a real relay.
 
 Position, orientation, area, vehicle entry and compressed CJ transforms
-are sent at up to 20 Hz. No files or geometry cross the network. A matching
+are sent at up to 20 Hz. Custom saves are shared only by explicit request.
+Geometry stays local. A matching
 local vehicle or CJ mesh must be available, otherwise an outline is used.
 The LAN renderer keeps its own mesh cache, separate from F5 recordings.
+
 ## Practice segments
 
-Run `python catalogue.py --pack build/GhostRunSA.v1` from the repository
+For the **V1** option, run `python catalogue.py --pack build/GhostRunSA.v1` from the repository
 after building. The output must be a new file. Copy it beside GhostRunSA.asi
 on each PC. The pack contains 131 unmodified V1 checkpoints in catalogue
-order. GhostRunSA checks the selected block against the built-in SHA-256
-digest before writing. Run the tests from build with the pack present to
+order. F11 checks all 131 blocks against their built-in SHA-256 digests
+before opening slot 8 for writing. Run the tests from build with the pack present to
 exercise slot switching and protection in a temporary directory.
 
 1. In gameplay press F4. Offline and host users can edit the route, first
@@ -62,67 +169,212 @@ exercise slot switching and protection in a temporary directory.
    intercept game controls. Choose a safe place before opening it.
 2. F11 prepares slot 8 and publishes a changed segment to connected guests,
    clearing readiness. F4 closes the menu and discards unapplied changes.
-   Guests see the host's selection and must press F11 themselves. The
-   host sends numbers only. No incoming packet can write a save.
-3. F11 will replace slot 8 only if it matches an exact checkpoint in the
-   catalogue. An empty slot is created. Unknown saves are left alone.
-   Connect with F8 first. Use GTA's Load Game menu to load slot 8 on each machine. A save title
-   can be the previous mission, for example Big Smoke for Ryder.
-4. Loading the matching slot freezes gameplay immediately. F9 toggles
+   Guests see the host's selection and must press F11 themselves. Each
+   PC reads V1 checkpoints from its own pack.
+3. GhostRunSA creates slot 8 if empty. It replaces only a known V1
+   checkpoint or an unchanged custom copy it previously prepared.
+   Unknown or modified saves are protected.
+   For a timed run, connect with F8 before loading. Use GTA's Load Game
+   menu to load slot 8 on each machine. A save title can be the previous
+   mission, for example Big Smoke for Ryder. GhostRunSA checks the slot
+   name and the SHA-256 of the bytes from GTA's open save stream.
+4. Online, movement is blocked while the load fades in. GTA's clock and
+   scripts run until the view clears, then gameplay freezes. F9 toggles
    readiness. Unreadying or cancelling keeps everyone at the start.
    F10 starts the countdown once all runners are ready. GO releases everyone.
    F8 disconnects and releases the hold. After disconnecting or resetting a
    started race, reload slot 8 before readying up. Offline practice and
    races without a selected checkpoint remain free to move before countdown.
-   Enter mission markers normally. F4 shows "Manual finish" for an
-   endpoint without a pass key. Mission launch is still manual.
+   Enter mission markers normally. For an endpoint without a pass key,
+   press Ctrl+F9 when finished after all mapped steps have registered.
+
+If the fade never clears within 15 seconds or the grid loses visible
+gameplay for three seconds, the plugin releases controls and clears
+readiness. Reload slot 8 to retry. New Game or loading a save clears
+readiness too. During a race this moves that runner to WATCH until
+the host resets. Normal deaths and mission retries keep the timer running.
+
+## Use your own starting save
+
+Save normally in **slot 1–7** on the host. Pick a save with the desired
+mission or activity available. A custom start works without the V1 pack.
+The plugin leaves the source alone and uses slot 8 for practice.
+
+1. For a timed run, press F8 first. Open F4 and move up twice from Start
+   to **Save**. Choose **My slot** and its number. Choose a Route and Goal
+   or the first and last story missions. These mission numbers tell the
+   timer what to expect. They do not unlock missions or change the spawn.
+2. The host presses **Ctrl+F11** to prepare slot 8 and offer a snapshot
+   to the room. Offline practice uses F11 and has no sharing. A new
+   connection clears custom selections. Reapply to share a newer version.
+   After F8 the HUD shows **F8 cleared custom save** and F9 stays blocked
+   until you reapply with F4 and Ctrl+F11, then reload slot 8. Press F8
+   twice to race without a checkpoint instead.
+3. Each guest opens F4 and presses **F11** to request the full save into
+   memory. Wait for **Prepare local slot 8**, then press **F11 again** to
+   write the verified copy. Guests can skip the download or leave with F8
+   after closing F4. The one-PC demo mirrors P1 and skips the download.
+4. Compare the eight digits beside the save on each PC. Close F4, load
+   slot 8 through GTA, then ready with F9. P1 presses F10 for the countdown.
+   Enter the mission or start the activity after GO.
+
+Use trusted rooms and compatible saves only. Anyone with a valid guest
+key can request the offered snapshot while the lobby is open. It includes
+the entire saved game. Only share a file you're comfortable giving them.
+The plugin checks the 202,752-byte size, BLOCK signature, game checksum
+and SHA-256, including the bytes GTA reads. These checks detect corruption
+and mismatches. They cannot establish that a host's save is safe to load.
+The local `GTASAsf8.b.grstamp` records the last prepared custom digest.
+Replacing slot 8 yourself can cause the next preparation to be blocked.
+
+## Pick individual story splits
+
+Open F4, choose Main or Satchel and pick the starting save. Press **F6**
+inside F4 to see the timed missions in the current range. The number on
+the left is the split position. The number on the right is the mission's
+canonical checkpoint. Guests can scroll the host's list. Only the host
+or an offline player can edit it before a race.
+
+| Key in Mission order | Action |
+| --- | --- |
+| Up / Down | Select a split |
+| Left / Right | Choose a different mission, skipping duplicates |
+| Shift + arrow | Jump ten positions or choices |
+| Ctrl + Up / Down | Move the selected split |
+| F5 | Insert the next unused mission after the selection |
+| F7 | Remove the selected split while keeping at least one |
+| Ctrl + F7 | Restore the Start to Finish range |
+| F6 | Return to setup with edits pending |
+
+The first edit creates a custom list. Its last split becomes the automatic
+finish. Press **F6** to return, then **F11** to apply, or **Ctrl+F11** to
+share a personal save as host. Closing F4 before applying discards edits.
+Changing to a side activity clears the draft list. Outside F4 the usual
+recording, playback and HUD keys still work.
+
+For example, start with 002 through 005 and remove 003. Ryder, Cleaning
+the Hood and Drive-thru now get timed splits. You still play Tagging up
+Turf if GTA requires it, and that time stays on the clock. The editor
+cannot unlock missions or verify every prerequisite in a save. It warns
+about earlier checkpoints and changed order. If a later pass appears
+early, the standings flag it and keep waiting for the expected mission.
+Reset and reload if that pass can no longer be earned in order.
+
+The host sends the ordered list with the setup. Applying a changed order
+clears readiness and requires everyone to prepare and load slot 8 again.
+
+## Side activities
+
+In F4, cycle Route past Main and Satchel. For a V1 start, select a
+checkpoint where the activity is unlocked. With a custom save, the
+starting location comes from that save. Select a goal and start normally.
+The timer runs from GO, including travel and retries.
+
+| Route | Goal | What counts |
+| --- | --- | --- |
+| Taxi | 1–50 fares | Paid fares since GO |
+| Vigilante (police) | 1–12 levels | Best level completed in one attempt |
+| Firefighter | 1–12 levels | Best level completed in one attempt |
+| Trucking | 1–8 deliveries | Successful deliveries since GO |
+| Courier | 1–4 runs | Completed returns to the shop in one attempt |
+| Race tournament | 1 win | Any new tournament win with a changed race pass key |
+
+For a repeat tournament win with no new pass key, press **Ctrl+F9**
+at the finish. Standings mark this as manual. There is no course lock.
+Agree on a course or courier location before starting. Activity detection
+is experimental on the target US game and still needs in-game testing.
 
 ## Automatic splits and standings
 
 During a timed segment P1 through P8 are ranked by completed route
 missions, then cumulative time at the latest split. The clock stops
 independently for each runner. The demo P2 repeats P1's progress.
+An amber **+s.mmm** beside a split is that runner's gap to the fastest
+time seen at the same split this race. Each PC builds this from the
+updates it receives, so a split missed during a network gap shows none.
 The host can reset with Ctrl+F10. Shift+F7 shows the observed mission
 script and last pass key while tracking a route.
 
-The 83 entries in Missions.h pair mission threads with GTA's latest
-mission passed keys (SCM opcode 0318). The tracker requires the expected
+The 84 entries in Story.h pair mission threads with GTA's latest
+mission passed keys (SCM opcode 0318). King in Exile sets no key.
+Its step passes when global $2163 rises from 0 to 1 after the CATCUT
+phone call was seen running. A save that already completed it never splits. The tracker requires the expected
 thread before advancing on a changed pass key. Cleanup without a pass
 leaves the runner on the same step. Local splits are sampled during
 gameplay, so frame rate and LAN delays can affect precision.
 
 Alternate setups for a single pass share one split. The three End of
-the Line checkpoints share the last mission pass. Steps 30, 33, 34, 46,
-47, 99 and 101 lack a dedicated key. They are skipped between missions
+the Line checkpoints share the last mission pass. Steps 30, 34, 46, 47,
+99 and 101 lack a dedicated key. They are skipped between missions
 and require manual timing when selected as the finish. Complete the
 mapped missions in order. Skipping one can leave the tracker waiting.
 
 ## Starting conditions
 
-The F4 menu defaults to Original for every value. Original preserves the
-current game state at GO. Left and Right cycle values. From Original,
+F11 prepares the checkpoint. **Offline**, custom settings apply once
+when the slot 8 fade clears. **Online**, including the one-PC demo,
+settings apply once at GO. Press F9 to ready and F10 to start as host.
+Shift+F7 shows live HP, armour, the target weather preset and total ammo
+when holding a supported firearm.
+
+Original preserves the current game value. Left and Right cycle values. From Original,
 press Right once for midnight and then Shift+Right three times for 03:00.
 Clock steps are one minute or one hour with Shift. Health ranges from
 1 to 100, capped at CJ's maximum. Armour ranges from 0 to 100.
 Shift changes these in steps of ten. Left from Original selects the maximum.
 
-Weather selects one of the 20 outdoor presets. Local after GO lets GTA
-choose subsequent changes. Follow host copies the host's current weather
-transition while racing. Local scripts and regional effects can still
-change the result. Traffic and gameplay RNG remain independent.
+Weather selects one of the 20 outdoor presets. Weather sync controls
+subsequent changes. Local lets GTA choose them. Follow host copies the
+host's weather transition to guests while racing. It has no effect offline
+or on the host. Local scripts and regional effects can still change
+the result. Traffic and gameplay RNG remain independent.
 
 Each guest must confirm a custom setup locally with F4 and F11 before F9.
-The start applies once to participating runners at GO. It does not refill
-health or reset time after a failed mission. Settings stay in memory and
+Retrying a mission does not refill health or reset time. Settings stay in memory and
 are not patched into the V1 save pack.
+
+### Starting weapons
+
+In F4, select **Loadout** and use Left/Right for a preset. Choices include
+Pistol and Micro Uzi, Shotgun and AK-47, MP5 and M4, Silenced and sniper,
+and All five slots. Original keeps the checkpoint inventory. Each preset
+replaces the draft choices for all five rows. Edit any row to customize it.
+
+- Left/Right cycles the weapons in that slot. Original leaves that slot
+  and its ammunition untouched. Other slots and equipment stay unchanged.
+- On a chosen weapon, hold Ctrl with Left/Right to adjust ammo by one,
+  Shift for ten or both for a hundred. The range is 1 to 999 total rounds,
+  including the loaded magazine. Changing weapons selects a default count.
+- F11 confirms the exact list. Changing any item or ammo count requires
+  every guest to confirm and load slot 8 again.
+
+The plugin requests local models while the checkpoint loads. If a check
+fails, try Original and reload the checkpoint. Online grants happen once
+at GO. Offline grants happen once after the fade. Switch weapons normally
+to equip them. Ordinary pickups, ammo use and mission inventory changes
+continue after the start.
 
 ## Ready check and practice clock
 
-Use protocol 6 builds on all PCs. Press F9 to toggle ready. The loopback P2
-is automatically ready. When all connected players are ready, P1 can press
-F10 to start a three-second countdown. F9 withdraws readiness during the
-countdown. A changed roster or withdrawn ready cancels it when the host
-observes the change before GO. Ctrl+F10 resets the clock on the host.
+Press F9 to toggle ready. The loopback P2 is automatically ready.
+Before pressing F10, P1 should check that everyone expected is online.
+The host counts ready updates less than half a second old from the same
+round. For segments, each runner sends a fingerprint of the checkpoint
+catalogue, mission mapping, split order, route and settings. If P1 sees a setup
+mismatch, check the indicated player's ASI and pack, then prepare again.
+
+F10 starts a three-second countdown. Each guest automatically confirms
+the countdown. P1 cancels if a guest hasn't confirmed by the last half
+second, the roster changes, an update goes stale or someone unreadies
+with F9. These checks run through the host's first frame at GO. After a
+cancellation, check the online count and ready up again. A verified grid
+hold stays in place unless the setup changes or the hold times out.
+
+Guests wait for the host's GO packet. If the first one is lost, the next
+race update can confirm the start. Missing the countdown, falling over
+1.5 seconds behind at GO, or reconnecting mid-race puts a guest in WATCH.
+The host can use Ctrl+F10 to reset. For a started segment, reload slot 8
+before readying again. F8 leaves the room and releases the hold.
 
 The top HUD timer follows host elapsed time between network updates.
 Guests can lag by network and frame delay. The clock keeps running through
@@ -183,8 +435,34 @@ Run from the repository root in an x86 Native Tools Command Prompt for VS 2022.
 msbuild GhostRunSA.vcxproj /p:Configuration=Release /p:Platform=Win32
 pushd build
 cl /nologo /std:c++17 /EHsc /W4 /utf-8 ..\Tests.cpp && Tests.exe
+cl /nologo /std:c++17 /EHsc /W4 /utf-8 ..\HudTests.cpp && HudTests.exe
+cl /nologo /std:c++17 /EHsc /W4 /utf-8 ..\GridTests.cpp /link /BASE:0x400000 /DYNAMICBASE:NO user32.lib && GridTests.exe
+cl /nologo /std:c++17 /EHsc /W4 /utf-8 ..\RelayTests.cpp
 popd
+python test_relay.py && python relay_e2e.py
 ```
+
+`Tests.exe` runs eight independent loopback sessions with simulated race times
+and mission passes. This checks the encrypted relay, readiness, countdown,
+a retry, split order and separate finishes. It also checks activity progress,
+transfers a synthetic save over loopback and tests protected temporary slots.
+Measure actual start skew on
+separate PCs in gameplay.
+
+GridTests uses simulated game memory, mock inventory calls and a loopback
+mirror. Run it without a GhostRunLAN.ini in build. Its fixed base applies
+only to the test executable. Check real model loading and weapon switching
+in DxWnd after changing the game integration.
+
+To hand a build to another PC, run `python package.py` after building
+and creating build/GhostRunSA.v1. It checks every pack block against
+Checkpoints.inc and writes `dist/GhostRunSA-p<protocol>-<hash>` plus a
+zip. The bundle holds the ASI, the pack, SHA256SUMS.txt, a key-free
+example INI, INSTALL.txt with controls, and install.ps1/rollback.ps1.
+The installer refuses to run while GTA is open, rejects a modified
+bundle, warns about an untested gta_sa.exe, backs up any existing ASI
+or pack with a timestamp and verifies each copy. It never touches saves
+or GhostRunLAN.ini. Use `--no-pack` to leave the V1 pack out.
 
 Run `python catalogue.py` to verify local saves. It defaults to
 `../SpeedrunSilentPatch/SilentPatchSA/2025/V1`. Use `--saves PATH` for

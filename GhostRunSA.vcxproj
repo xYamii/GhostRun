@@ -31,7 +31,10 @@
   <ItemGroup>
     <ClCompile Include="Plugin.cpp" />
     <ClInclude Include="Missions.h" />
+    <ClInclude Include="Story.h" />
     <ClInclude Include="Start.h" />
+    <ClInclude Include="Loadout.h" />
+    <ClInclude Include="Weapons.h" />
     <ClInclude Include="Segment.h" />
     <ClInclude Include="Race.h" />
     <ClInclude Include="Telemetry.h" />

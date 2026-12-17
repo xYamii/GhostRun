@@ -59,14 +59,43 @@ void drawPlayback(DWORD now, const ghost::Sample& viewer, bool hud)
 // The timer and simulation get the same decision for this frame. Code pause
 // is restored before rendering, so input polling, the HUD and LAN stay alive.
 bool freezeFrame{};
+ghost::saves::LoadCheck loadCheck;
+using ReadFileFn=DWORD(__cdecl*)(void*,BYTE*,DWORD);
+const auto gameRead=reinterpret_cast<ReadFileFn>(0x538950);
+
+void __cdecl restartTimer()
+{
+    // Both New Game and Load Game pass here before GenericLoad.
+    freezeFrame=false;
+    lanGame.restarting();
+    reinterpret_cast<void(__cdecl*)()>(0x5617E0)();
+}
+DWORD __cdecl readSave(void* file,BYTE* buffer,DWORD count)
+{
+    const DWORD got=gameRead(file,buffer,count);
+    if (loadCheck.active())
+    {
+        DWORD offset{}, length{};
+        ghost::readAt(0xC16EF4,0,offset);
+        ghost::readAt(0xC16EF8,0,length);
+        loadCheck.observe(file,buffer,got,offset,length);
+    }
+    return got;
+}
+int __cdecl closeSave(void* file)
+{
+    // Only the success path, after the last block and before GTA's fclose.
+    loadCheck.beforeClose(file,gameRead);
+    return reinterpret_cast<int(__cdecl*)(void*)>(0x5389D0)(file);
+}
 bool __cdecl loadGame(BYTE* flag)
 {
     // GTA passes this filename to CFileMgr::OpenFile during GenericLoad.
     char path[104]{};
-    ghost::readAt(0xC15FC8,0,path);
-    path[sizeof(path)-1]=0;
+    if (lanGame.expectsLoad() && ghost::readAt(0xC15FC8,0,path) && memchr(path,0,sizeof(path)))
+        loadCheck.begin(path);
     const bool ok=reinterpret_cast<bool(__cdecl*)(BYTE*)>(0x5D17B0)(flag);
-    lanGame.loaded(ok ? path : "");
+    lanGame.loaded(GetTickCount(),loadCheck.finish(ok,lanGame.menu.selected));
     return ok;
 }
 void __cdecl updateGameTimer()
@@ -77,8 +106,10 @@ void __cdecl updateGameTimer()
 }
 void __cdecl processGame()
 {
-    ghost::pausedStep(freezeFrame,*reinterpret_cast<volatile BYTE*>(0xB7CB48),
-        reinterpret_cast<void(__cdecl*)()>(0x53BEE0));
+    ghost::blockMovement(lanGame.blockingMovement(),*reinterpret_cast<volatile WORD*>(0xB73566),[] {
+        ghost::pausedStep(freezeFrame,*reinterpret_cast<volatile BYTE*>(0xB7CB48),
+            reinterpret_cast<void(__cdecl*)()>(0x53BEE0));
+    });
     if (*reinterpret_cast<volatile BYTE*>(0xB7CB49))
         lanGame.pausedFrame(GetTickCount());
 }
@@ -104,6 +135,7 @@ void __cdecl drawFrame()
         (GetAsyncKeyState(VK_RIGHT) < 0 ? 1024 : 0) | (GetAsyncKeyState(VK_F11) < 0 ? 2048 : 0);
     auto pressed = keys & ~previous;
     if (GetAsyncKeyState(VK_SHIFT)<0) pressed|=ghost::SegmentMenu::Fast;
+    if (GetAsyncKeyState(VK_CONTROL)<0) pressed|=ghost::SegmentMenu::Ctrl;
     previous = keys;
     const DWORD now = GetTickCount();
     // Never sample the temporary replay player. An already playing F6 ghost
@@ -125,7 +157,8 @@ void __cdecl drawFrame()
     if (!ghost::sample(0xB7CD98, s, &entity))
         return;
     lastLive = s;
-    if ((pressed&ghost::SegmentMenu::Menu) || lanGame.menu.visible) pressed&=~63u;
+    if ((pressed&ghost::SegmentMenu::Menu) || lanGame.menu.visible)
+        pressed=ghost::SegmentMenu::menuKeys(pressed);
     if (pressed & 4)
     {
         if (GetAsyncKeyState(VK_SHIFT)<0)
@@ -185,7 +218,10 @@ void install(HMODULE self)
         lanGame.hooksReady=replaceCall(0x53E968,0x561B10,uintptr_t(&updateGameTimer)) &&
             replaceCall(0x53E981,0x53BEE0,uintptr_t(&processGame));
     if (lanGame.hooksReady)
-        lanGame.loadHook=replaceCall(0x53C70B,0x5D17B0,uintptr_t(&loadGame));
+        lanGame.loadHook=replaceCall(0x53C6A1,0x5617E0,uintptr_t(&restartTimer)) &&
+            replaceCall(0x5D10F5,0x538950,uintptr_t(&readSave)) &&
+            replaceCall(0x5D1A11,0x5389D0,uintptr_t(&closeSave)) &&
+            replaceCall(0x53C70B,0x5D17B0,uintptr_t(&loadGame));
     // Restricted to the redirected DealWithNewPedPacket in the tested US build.
     BYTE jump{};
     DWORD displacement{}, prologue{};

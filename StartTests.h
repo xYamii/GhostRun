@@ -5,6 +5,44 @@
 inline void testStart()
 {
     using namespace ghost;
+    for (int i=0;i<int(std::size(presets));++i)
+    {
+        assert(validLoadout(presets[i].items));
+        assert(presetIndex(presets[i].items)==i);
+    }
+    Conditions loadout{};
+    loadout.change(8,-1,false);
+    assert(loadout.custom() && loadout.items==presets[5].items);
+    loadout.change(8,1,false);
+    assert(!loadout.custom());
+    int total=0;
+    for (int row=9;row<SegmentMenu::sourceField;++row)
+    {
+        auto& item=loadout.items[row-9];
+        loadout.change(row,1,true);
+        assert(!item.type && !item.ammo);
+        while (true)
+        {
+            loadout.change(row,1,false);
+            assert(loadout.valid());
+            if (!item.type) break;
+            auto initial=item;
+            assert(++total<=int(std::size(weapons)));
+            loadout.change(row,1,true);
+            loadout.change(row,1,false,true);
+            loadout.change(row,1,true,true);
+            assert(item.ammo==initial.ammo+111 && presetIndex(loadout.items)==-1);
+            for (int i=0;i<10;++i) loadout.change(row,1,true,true);
+            assert(item.ammo==999);
+            for (int i=0;i<10;++i) loadout.change(row,-1,true,true);
+            assert(item.ammo==1);
+        }
+        loadout.change(row,-1,false);
+        assert(item.type);
+        loadout.change(row,1,false);
+        assert(!item.type);
+    }
+    assert(total==int(std::size(weapons)));
     Segment plan{2,5,0,0};
     auto& c=plan.settings;
     assert(!c.custom());
@@ -25,11 +63,38 @@ inline void testStart()
     auto invalid=WeatherFrame{1,21,0};
     assert(!invalid.valid());
 
+    StartGrid grid;
+    grid.begin(100,plan);
+    assert(grid.pending() && !grid.held());
+    assert(!grid.update(120,plan,true,true));
+    assert(!grid.update(140,plan,true,false));
+    assert(!grid.update(1400,plan,true,false));
+    assert(!grid.update(1500,plan,true,true) && !grid.held());
+    assert(grid.update(1520,plan,true,true) && grid.held() && !grid.pending());
+    assert(!grid.update(1550,plan,true,true) && grid.held());
+    assert(!grid.expired(4549) && grid.expired(4550));
+    assert(!grid.update(4550,plan,true,true) && !grid.held());
+    grid.begin(0xfffffff0,plan);
+    assert(!grid.expired(500) && grid.expired(15000));
+    assert(!grid.update(15000,plan,true,true) && !grid.pending());
+    grid.begin(16000,plan);
+    assert(!grid.update(16010,{},true,true) && !grid.pending());
+    grid.begin(16100,plan);
+    assert(!grid.update(16110,plan,false,true) && !grid.pending());
+    WORD flags=4;
+    blockMovement(true,flags,[&]{assert(flags==0x8004); flags=0x8002;});
+    assert(flags==2);
+    flags=0x8000;
+    blockMovement(true,flags,[&]{assert(flags==0x8000);});
+    assert(flags==0x8000);
+    flags=0;
+    blockMovement(false,flags,[&]{assert(!flags);});
+
     StartGate gate;
     int calls=0;
     auto apply=[&](Conditions settings){ assert(settings==c); ++calls; return true; };
     gate.update(100,1,-3000,true,true,true,plan,true,apply);
-    assert(gate.frozen(100) && gate.frozen(3099) && !gate.frozen(3300));
+    assert(gate.frozen(100) && gate.frozen(3300) && !gate.frozen(4600));
     gate.update(800,1,-2300,true,false,true,plan,true,apply);
     assert(!gate.frozen(800) && !calls);
     gate.update(1000,2,-3000,true,true,true,plan,true,apply);
@@ -49,7 +114,10 @@ inline void testStart()
     assert(calls==2);
     gate.update(59000,5,-3000,true,true,true,plan,true,apply);
     gate.update(62000,5,0,true,true,true,{},true,apply);
-    assert(calls==2 && !gate.frozen(62000));
+    assert(calls==2 && gate.failed && !gate.frozen(62000));
+    gate.update(63000,6,-3000,true,true,true,plan,true,apply);
+    gate.update(67501,6,1501,true,true,true,plan,true,apply);
+    assert(calls==2 && gate.failed && !gate.following());
     BYTE code=0;
     pausedStep(true,code,[&]{assert(code==1);});
     assert(!code);

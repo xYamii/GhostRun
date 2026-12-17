@@ -4,5 +4,6 @@
 __pycache__/
 *.pyc
 /rooms/
+/dist/
 GhostRunLAN.ini
 GhostRunSA.v1

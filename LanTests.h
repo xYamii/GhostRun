@@ -3,10 +3,385 @@
 #include <cassert>
 #include <limits>
 
+inline void testStartRecovery()
+{
+    using namespace ghost;
+    using namespace ghost::lan;
+    Segment plan{42,44,1,0};
+    Track tracks[capacity]{};
+    Lobby host,guest;
+    State h{},g{};
+    auto publish=[&](DWORD now,bool ready=false,bool start=false) {
+        h.control=host.update(now,0,tracks,ready,start,false,true,plan);
+        tracks[0].update(h,now,now);
+    };
+    auto respond=[&](DWORD now,bool ready=false) {
+        g.control=guest.update(now,1,tracks,ready,false,false,true,plan);
+        tracks[1].update(g,now,now);
+    };
+    publish(100,true);
+    // Both sides reject a different build even if the epoch matches.
+    tracks[0].current.control.setup[0]^=1;
+    respond(110,true);
+    assert(!g.control.ready);
+    tracks[1].current.control.ready=1;
+    tracks[1].current.control.setup[0]^=1;
+    publish(120,false,true);
+    assert(!host.active() && strstr(host.label(),"P2 setup mismatch"));
+    respond(130,true);
+    assert(g.control.ready);
+    publish(640,false,true);
+    assert(!host.active()); // Connected, but the ready packet is stale.
+    respond(650);
+    publish(660,false,true);
+    assert(host.active());
+    const auto epoch=h.control.epoch;
+    // A guest that never saw the countdown keeps sending the old ready flag.
+    tracks[1].update(g,3100,3100);
+    publish(3160);
+    assert(!host.active() && h.control.epoch!=epoch && !h.control.ready);
+    respond(3170,true);
+    publish(3180,true,true);
+    respond(3190);
+    assert(g.control.countdownAck);
+    // Last countdown snapshot arrives, then the host receives a withdrawal
+    // on the first frame across GO. Simulate a delayed reset packet.
+    for (DWORD now=3400;now<=6000;now+=200)
+    {
+        publish(now);
+        respond(now+10);
+    }
+    publish(6100);
+    respond(6200);
+    assert(!guest.inRace() && guest.elapsedAt(6200)<0 && strstr(guest.label(),"WAITING FOR GO"));
+    tracks[1].current.control.ready=0;
+    publish(6210);
+    assert(!host.active());
+    respond(6220,true);
+    publish(6230,true,true);
+    respond(6240);
+    for (DWORD now=6400;now<=9200;now+=200)
+    {
+        publish(now);
+        respond(now+10);
+    }
+    publish(9230);
+    assert(host.inRace());
+    respond(9240);
+    assert(guest.inRace() && g.control.ready);
+    // A fresh instance using the same slot cannot inherit a running entry.
+    Lobby reconnect;
+    assert(!reconnect.update(9250,1,tracks,true,false,false,true,plan).ready);
+    assert(strstr(reconnect.label(),"WATCH"));
+    Lobby late;
+    assert(!late.update(9250,2,tracks,true,false,false,true,plan).ready);
+    assert(strstr(late.label(),"WATCH"));
+    // A guest that previously acknowledged but missed the entire GO window.
+    Lobby stalled;
+    h.control.runners=0;
+    h.control.elapsed=0;
+    tracks[0].update(h,10000,10000);
+    assert(stalled.update(10010,1,tracks,true,false,false,true,plan).ready);
+    h.control.runners=3;
+    h.control.elapsed=-3000;
+    tracks[0].update(h,10100,10100);
+    assert(stalled.update(10110,1,tracks,false,false,false,true,plan).countdownAck);
+    h.control.elapsed=1550;
+    tracks[0].update(h,14650,14650);
+    assert(!stalled.update(14660,1,tracks,false,false,false,true,plan).ready);
+    assert(strstr(stalled.label(),"WATCH"));
+
+    // Same save and same missions, but P1 moves one split. The old ready
+    // packet, confirmation and spawn hold must no longer authorize a start.
+    host={};
+    guest={};
+    plan.order={3,{42,43,44}};
+    publish(15000,true);
+    respond(15010,true);
+    assert(h.control.ready && g.control.ready);
+    StartGrid held;
+    held.begin(15000,plan);
+    held.update(15010,plan,true,true);
+    held.update(15020,plan,true,true);
+    assert(held.held());
+    const auto previous=h.control.epoch;
+    std::swap(plan.order.ids[1],plan.order.ids[2]);
+    h.control=host.update(15030,0,tracks,false,true,true,true,plan);
+    assert(!h.control.ready && h.control.epoch!=previous && !host.active());
+    tracks[0].update(h,15030,15030);
+    respond(15040);
+    assert(!g.control.ready);
+    held.update(15040,plan,true,true);
+    assert(!held.held());
+}
+
+// Exercise the real relay with independent clocks and split trackers.
+// Times are simulated. The sleeps only give loopback traffic time to arrive.
+inline void testRoomRace(ghost::lan::Session (&peers)[ghost::lan::capacity])
+{
+    using namespace ghost;
+    using namespace ghost::lan;
+    Lobby rooms[capacity];
+    MissionTracker trackers[capacity];
+    StartGate gates[capacity];
+    int applied[capacity]{};
+    DWORD started[capacity]{};
+    Segment plan{2,4,0,0,{181,9,1,31,51}};
+    plan.order={3,{2,3,4}};
+    plan.settings.items=presets[5].items;
+    Route route(plan);
+    assert(route.count==3);
+    auto advance=[&](int i,DWORD tick) {
+        auto& net=peers[i];
+        auto& room=rooms[i];
+        // Distinct uptime origins, including a tick wrap during countdown.
+        const DWORD now=tick+(i==7 ? 0xfffff000u : i*9000u);
+        net.poll(now);
+        if (i && tick>=1400) assert(net.tracks[0].current.control.segment==plan);
+        State s{};
+        s.actor.right.x=s.actor.forward.y=s.actor.up.z=1;
+        s.actor.position.x=float(i);
+        s.control=room.update(now,i,net.tracks,tick==1400,tick==1800,false,true,plan);
+        if (tick>=1800 && !i) assert(s.control.runners==255);
+        if (room.active())
+        {
+            const auto ms=room.elapsedAt(now);
+            gates[i].update(now,s.control.epoch,ms,true,s.control.ready!=0,true,plan,true,
+                [&](Conditions c) {
+                    ++applied[i];
+                    started[i]=tick;
+                    return c==plan.settings;
+                });
+            if (ms<0) assert(gates[i].frozen(now) && !applied[i]);
+            else
+            {
+                assert(applied[i]==1 && gates[i].following() && !gates[i].frozen(now));
+                auto& tracker=trackers[i];
+                if (started[i]==tick) tracker.begin(s.control.epoch,plan,route);
+                // Later slots start their missions later. P2 fails Ryder once.
+                const LONG t=ms-i*100;
+                if (i==1 && t==0) tracker.ingest(route,{"",true},ms);
+                if (i==1 && t==50) tracker.ingest(route,{"",false},ms);
+                if (t==100) tracker.ingest(route,{"",true},ms);
+                if (t==200) tracker.ingest(route,{"INTRO_2",false},ms);
+                if (t==300) tracker.ingest(route,{"INTRO_2",true},ms);
+                if (t==400) tracker.ingest(route,{"SWEET_1",false},ms);
+                if (t==500) tracker.ingest(route,{"SWEET_1",true},ms);
+                if (t==600) tracker.ingest(route,{"SWEET1B",false},ms);
+                s.progress=tracker.current();
+            }
+        }
+        assert(valid(s));
+        net.sendState(now,s);
+    };
+    for (DWORD tick=1000;tick<=6600;tick+=50)
+    {
+        advance(0,tick);
+        Sleep(3);
+        for (int i=1;i<capacity;++i) advance(i,tick);
+        Sleep(3);
+    }
+    assert(started[0]==4800);
+    for (int i=0;i<capacity;++i)
+    {
+        assert(applied[i]==1 && started[i]>=4800 && started[i]<=4900);
+        Board board;
+        board.route=route;
+        board.local=i;
+        for (int j=0;j<capacity;++j)
+        {
+            auto p=i==j ? trackers[i].current() : peers[i].tracks[j].current.progress;
+            assert(p.completed==3 && p.split==600u+j*100u && p.failures==(j==1));
+            board.add(j,p,false);
+        }
+        board.rank();
+        assert(board.finish[0] && board.count==capacity);
+        for (int j=0;j<capacity;++j) assert(board.rows[j].slot==j);
+    }
+    puts("Eight independent runners and relayed splits passed");
+}
+
+inline void testSnapshot(ghost::lan::Session& host,ghost::lan::Session& guest)
+{
+    using namespace ghost;
+    using namespace ghost::lan;
+    State h{},g{};
+    h.actor.right.x=h.actor.forward.y=h.actor.up.z=1;
+    g.actor=h.actor;
+    auto& snapshot=host.transfer;
+    snapshot.block=std::make_unique<saves::Block>();
+    auto& data=*snapshot.block;
+    memcpy(data.data(),"BLOCK",5);
+    DWORD total{};
+    for (DWORD i=0;i<saves::size-4;++i)
+    {
+        if (i>=5) data[i]=BYTE(i/1024);
+        total+=data[i];
+    }
+    memcpy(data.data()+saves::size-4,&total,4);
+    assert(saves::validSave(data) && saves::digest(data,snapshot.hash));
+    snapshot.verified=true;
+    auto& plan=h.control.segment;
+    plan={2,3,0,Taxi};
+    plan.source=1;
+    assert(!valid(h));
+    plan.hash=snapshot.hash;
+    h.control.setup=g.control.setup=setupId(plan);
+    g.control.epoch=h.control.epoch=42;
+    g.control.request=255;
+    assert(!valid(g));
+    g.control.request=0;
+    DWORD now=30000;
+    auto exchange=[&] {
+        assert(valid(g) && valid(h));
+        guest.sendState(now,g);
+        Sleep(3);
+        host.poll(now);
+        host.sendState(now,h);
+        Sleep(3);
+        guest.poll(now);
+        now+=50;
+    };
+    exchange();
+    assert(guest.tracks[0].current.control.segment==plan && !guest.transfer.block);
+    SegmentMenu menu;
+    menu.update(SegmentMenu::Menu,1,false,plan);
+    auto& download=guest.transfer;
+    assert(!menu.apply(nullptr,SegmentMenu::Apply,download) && download.request()==1);
+    exchange(); // No request yet on the wire.
+    assert(!download.count);
+    g.control.request=1;
+    g.control.setup[0]^=1;
+    exchange();
+    assert(!download.count);
+    g.control.setup=h.control.setup;
+    h.control.runners=3;
+    exchange();
+    assert(!download.count);
+    h.control.runners=0;
+    for (int i=0;i<80 && !download.verified;++i)
+    {
+        g.control.request=download.request();
+        exchange();
+    }
+    assert(download.verified && !download.request() && *download.block==data);
+    assert(!menu.apply(nullptr,0,download) && menu.downloaded==100 && !menu.confirmed);
+    download.begin(plan.hash);
+    download.accept({},0,data.data());
+    download.accept(plan.hash,saves::chunks,data.data());
+    assert(!download.count);
+    download.accept(plan.hash,1,data.data()+1024);
+    download.accept(plan.hash,1,data.data());
+    assert(download.count==1 && download.request()==1);
+    for (DWORD i=0;i<saves::chunks;++i)
+        download.accept(plan.hash,i,data.data()+(i==2 ? 3 : i==3 ? 2 : i)*saves::chunkSize);
+    // Swapped chunks preserve the additive checksum, but not the advertised SHA-256.
+    assert(saves::validSave(*download.block) && !download.verified && download.failed && !download.request());
+    puts("Opt-in loopback save transfer and corruption checks passed");
+}
+
+// Craft guest datagrams on a raw socket, as a LAN observer could replay them.
+inline void testReplayAndReset()
+{
+    using namespace ghost::lan;
+    Config cfg{};
+    cfg.host.s_addr=htonl(INADDR_LOOPBACK);
+    cfg.port=int(52000+GetCurrentProcessId()%9000);
+    assert(BCryptGenRandom(nullptr,cfg.keys[1].data(),32,BCRYPT_USE_SYSTEM_PREFERRED_RNG)>=0);
+    // Hold a Winsock reference so host.close() cannot invalidate our sockets.
+    WSADATA wsa{};
+    assert(!WSAStartup(MAKEWORD(2,2),&wsa));
+    Session host;
+    assert(host.open(cfg));
+    sockaddr_in to{};
+    to.sin_family=AF_INET;
+    to.sin_addr=cfg.host;
+    to.sin_port=htons(u_short(cfg.port));
+    auto guestSocket=[&] {
+        SOCKET s=socket(AF_INET,SOCK_DGRAM,IPPROTO_UDP);
+        sockaddr_in local=to;
+        local.sin_port=0;
+        assert(s!=INVALID_SOCKET && !bind(s,reinterpret_cast<sockaddr*>(&local),sizeof(local)));
+        return s;
+    };
+    State s{};
+    s.actor.right.x=s.actor.forward.y=s.actor.up.z=1;
+    assert(valid(s));
+    Cipher key;
+    assert(key.open(cfg.keys[1]));
+    auto seal=[&](uint64_t stamp) {
+        Datagram d{};
+        d.header={stamp,0x314E5247,1,0,1,protocol};
+        State copy=s;
+        assert(key.crypt(d,copy,true));
+        return d;
+    };
+    auto deliver=[&](SOCKET from,const Datagram& d) {
+        assert(sendto(from,reinterpret_cast<const char*>(&d),sizeof(d),0,
+            reinterpret_cast<const sockaddr*>(&to),sizeof(to))==sizeof(d));
+        Sleep(15);
+    };
+    SOCKET guest=guestSocket();
+    const auto captured=seal(wallTime());
+    deliver(guest,captured);
+    host.poll(1000);
+    assert(host.tracks[1].active(1000) && host.tracks[1].arrived==1000);
+    deliver(guest,captured);
+    host.poll(1100);
+    assert(host.tracks[1].arrived==1000);
+    // F8 off and on: the same captured packet must not revive the runner.
+    host.close();
+    assert(host.open(cfg));
+    deliver(guest,captured);
+    host.poll(2000);
+    assert(!host.tracks[1].active(2000));
+    deliver(guest,seal(wallTime()+1));
+    host.poll(3000);
+    assert(host.tracks[1].arrived==3000);
+    // The guest leaves. The host's next send draws an ICMP reset, which must
+    // not hide the packet the guest sends from its new socket.
+    closesocket(guest);
+    host.sendState(3100,s);
+    Sleep(15);
+    guest=guestSocket();
+    deliver(guest,seal(wallTime()+2));
+    host.poll(3200);
+    assert(host.tracks[1].arrived==3200);
+    closesocket(guest);
+    key.close();
+    host.close();
+    WSACleanup();
+    puts("Replay across reconnect and departed guest resets passed");
+}
+
 inline void testLan()
 {
     using namespace ghost;
     using namespace ghost::lan;
+    testStartRecovery();
+    testReplayAndReset();
+    {
+        // Room INI names are optional labels. Bad entries fall back to P#.
+        wchar_t ini[MAX_PATH]{};
+        GetTempPathW(MAX_PATH,ini);
+        wcscat_s(ini,L"GhostRunNames.ini");
+        FILE* f{};
+        assert(!_wfopen_s(&f,ini,L"w"));
+        fputs("[LAN]\nHost=192.168.1.25\nPort=29570\nSlot=1\n"
+              "Key1=00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\n"
+              "Name0=Jeff\nName1=Kacper Long!\nName2=ThirteenChars\nName3=Tab\there\n",f);
+        fclose(f);
+        Config named{};
+        assert(load(ini,named) && named.slot==1);
+        assert(!strcmp(named.names[0].data(),"Jeff") && !strcmp(named.names[1].data(),"Kacper Long!"));
+        assert(!named.names[2][0] && !named.names[3][0] && !named.names[7][0]);
+        char label[16]{};
+        runnerLabel(named.names,1,label);
+        assert(!strcmp(label,"Kacper Long!"));
+        runnerLabel(named.names,2,label);
+        assert(!strcmp(label,"P3"));
+        DeleteFileW(ini);
+    }
     Config config{};
     config.host.s_addr=htonl(INADDR_LOOPBACK);
     config.port=31000+GetCurrentProcessId()%20000;
@@ -14,7 +389,55 @@ inline void testLan()
     sample.actor.right.x=sample.actor.forward.y=sample.actor.up.z=1;
     sample.actor.area=6;
     assert(valid(sample));
+    const Segment selected{42,64,1,0};
+    auto other=selected;
+    other.settings.health=31;
+    assert(setupId(selected)!=setupId(other));
+    assert(setupId(selected)!=setupId({42,64,0,0}));
+    assert(setupId(selected)!=setupId({42,63,1,0}));
+    assert(setupId(selected)!=setupId({43,64,1,0}));
+    other=selected;
+    other.settings.items=presets[3].items;
+    assert(setupId(other)!=setupId(selected));
+    const auto armed=setupId(other);
+    --other.settings.items[2].ammo;
+    assert(setupId(other)!=armed);
     State bad=sample;
+    Segment route{42,64,1,0};
+    route.order={3,{42,48,45}};
+    bad.control.segment=route;
+    assert(valid(bad));
+    std::swap(route.order.ids[1],route.order.ids[2]);
+    assert(setupId(route)!=setupId(bad.control.segment));
+    for (auto invalid:{StoryOrder{2,{42,42}},StoryOrder{1,{46}},StoryOrder{1,{23}},
+                       StoryOrder{1,{255}},StoryOrder{84,{}},StoryOrder{0,{2}},StoryOrder{2,{2}}})
+    {
+        bad.control.segment.order=invalid;
+        assert(!valid(bad) && !Route(bad.control.segment).count);
+    }
+    bad.control.segment={2,1,0,Taxi};
+    bad.control.segment.order=route.order;
+    assert(!valid(bad));
+    bad.control.segment={};
+    bad.control.segment.order=route.order;
+    assert(!valid(bad));
+    bad=sample;
+    bad.control.segment=other;
+    assert(valid(bad));
+    for (WeaponChoice invalid : {WeaponChoice{0,1},{22,0},{22,1000},{31,10},{65535,65535}})
+    {
+        bad.control.segment.settings.items[0]=invalid;
+        assert(!valid(bad));
+    }
+    bad=sample;
+    bad.control.countdownAck=1;
+    assert(!valid(bad));
+    bad.control.ready=1;
+    bad.control.epoch=42;
+    assert(valid(bad));
+    bad.control.countdownAck=2;
+    assert(!valid(bad));
+    bad=sample;
     bad.actor.position.x=std::numeric_limits<float>::quiet_NaN();
     assert(!valid(bad));
     bad=sample;
@@ -101,8 +524,10 @@ inline void testLan()
             if (i && !j) assert(track.current.control.segment.settings.time==181 && track.current.weather.to==9);
             assert(!track.active(2300));
         }
-        peers[i].close();
     }
+    testRoomRace(peers);
+    testSnapshot(peers[0],peers[1]);
+    for (auto& peer:peers) peer.close();
     Track track{};
     track.update(sample,1,100);
     sample.actor.position.x=4;
@@ -158,6 +583,9 @@ inline void testLan()
     assert(h.control.runners==3);
     checkStart(350);
     assert(gate.frozen(3349));
+    room[0].update(h,7,350);
+    g.control=guest.update(365,1,room,false,false,false);
+    assert(g.control.countdownAck);
     room[1].update(g,7,3100);
     h.control=leader.update(3400,0,room,false,false,false);
     assert(h.control.elapsed==50);
@@ -167,12 +595,12 @@ inline void testLan()
     assert(applications==1);
     room[0].update(h,8,3410);
     guest.update(3460,1,room,false,true,true);
-    assert(strstr(guest.label(),"00:00.100"));
+    assert(strstr(guest.label(),"00:00.110"));
     assert(leader.update(5900,0,room,false,false,false).elapsed==2550);
     assert(!leader.update(6000,0,room,false,false,true).runners);
     // A long Escape pause must not restart the guest's monotonic clock.
     assert(guest.update(16000,1,room,false,false,false).epoch);
-    assert(guest.inRace() && guest.elapsedAt(16000)==12640);
+    assert(guest.inRace() && guest.elapsedAt(16000)==12650);
     room[0].update({},9,16001);
     assert(!guest.update(16001,1,room,false,false,false).epoch);
     Session host;
@@ -196,6 +624,18 @@ inline void testLan()
     assert(!host.tracks[1].current.control.segment.first);
     assert(host.tracks[1].current.actor.position.x==9);
     assert(host.tracks[1].current.target.position.x==9);
+    // Both sides time out during the load, with no pending host packet.
+    sample.control.epoch=42;
+    for (DWORD now=5600;now<6000;now+=50)
+    {
+        host.poll(now);
+        host.sendState(now,sample);
+        mirror.frame(now,sample);
+        Sleep(5);
+    }
+    host.poll(6000);
+    assert(host.tracks[1].active(6000));
+    assert(host.tracks[1].current.control.epoch==42 && host.tracks[1].current.control.ready);
     mirror.close();
     host.close();
 }

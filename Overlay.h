@@ -3,6 +3,7 @@
 #include <cstdio>
 #include "Models.h"
 #include "Hud.h"
+#include "Start.h"
 
 namespace ghost
 {
@@ -138,6 +139,8 @@ class Overlay
     }
 
 public:
+    // Room roster for ghost tags. Empty names fall back to P1 through P8.
+    RunnerNames names{};
     void toggleDetails() { panel.details=!panel.details; }
     void draw(IDirect3DDevice9* dev, const Replay& replay, DWORD now,
               const Sample& player, const Sample* ghost, bool hud, const Models& models,
@@ -163,7 +166,8 @@ public:
             panel.drawMenu(*menu,fill);
         else if (hud)
             panel.drawPanel(replay,now,player,vertices ? (depth ? "MESH" : "FLAT") :
-                ghost ? "WIRE" : "",network,race,fill,board);
+                ghost ? "WIRE" : "",network,race,fill,board,panel.details ? readWeather().to : 0,
+                panel.details ? equippedWeapon() : WeaponChoice{});
         if (ghost && runner>0 && runner<=8)
         {
             using Project = bool (__cdecl*)(const Position&, Position*, float*, float*, bool, bool);
@@ -173,7 +177,9 @@ public:
             if (reinterpret_cast<Project>(0x70CE30)(anchor,&screen,&w,&h,true,true) &&
                 screen.z>.5f && screen.x>0 && screen.y>0 && screen.x<16384 && screen.y<16384)
             {
-                panel.tag(int(std::round(screen.x)),int(std::round(screen.y)),runner,fill);
+                char label[16]{};
+                runnerLabel(names,runner-1,label);
+                panel.tag(int(std::round(screen.x)),int(std::round(screen.y)),label,fill);
             }
         }
         if (!count && !vertices)
