@@ -23,6 +23,12 @@ ghost::lan::Live lanGame;
 // F4 menu. F9 and F10 work with or without it.
 ghost::MainMenu ui;
 ghost::MenuContext uiContext;
+ghost::Hotspots hotspots;
+ghost::Pointer pointer;
+// Mouse movement GTA read while the menu was open, taken from the game.
+float mouseX{}, mouseY{};
+int mouseWheel{};
+bool mouseHooked{};
 HMODULE moduleHandle{};
 ghost::Overlay overlay;
 ghost::Models models;
@@ -51,7 +57,7 @@ void drawPlayback(DWORD now, const ghost::Sample& viewer, bool hud)
     ghost::Sample pose{}, target{};
     const bool visible = replay.pose(now,viewer.area,pose,&target);
     IDirect3DDevice9* device{};
-    const ghost::MenuView view{&ui,&uiContext,&lanGame.menu,&lanGame.feed};
+    const ghost::MenuView view{&ui,&uiContext,&lanGame.menu,&lanGame.feed,&hotspots,&pointer};
     const bool shown=ui.open() || (lanGame.feed.results && lanGame.feed.shown);
     if ((!hud && !visible && !shown) || !ghost::readAt(0xC97C28,0,device) || !device)
         return;
@@ -119,6 +125,74 @@ void __cdecl processGame()
         lanGame.pausedFrame(GetTickCount());
 }
 
+// CPad::UpdateMouse, called by CPad::UpdatePads at the start of each game
+// update. While the menu is open the frame's mouse input moves the menu
+// pointer instead: the camera, aiming and firing see a still mouse. The
+// pause menu (FrontEndMenuManager active) is left alone.
+constexpr uintptr_t updateMouse = 0x53F3C0;
+void __fastcall menuMouse(void* pad, void*)
+{
+    reinterpret_cast<void(__thiscall*)(void*)>(updateMouse)(pad);
+    if (!ui.open() || *reinterpret_cast<volatile BYTE*>(0xBA67A4))
+        return;
+    // CMouseControllerState: seven buttons, then Z (wheel), X and Y.
+    auto* state = reinterpret_cast<BYTE*>(0xB73418);
+    auto* axis = reinterpret_cast<float*>(0xB73420);
+    // Undo GTA's own invert options to get the raw direction.
+    mouseX += *reinterpret_cast<volatile BYTE*>(0xBA6744) ? -axis[1] : axis[1];
+    mouseY += *reinterpret_cast<volatile BYTE*>(0xBA6745) ? -axis[2] : axis[2];
+    if (state[3]) ++mouseWheel;
+    if (state[4]) --mouseWheel;
+    memset(state, 0, 7);
+    axis[0] = axis[1] = axis[2] = 0;
+}
+
+// The pointer follows the game's mouse movement, or the Windows cursor
+// when that moves (a windowed game that leaves the cursor free).
+void updatePointer(HWND window, bool opening)
+{
+    static POINT lastCursor{};
+    static bool wasDown{};
+    // Opening the menu does not count as a move, so a pointer resting on
+    // a row does not steal the keyboard selection.
+    if (opening)
+    {
+        GetCursorPos(&lastCursor);
+        mouseX = mouseY = 0;
+        wasDown = GetAsyncKeyState(VK_LBUTTON) < 0;
+    }
+    pointer.moved = pointer.click = false;
+    pointer.wheel = mouseWheel;
+    mouseWheel = 0;
+    POINT cursor{};
+    RECT client{};
+    bool absolute = false;
+    if (GetCursorPos(&cursor) && (cursor.x != lastCursor.x || cursor.y != lastCursor.y))
+    {
+        lastCursor = cursor;
+        if (ScreenToClient(window, &cursor) && GetClientRect(window, &client) &&
+            client.right > 0 && client.bottom > 0 && cursor.x >= 0 && cursor.y >= 0 &&
+            cursor.x < client.right && cursor.y < client.bottom)
+        {
+            pointer.x = cursor.x * hotspots.width / client.right;
+            pointer.y = cursor.y * hotspots.height / client.bottom;
+            absolute = pointer.moved = true;
+        }
+    }
+    if (!absolute && (mouseX != 0 || mouseY != 0))
+    {
+        pointer.x += int(mouseX);
+        pointer.y += int(mouseY);
+        pointer.moved = true;
+    }
+    mouseX = mouseY = 0;
+    pointer.x = (std::max)(0, (std::min)(pointer.x, hotspots.width - 1));
+    pointer.y = (std::max)(0, (std::min)(pointer.y, hotspots.height - 1));
+    const bool down = GetAsyncKeyState(VK_LBUTTON) < 0;
+    pointer.click = down && !wasDown;
+    wasDown = down;
+}
+
 void __cdecl drawFrame()
 {
     reinterpret_cast<void(__cdecl*)()>(render2D)();
@@ -162,7 +236,15 @@ void __cdecl drawFrame()
         return;
     lastLive = s;
     uiContext=lanGame.context(replay,hud,overlay.detailsOn());
-    const unsigned command=ui.update(pressed,held,now,uiContext,lanGame.menu);
+    static bool wasOpen{};
+    if (ui.open())
+        updatePointer(GetForegroundWindow(), !wasOpen);
+    else
+        mouseX = mouseY = 0, mouseWheel = 0;
+    wasOpen = ui.open();
+    const ghost::Pointer none{};
+    const unsigned command=ui.update(pressed,held,now,uiContext,lanGame.menu,
+        ui.open() ? pointer : none,ui.open() ? &hotspots : nullptr);
     if (command & CmdHud)
         hud = !hud;
     if (command & CmdDetails)
@@ -240,6 +322,8 @@ void install(HMODULE self)
         ghost::readAt(0x45CEA0,1,displacement) && 0x45CEA5u + displacement == 0x156ED70 &&
         ghost::readAt(restoreClothes,0,prologue) && prologue == 0x0824448B)
         replaceCall(0x156EE60, restoreClothes, uintptr_t(&replayClothes));
+    // Menu mouse: optional. Without it the menu works from the keyboard.
+    mouseHooked=replaceCall(0x541DD7, updateMouse, uintptr_t(&menuMouse));
     // Player arrows: optional. Another mod owning these sites only loses them.
     replaceCall(0x58AA2D, drawBlips, uintptr_t(&radarBlips), 0xE9);
     replaceCall(0x575B44, drawBlips, uintptr_t(&radarBlips));

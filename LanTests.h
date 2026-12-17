@@ -265,7 +265,10 @@ inline void testSnapshot(ghost::lan::Session& host,ghost::lan::Session& guest)
         exchange();
     }
     assert(download.verified && !download.request() && *download.block==data);
-    assert(!menu.apply(nullptr,0,download) && menu.downloaded==100 && !menu.confirmed);
+    // The verified save would be written now; the test never touches the
+    // real slot 8, so it only checks the pending write.
+    menu.track(download);
+    assert(menu.downloaded==100 && menu.autoApply && !menu.confirmed);
     download.begin(plan.hash);
     download.accept({},0,data.data());
     download.accept(plan.hash,saves::chunks,data.data());

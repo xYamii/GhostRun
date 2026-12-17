@@ -20,7 +20,7 @@ enum Command : unsigned
 {
     CmdRecord=1, CmdPlay=2, CmdHud=4, CmdConnect=8, CmdReady=16, CmdStart=32,
     CmdJoin=1u<<17, CmdCreate=1u<<18, CmdReset=1u<<19, CmdFinish=1u<<20,
-    CmdDetails=1u<<21, CmdCopyCode=1u<<22, CmdResults=1u<<23
+    CmdDetails=1u<<21, CmdCopyCode=1u<<22, CmdResults=1u<<23, CmdPrepare=1u<<24
 };
 
 // The state the menu shows. Live and the plugin fill it every frame.
@@ -31,7 +31,45 @@ struct MenuContext
     bool host{}, roomFile{}, roomCode{}, racing{}, ready{}, canReady{}, canStart{};
     bool finishable{}, results{}, resultsShown{};
     bool recording{}, playing{}, take{}, hud=true, details{};
+    // Slot 8 for the selected segment: prepare it, or download the host's save.
+    bool canPrepare{}, prepared{}, download{}, sharing{};
+    int progress=-1;    // host save download: -1 none, -2 failed, 0 to 100
     char segment[40]{};
+};
+
+// Clickable places, recorded while a menu page is drawn and tested against
+// the pointer on the next frame. Drawing and clicking share one layout.
+struct Hotspots
+{
+    enum Kind : BYTE { Row, Field, Step, Keys, Apply };
+    struct Spot { short x,y,w,h; Kind kind; BYTE index; unsigned keys; };
+    Spot spots[96]{};
+    int count{};
+    int width=1280, height=720;
+    void clear() { count=0; }
+    void add(int x,int y,int w,int h,Kind kind,int index=0,unsigned keys=0)
+    {
+        if (count<int(std::size(spots)))
+            spots[count++]={short(x),short(y),short(w),short(h),kind,BYTE(index),keys};
+    }
+    // Later spots sit on top (buttons inside a row).
+    const Spot* at(int x,int y) const
+    {
+        for (int i=count-1;i>=0;--i)
+        {
+            const auto& s=spots[i];
+            if (x>=s.x && y>=s.y && x<s.x+s.w && y<s.y+s.h) return &s;
+        }
+        return nullptr;
+    }
+};
+
+// The menu's own mouse pointer, in HUD pixels.
+struct Pointer
+{
+    int x=220, y=160;
+    bool moved{}, click{};
+    int wheel{};        // notches this frame, up positive
 };
 
 class MainMenu
@@ -41,7 +79,7 @@ public:
     enum Item : BYTE
     {
         Join, Create, Reconnect, Demo, Cancel, CopyCode, Leave,
-        SetupItem, Ready, Start, Finish, Reset, Results,
+        SetupItem, Prepare, Ready, Start, Finish, Reset, Results,
         Record, Play, Hud, Details, itemCount
     };
     enum Section : BYTE { RoomSection, RaceSection, GhostSection, ViewSection };
@@ -50,8 +88,7 @@ public:
     int count{}, focus{};
     // The order editor carries the selected step with Up and Down.
     bool grabbed{};
-    Item armed=itemCount;
-    DWORD armedAt{}, flashAt{};
+    DWORD flashAt{};
     Item flashed=itemCount;
 
     static Section section(Item item)
@@ -65,14 +102,7 @@ public:
     }
     bool open() const { return page!=Closed; }
     Item focused() const { return count ? items[focus] : itemCount; }
-    void close() { page=Closed; grabbed=false; armed=itemCount; }
-
-    // Some actions end a race or retire a room code: ask twice.
-    static bool needsConfirm(Item item,const MenuContext& c)
-    {
-        return item==Reset || (item==Create && c.roomFile) || (item==Leave && c.racing);
-    }
-    bool confirming(Item item,DWORD now) const { return armed==item && now-armedAt<3000; }
+    void close() { page=Closed; grabbed=false; }
 
     void build(const MenuContext& c)
     {
@@ -92,6 +122,7 @@ public:
             add(Leave);
         }
         add(SetupItem);
+        if (c.canPrepare) add(Prepare);
         if (c.link==MenuContext::Online)
         {
             if (!c.racing || c.ready) add(Ready);
@@ -116,7 +147,7 @@ public:
         static constexpr const char* names[]={
             "Join copied room code","Create new room","Reconnect to last room","Demo room (solo test)",
             "Cancel connecting","Copy room code","Leave room",
-            "Segment setup","Ready","Start countdown","Finish now","Reset race","Show results",
+            "Segment setup","Prepare slot 8","Ready","Start countdown","Finish now","Reset race","Show results",
             "Record ghost","Play last take","HUD","Details"
         };
         static_assert(std::size(names)==itemCount);
@@ -124,11 +155,17 @@ public:
         if (item==Record && c.recording) name="Stop recording";
         if (item==Play && c.playing) name="Stop playback";
         if (item==Results && c.resultsShown) name="Hide results";
-        if (confirming(item,now)) { strcpy_s(value,"Enter again to confirm"); return; }
+        if (item==Prepare && c.download) name="Download host's save";
+        if (item==Prepare && c.sharing) name="Share my save + prepare slot 8";
         if (flashed==item && now-flashAt<2000) { strcpy_s(value,item==CopyCode ? "Copied" : "Done"); return; }
         switch (item)
         {
         case SetupItem: strcpy_s(value,c.segment[0] ? c.segment : "None"); break;
+        case Prepare:
+            if (c.download && c.progress==-2) strcpy_s(value,"Failed: retry");
+            else if (c.download && c.progress>=0 && c.progress<100) sprintf_s(value,"%d%%",c.progress);
+            else if (c.prepared) strcpy_s(value,"Done: load slot 8");
+            break;
         case Ready: strcpy_s(value,c.ready ? "Yes   F9" : c.canReady ? "No   F9" : "Not yet"); break;
         case Start: strcpy_s(value,c.canStart ? "F10" : "Waiting for ready"); break;
         case Hud: strcpy_s(value,c.hud ? "On" : "Off"); break;
@@ -142,15 +179,18 @@ public:
     {
         switch (focused())
         {
-        case Join: return "Copy a friend's room code, then press Enter.";
+        case Join: return "Copy a friend's room code, then choose this.";
         case Create: return "Makes a room and copies its code for friends.";
         case Reconnect: return "Uses the room from your last join or create.";
         case Demo: return "Mirrors your own runner, to test without friends.";
         case CopyCode: return "Copies this room's code to the clipboard again.";
         case SetupItem: return c.link==MenuContext::Online && !c.host ?
-            "The host picks the segment. Get slot 8 ready there." :
-            "Pick the checkpoint, route and start settings.";
-        case Ready: return "Load slot 8 first. F9 works without the menu.";
+            "See the segment the host picked." : "Pick the checkpoint, route and start settings.";
+        case Prepare: return c.download ? "Saves the host's game to slot 8. Trusted hosts only." :
+            c.sharing ? "Offers your save to the room and writes slot 8." :
+            "Writes the segment's save to slot 8 for loading.";
+        case Ready: return c.prepared || c.canReady ? "Load slot 8 in GTA first. F9 also works." :
+            "Prepare and load slot 8 first. F9 also works.";
         case Start: return "Starts a 3 s countdown once everyone is ready.";
         case Finish: return "For routes that end without an automatic split.";
         case Reset: return "Stops the clock for everyone in the room.";
@@ -159,15 +199,8 @@ public:
         }
     }
 
-    unsigned activate(Item item,const MenuContext& c,DWORD now)
+    unsigned activate(Item item,DWORD now)
     {
-        if (needsConfirm(item,c) && !confirming(item,now))
-        {
-            armed=item;
-            armedAt=now;
-            return 0;
-        }
-        armed=itemCount;
         unsigned out=0;
         bool done=true;
         switch (item)
@@ -178,6 +211,8 @@ public:
         case Leave: out=CmdConnect; done=false; break;
         case CopyCode: out=CmdCopyCode; done=false; flashed=item; flashAt=now; break;
         case SetupItem: page=Setup; return SegmentMenu::Menu;
+        // The row shows the download progress, so the menu stays open.
+        case Prepare: out=CmdPrepare; done=false; break;
         case Ready: out=CmdReady; break;
         case Start: out=CmdStart; break;
         case Finish: out=CmdFinish; break;
@@ -205,9 +240,10 @@ public:
         return pressed|(hold&repeating);
     }
 
-    // Turns this frame's keys into commands. The segment setup page passes
-    // its keys on, as SegmentMenu bits.
-    unsigned update(unsigned pressed,unsigned held,DWORD now,const MenuContext& c,const SegmentMenu& segment)
+    // Turns this frame's keys and clicks into commands. The segment setup
+    // page passes its keys on, as SegmentMenu bits.
+    unsigned update(unsigned pressed,unsigned held,DWORD now,const MenuContext& c,SegmentMenu& segment,
+                    const Pointer& mouse={},const Hotspots* spots=nullptr)
     {
         unsigned out=0;
         if (pressed&KeyReady) out|=CmdReady;
@@ -219,13 +255,14 @@ public:
             {
                 if (c.resultsShown) return out|CmdResults;
                 page=Main;
-                armed=itemCount;
                 build(c);
                 focus=0;
             }
             return out;
         }
         pressed=repeat(pressed,held,now);
+        if (page==Main) build(c);
+        pressed|=pointer(mouse,spots,segment,out);
         const unsigned fast=(held&KeyShift) ? unsigned(SegmentMenu::Fast) : 0;
         if (page==Setup)
         {
@@ -263,32 +300,65 @@ public:
             if (pressed&KeyEnter)
             {
                 if (segment.field==SegmentMenu::orderField && segment.hasOrder()) out|=SegmentMenu::Order;
-                else
-                {
-                    out|=SegmentMenu::Apply;
-                    // Sharing your own save is spelled out on the button.
-                    if (segment.draft.source && segment.online && !segment.guest) out|=SegmentMenu::Ctrl;
-                }
+                else out|=applyKeys(segment);
             }
             return out;
         }
-        build(c);
         if (pressed&(KeyMenu|KeyBack)) { close(); return out; }
         if (!count) return out;
         const int move=(pressed&KeyDown ? 1 : 0)-(pressed&KeyUp ? 1 : 0);
         if (move)
         {
             focus=(focus+move+count)%count;
-            armed=itemCount;
         }
         const Item item=focused();
         const bool toggle=item==Hud || item==Details || item==Ready;
         if ((pressed&KeyEnter) || (toggle && (pressed&(KeyLeft|KeyRight))))
-            out|=activate(item,c,now);
+            out|=activate(item,now);
         return out;
     }
 private:
     unsigned repeating{};
     DWORD repeatAt{};
+
+    // Sharing your own save is spelled out on the button.
+    static unsigned applyKeys(const SegmentMenu& segment)
+    {
+        return SegmentMenu::Apply |
+            (segment.draft.source && segment.online && !segment.guest ? unsigned(SegmentMenu::Ctrl) : 0);
+    }
+
+    // The pointer as keys: hovering a main row selects it, a click
+    // chooses; setup rows take focus, the arrows beside a value change it.
+    // The wheel moves the selection.
+    unsigned pointer(const Pointer& mouse,const Hotspots* spots,SegmentMenu& segment,unsigned& out)
+    {
+        unsigned keys=mouse.wheel>0 ? KeyUp : mouse.wheel<0 ? KeyDown : 0;
+        const auto* hit=spots && (mouse.moved || mouse.click) ? spots->at(mouse.x,mouse.y) : nullptr;
+        if (!hit) return keys;
+        switch (hit->kind)
+        {
+        case Hotspots::Row:
+            if (page!=Main || hit->index>=count) break;
+            focus=hit->index;
+            if (mouse.click) keys|=KeyEnter;
+            break;
+        case Hotspots::Field:
+            if (page!=Setup || !mouse.click || segment.editingOrder || segment.skipped(hit->index)) break;
+            segment.field=hit->index;
+            keys|=hit->keys;
+            break;
+        case Hotspots::Step:
+            if (page==Setup && mouse.click && segment.editingOrder && !grabbed) segment.step=hit->index;
+            break;
+        case Hotspots::Apply:
+            if (page==Setup && mouse.click && !segment.editingOrder) out|=applyKeys(segment);
+            break;
+        case Hotspots::Keys:
+            if (mouse.click) keys|=hit->keys;
+            break;
+        }
+        return keys;
+    }
 };
 }

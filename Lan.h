@@ -16,7 +16,7 @@ namespace ghost::lan
 constexpr int capacity=8;
 constexpr int maxBones=42;
 constexpr DWORD timeout=2000;
-constexpr BYTE protocol=15;
+constexpr BYTE protocol=16;
 using Secret=std::array<BYTE,32>;
 
 // FNV-1a identifies accidental setup differences. The local SHA-256 checks
@@ -74,6 +74,32 @@ struct Control
     Segment segment{};
     SetupId setup{};
 };
+// The game allocates 400 entry/exit slots; allow headroom for limit mods.
+constexpr WORD maxDoor=1024;
+// CPed::m_pEnex (+0x78C) is set to the entry/exit used when an interior
+// loads and cleared outside (0x4406DE). As the save code does (0x5D444C),
+// use the linked marker (+0x38) and its index in the pool at 0x96A7D8.
+// Two runners in copies of one shared interior then differ by entrance.
+inline WORD doorOf(uintptr_t ped)
+{
+    struct Pool { uintptr_t objects, flags; int size; };
+    uintptr_t enex{}, link{}, pool{};
+    Pool p{};
+    if (!ped || !readAt(ped,0x78C,enex) || !enex) return 0;
+    if (readAt(enex,0x38,link) && link) enex=link;
+    if (!readAt(0x96A7D8,0,pool) || !pool || !readAt(pool,0,p) || p.size<1 || p.size>maxDoor ||
+        enex<p.objects) return 0;
+    const uintptr_t offset=enex-p.objects;
+    if (offset%0x3C || offset/0x3C>=uintptr_t(p.size)) return 0;
+    return WORD(offset/0x3C+1);
+}
+// Peers are drawn only in the viewer's area, and inside a shared interior
+// only when both came in through the same door (or either is unknown).
+inline bool sameRoom(BYTE area,WORD door,BYTE peerArea,WORD peerDoor)
+{
+    return area==peerArea && (!door || !peerDoor || door==peerDoor);
+}
+
 struct State
 {
     Pose actor, target;
@@ -81,7 +107,10 @@ struct State
     Bone bones[maxBones];
     Control control;
     Progress progress;
-    BYTE retired[4];    // once the host's weather; always zero
+    // The entry/exit the runner came in through, as a pool index + 1,
+    // or 0 outside and after a scripted teleport. Same index on every PC.
+    WORD door;
+    BYTE retired[2];    // once the host's weather; always zero
     RunnerName name;    // sender's chosen name, NUL padded; empty for none
 };
 struct Header
@@ -135,7 +164,7 @@ inline bool validPose(const Pose& p)
 inline bool valid(const State& s)
 {
     const auto& c=s.control;
-    if (s.retired[0] || s.retired[1] || s.retired[2] || s.retired[3] || !s.progress.valid() || !c.segment.valid() || c.ready>1 ||
+    if (s.retired[0] || s.retired[1] || s.door>maxDoor || (s.door && !s.actor.area) || !s.progress.valid() || !c.segment.valid() || c.ready>1 ||
         c.countdownAck>1 || (c.countdownAck && (!c.ready || !c.epoch || c.runners)) ||
         c.request>saves::chunks || (c.request && (c.ready || c.runners || !c.epoch)) ||
         (c.segment.source && c.segment.hash==SaveHash{}) ||

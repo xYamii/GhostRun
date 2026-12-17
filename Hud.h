@@ -103,6 +103,8 @@ struct MenuView
     const MenuContext* context{};
     const SegmentMenu* segment{};
     const FinishFeed* feed{};
+    Hotspots* spots{};
+    const Pointer* pointer{};
 };
 
 class Hud
@@ -112,8 +114,25 @@ class Hud
     HudFont<52> big;
     static constexpr DWORD mint=0xFF76F1D9, white=0xFFF9FCFF, muted=0xFFB5C9D8,
         amber=0xFFFFBB91, gold=0xFFFFD66E;
+    // A small push button that the pointer can click.
+    template<class Rect>
+    int button(int x,int y,const char* text,Hotspots::Kind kind,int index,unsigned keys,Rect& rect,
+               DWORD fill=0xFF22404A)
+    {
+        const int w=normal.width(text)+18;
+        rect(x,y-10,w,21,fill);
+        normal.draw(x+9,y,text,white,rect);
+        spot(x,y-10,w,21,kind,index,keys);
+        return x+w+6;
+    }
+    void spot(int x,int y,int w,int h,Hotspots::Kind kind,int index=0,unsigned keys=0)
+    {
+        if (spots) spots->add(x,y,w,h,kind,index,keys);
+    }
 public:
     bool details{};
+    // Set by the overlay while a menu is open; tests leave it empty.
+    Hotspots* spots{};
     template<class Rect>
     void drawMenu(const SegmentMenu& menu,Rect rect,bool grabbed=false)
     {
@@ -137,6 +156,7 @@ public:
             rect(x,y,2,height,mint);
             clock.draw(x+14,y+18,"Mission order",white,rect);
             right(18,"Backspace   Back",muted);
+            spot(x+w-14-normal.width("Backspace   Back"),y+8,normal.width("Backspace   Back"),21,Hotspots::Keys,0,KeyBack);
             rect(x+14,y+35,w-28,1,0xFF2D4351);
             const auto list=menu.draft.story();
             char where[48]{};
@@ -149,6 +169,7 @@ public:
             {
                 const int row=80+(i-start)*21;
                 const bool focus=i==menu.step;
+                spot(x+7,y+row-10,w-14,21,Hotspots::Step,i);
                 const DWORD accent=focus && grabbed ? amber : mint;
                 if (focus) focusBar(row,accent);
                 char n[12]{},id[12]{};
@@ -165,14 +186,20 @@ public:
                 "Only steps with an automatic split appear here.",warning ? amber : muted);
             if (edit && grabbed)
             {
-                label(374,"Up / Down   Move this mission",white);
-                label(395,"Enter   Drop it here",white);
+                int bx=button(x+14,y+376,"Up",Hotspots::Keys,0,KeyUp,rect);
+                bx=button(bx,y+376,"Down",Hotspots::Keys,0,KeyDown,rect);
+                button(bx,y+376,"Drop here",Hotspots::Keys,0,KeyEnter,rect,0xFF5A3F25);
+                label(404,"Up / Down   Move this mission     Enter   Drop",muted);
             }
             else if (edit)
             {
-                label(374,"Up / Down   Select     Left / Right   Change",white);
-                label(395,"Enter   Pick up to move     Shift   Jump 10",white);
-                label(416,"Insert   Add after     Delete   Remove",white);
+                int bx=button(x+14,y+376,"Move",Hotspots::Keys,0,KeyEnter,rect);
+                bx=button(bx,y+376,"<",Hotspots::Keys,0,KeyLeft,rect);
+                bx=button(bx,y+376,">",Hotspots::Keys,0,KeyRight,rect);
+                bx=button(bx,y+376,"Add after",Hotspots::Keys,0,KeyInsert,rect);
+                button(bx,y+376,"Remove",Hotspots::Keys,0,KeyDelete,rect);
+                label(404,"Enter   Move     Left / Right   Change     Shift   x10",muted);
+                label(424,"Insert   Add after     Delete   Remove",muted);
             }
             else label(374,"Up / Down   Review     Shift   Jump 10",white);
             label(447,edit ? "Back to setup, then Enter there to apply." :
@@ -194,6 +221,7 @@ public:
         rect(x,y,2,height,mint);
         clock.draw(x+14,y+18,"Segment setup",white,rect);
         right(18,"Backspace   Back",muted);
+        spot(x+w-14-normal.width("Backspace   Back"),y+8,normal.width("Backspace   Back"),21,Hotspots::Keys,0,KeyBack);
         rect(x+14,y+35,w-28,1,0xFF2D4351);
         rect(x+14,y+rows[6]-17,w-28,1,0xFF2D4351);
         static constexpr const char* labels[]={
@@ -206,6 +234,17 @@ public:
             const int row=rows[i];
             const bool focus=menu.field==i && !menu.skipped(i);
             if (focus) focusBar(row,mint);
+            // A click selects a row (the Order row opens); the focused row
+            // gets < and > buttons, and right-aligned text moves left of them.
+            spot(x+7,y+row-10,w-14,21,Hotspots::Field,i,i==SegmentMenu::orderField ? unsigned(KeyEnter) : 0u);
+            int edge=w-14;
+            if (focus && edit && i!=SegmentMenu::orderField)
+            {
+                button(x+w-66,y+row,"<",Hotspots::Field,i,KeyLeft,rect);
+                button(x+w-34,y+row,">",Hotspots::Field,i,KeyRight,rect);
+                edge=w-72;
+            }
+            auto rightOf=[&](const char* text,DWORD color) { label(row,text,color,edge-normal.width(text)); };
             const DWORD name=menu.skipped(i) ? 0xFF6E808C : focus ? mint : muted;
             label(row,i==2 && menu.draft.activity ? "Goal" :
                 i==2 && menu.draft.order.count ? "Splits" : labels[i],name);
@@ -217,7 +256,7 @@ public:
                 if (menu.draft.order.count) sprintf_s(text,"Custom   %u splits",unsigned(list.count));
                 else sprintf_s(text,"Story   %u splits",unsigned(list.count));
                 label(row,text,white,84);
-                if (focus) right(row,edit ? "Enter   Edit" : "Enter   View",mint);
+                if (focus) rightOf(edit ? "Enter   Edit" : "Enter   View",mint);
                 continue;
             }
             if (i==SegmentMenu::sourceField)
@@ -236,8 +275,8 @@ public:
                     }
                 }
                 label(row,text,white,84);
-                if (menu.guest) right(row,"Host",muted);
-                else if (menu.locked) right(row,"Locked",muted);
+                if (menu.guest) rightOf("Host",muted);
+                else if (menu.locked) rightOf("Locked",muted);
                 continue;
             }
             if (i>=3)
@@ -245,12 +284,12 @@ public:
                 char value[48]{};
                 menu.draft.settings.describe(i,value);
                 label(row,value,white,112);
-                if (i==8) right(row,"Ammo",muted);
+                if (i==8) rightOf("Ammo",muted);
                 if (i>=9 && menu.draft.settings.items[i-9].type)
                 {
                     char ammo[12]{};
                     sprintf_s(ammo,"%u",unsigned(menu.draft.settings.items[i-9].ammo));
-                    right(row,ammo,focus ? mint : white);
+                    rightOf(ammo,focus ? mint : white);
                 }
                 continue;
             }
@@ -295,7 +334,7 @@ public:
             char title[120]{};
             sprintf_s(title,"%03d   %s",cp->number,cp->name);
             if (title[6]>='a' && title[6]<='z') title[6]-=32;
-            while (normal.width(title)>w-102)
+            while (normal.width(title)>edge-88)
             {
                 const auto n=strlen(title);
                 if (n<5) break;
@@ -307,7 +346,7 @@ public:
         const int f=menu.field;
         label(bottom+16,edit ? "Up / Down   Select     Left / Right   Change     Shift   x10" :
               menu.locked ? "Segment selection is locked during a race." :
-              menu.draft.source ? "Request the save, then confirm to use slot 8." :
+              menu.draft.source ? "One click downloads the save and writes slot 8." :
               "Enter accepts these settings for the next GO.",muted);
         const char* order=menu.draft.order.count ? menu.orderWarning() : nullptr;
         label(bottom+35,
@@ -322,12 +361,13 @@ public:
             menu.online ? "Start settings apply at GO." :
             "Offline settings apply after loading slot 8.",order && !(f==SegmentMenu::orderField) ? amber : muted);
         rect(x+8,y+bottom+50,w-16,26,0xFF152731);
+        spot(x+8,y+bottom+50,w-16,26,Hotspots::Apply);
         char download[48]{};
-        if (menu.downloaded>=0) sprintf_s(download,"Receiving save   %d%%",menu.downloaded);
+        if (menu.downloaded>=0) sprintf_s(download,"Downloading host's save   %d%%",menu.downloaded);
         label(bottom+63,menu.mismatch ? "Incompatible setup" : menu.locked ? "Race in progress" :
             !menu.draft.first ? "No segment selected" :
             menu.draft.source && menu.guest && menu.downloaded<100 ?
-                (menu.downloaded<0 ? "Enter   Request the host's save" : download) :
+                (menu.downloaded<0 || !menu.autoApply ? "Enter   Download host's save to slot 8" : download) :
             menu.draft.source && menu.online && !menu.guest ? "Enter   Share my save and prepare slot 8" :
             menu.guest ? "Enter   Prepare local slot 8" : "Enter   Set segment and prepare slot 8",mint);
         label(bottom+92,menu.message(),menu.result==saves::Result::None ||
@@ -356,6 +396,7 @@ public:
         rect(x,y,2,height,mint);
         clock.draw(x+14,y+18,"GhostRun",white,rect);
         right(18,"F4   Close",muted);
+        spot(x+w-14-normal.width("F4   Close"),y+8,normal.width("F4   Close"),21,Hotspots::Keys,0,KeyMenu);
         rect(x+14,y+35,w-28,1,0xFF2D4351);
         if (status)
         {
@@ -377,24 +418,38 @@ public:
             }
             row+=11;
             const bool focus=i==menu.focus;
-            const bool confirm=menu.confirming(item,now);
+            spot(x+7,y+row-10,w-14,21,Hotspots::Row,i);
             if (focus)
             {
-                rect(x+7,y+row-10,w-14,21,confirm ? 0xFF3F2E1E : 0xFF1E393F);
-                rect(x+7,y+row-10,2,21,confirm ? amber : mint);
+                rect(x+7,y+row-10,w-14,21,0xFF1E393F);
+                rect(x+7,y+row-10,2,21,mint);
             }
             const char* name{};
             char value[40]{};
             menu.describe(item,c,now,name,value);
-            label(row,name,focus ? (confirm ? amber : mint) : white);
-            if (value[0]) right(row,value,confirm ? amber : muted);
+            label(row,name,focus ? mint : white);
+            if (value[0]) right(row,value,muted);
             row+=11;
         }
         rect(x+14,y+bottom+8,w-28,1,0xFF2D4351);
         label(bottom+26,menu.hint(c),muted);
-        label(bottom+48,"Up / Down   Select     Enter   Choose     Backspace   Close",white);
+        label(bottom+48,"Mouse or Up / Down + Enter     Backspace   Close",white);
         label(bottom+68,c.host || c.link!=MenuContext::Online ? "Anytime:   F9   Ready     F10   Start countdown" :
             "Anytime:   F9   Ready",muted);
+    }
+
+    // The menu's mouse pointer: an arrow with a dark outline.
+    template<class Rect>
+    void drawPointer(const Pointer& p,Rect rect)
+    {
+        for (int i=0;i<15;++i)
+        {
+            const int width=i<11 ? i+1 : 11-(i-10)*2;
+            if (width<1) break;
+            rect(p.x,p.y+i,width+2,1,0xFF0D1621);
+            if (width>1) rect(p.x+1,p.y+i,width-1,1,white);
+        }
+        rect(p.x,p.y+15,3,1,0xFF0D1621);
     }
 
     // Finish banner, other runners' finishes and the final table.

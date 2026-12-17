@@ -165,15 +165,18 @@ file checks and an automatic backup):
   powershell -ExecutionPolicy Bypass -File .\\rollback.ps1 -GameDir "C:\\path\\to\\gta"
 
 Controls
-F4         open / close the GhostRun menu (everything is in there)
+F4         open / close the GhostRun menu (everything is in there;
+           point and click with the mouse, or use the keys)
 F9         ready / unready          F10   host: start the countdown
 In the menu: Up / Down select, Enter choose, Left / Right change,
 Backspace back, Shift + Left / Right steps of ten.
 Mission order (F4 > Segment setup > Order): Enter picks up a mission
 to move it, Insert adds, Delete removes.
 
-Race: F4 > Segment setup, pick the segment, Enter prepares slot 8.
-Load slot 8 through GTA's Load Game menu, then press F9.
+Race: the host picks the segment in F4 > Segment setup. Everyone then
+chooses F4 > Prepare slot 8 (or "Download host's save" when the host
+shares their own save), loads slot 8 through GTA's Load Game menu, and
+presses F9.
 When you finish you see your time and place; when everyone is done a
 results table appears (F4 closes it).
 Internet rooms go through the host's relay: no router port forwarding.

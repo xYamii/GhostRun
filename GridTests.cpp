@@ -185,6 +185,45 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     puts("Room code in game: create and host, own code refused, join passed");
 }
 
+// Entry/exit identity from CPed::m_pEnex and the pool at 0x96A7D8, and the
+// wire rule that keeps runners in copies of one interior apart.
+static void testDoors()
+{
+    struct Pool { uintptr_t objects, flags; int size; };
+    static BYTE slots[0x3C*4]{};
+    static Pool pool{uintptr_t(slots),0,4};
+    alignas(4) BYTE ped[0x800]{};
+    auto& current=*reinterpret_cast<uintptr_t*>(ped+0x78C);
+    auto link=[&](int i) -> uintptr_t& { return *reinterpret_cast<uintptr_t*>(slots+0x3C*i+0x38); };
+    *reinterpret_cast<Pool**>(0x96A7D8)=&pool;
+    assert(!lan::doorOf(uintptr_t(ped)));
+    current=uintptr_t(slots+0x3C*2);
+    assert(lan::doorOf(uintptr_t(ped))==3);
+    link(2)=uintptr_t(slots+0x3C*1);       // entrance -> its interior exit
+    assert(lan::doorOf(uintptr_t(ped))==2);
+    current=uintptr_t(slots+0x3C*2+4);     // not a slot start
+    link(2)=0;
+    assert(!lan::doorOf(uintptr_t(ped)));
+    current=uintptr_t(slots+0x3C*4);       // past the pool
+    assert(!lan::doorOf(uintptr_t(ped)));
+    *reinterpret_cast<Pool**>(0x96A7D8)=nullptr;
+    current=uintptr_t(slots);
+    assert(!lan::doorOf(uintptr_t(ped)));
+    assert(lan::sameRoom(10,0,10,5) && lan::sameRoom(10,5,10,5) && lan::sameRoom(10,5,10,0));
+    assert(!lan::sameRoom(10,5,10,6) && !lan::sameRoom(10,5,11,5) && lan::sameRoom(0,0,0,0));
+    lan::State s{};
+    s.actor.area=10;
+    s.door=7;
+    s.actor.forward.y=s.actor.right.x=s.actor.up.z=1;
+    assert(lan::valid(s));
+    s.actor.area=0;
+    assert(!lan::valid(s));
+    s.actor.area=10;
+    s.door=lan::maxDoor+1;
+    assert(!lan::valid(s));
+    puts("Interior doors: pool index, links and shared interiors passed");
+}
+
 int main()
 {
     static_assert(sizeof(void*)==4);
@@ -195,6 +234,7 @@ int main()
     }
     testActivityReads();
     testConfigJob();
+    testDoors();
     wchar_t path[MAX_PATH]{};
     auto length=GetModuleFileNameW(nullptr,path,MAX_PATH);
     if (!length || length>=MAX_PATH || !wcsrchr(path,L'\\')) return 1;

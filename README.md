@@ -9,13 +9,16 @@ that call site disables this preview. Networking starts only from the F4 menu.
 ## Controls
 
 Everything is in one menu. **F4** opens and closes it during gameplay.
-While it is open the game ignores your movement keys.
+While it is open the game ignores your movement keys and the mouse moves
+the menu's pointer instead of the camera. Point at a row and click, or
+use the keys below. Setup rows show **<** and **>** buttons when
+selected; the mission order has buttons for its actions.
 
 | Key | Action |
 | --- | --- |
 | F4 | Open or close the GhostRun menu; closes the results table |
 | Up / Down | Select a row (hold to repeat) |
-| Enter | Choose. Asks twice before Create new room, Reset race, or Leave room during a race |
+| Enter | Choose (acts at once) |
 | Left / Right | Change a value (hold to repeat); Shift steps by ten |
 | Backspace | Back one page, or close |
 | F9 | Ready / unready, with or without the menu |
@@ -23,8 +26,9 @@ While it is open the game ignores your movement keys.
 
 The menu has four groups. **Room**: Join copied room code, Create new
 room, Reconnect to last room, Copy room code, Leave room. **Race**:
-Segment setup, Ready, Start countdown, Finish now, Reset race, Show
-results. **Ghost**: Record ghost, Play last take. **View**: HUD and
+Segment setup, Prepare slot 8 (for guests of a host sharing a save:
+Download host's save), Ready, Start countdown, Finish now, Reset race,
+Show results. **Ghost**: Record ghost, Play last take. **View**: HUD and
 Details. Rows appear only when they apply. The line under the list
 explains the selected row.
 
@@ -47,6 +51,14 @@ radar and the pause-menu map, pointing where they face, one colour per
 slot (P1 yellow, P2 blue, P3 red, P4 green, P5 purple, P6 orange, P7
 cyan, P8 pink). Players beyond the radar's range sit on its edge. Turning
 the HUD off hides the arrows with the rest of the HUD.
+
+Shops and restaurants that share one interior (every Burger Shot, every
+24/7 of a kind) keep their runners apart: each runner also sends the
+entrance they came in through, as GTA records it for saves, and a ghost
+shows only to runners who used the same entrance. After a mission
+teleports CJ inside, the entrance is unknown and only the interior
+number is compared. Local ghost recordings still compare the interior
+number only.
 
 Remote players' cars use the real model. If no car of that model is near
 you, the plugin loads the model in the background, as GTA does for
@@ -74,7 +86,7 @@ the name each player chose. Equal names get a number in join order,
 for example Jeff and Jeff(2). Names only label the HUD.
 
 1. **Host:** in gameplay, while disconnected, open F4 and choose **Create
-   new room** (Enter twice if you already have a room). The plugin
+   new room**. A new room replaces your previous one. The plugin
    creates a new room, saves your GhostRunLAN.ini and
    GhostRunRoomCode.txt, copies the room code (`GR2-…`) to the clipboard
    and starts hosting. **Copy room code** copies it again later.
@@ -117,7 +129,7 @@ roster, shown on the standings, status line and ghost tags. A name a
 player sets in GhostRunSA.ini takes priority. Without either, players
 show as P1 to P8.
 
-1. Install the same **protocol 15** GhostRunSA.asi on every PC. Older
+1. Install the same **protocol 16** GhostRunSA.asi on every PC. Older
    builds will not appear in the room. Existing room INIs still work.
    The generator prints a fresh folder inside rooms. Keep the host
    folder private. Copy its GhostRunLAN.ini beside the host ASI.
@@ -267,11 +279,10 @@ The plugin leaves the source alone and uses slot 8 for practice.
    a room the HUD shows **Custom save cleared** and F9 stays blocked until
    you share it again, then reload slot 8. Leave and rejoin to race
    without a checkpoint instead.
-3. Each guest opens F4 > Segment setup and presses Enter to request the
-   full save into memory. Wait for **Prepare local slot 8**, then press
-   **Enter again** to write the verified copy. Guests can skip the
-   download or leave the room. The one-PC demo mirrors P1 and skips the
-   download.
+3. Each guest opens F4 and chooses **Download host's save**. The row
+   shows the progress; the verified copy is written to slot 8 as soon as
+   it arrives ("Done: load slot 8"). Guests can skip the download or
+   leave the room. The one-PC demo mirrors P1 and skips the download.
 4. Compare the eight digits beside the save on each PC. Close F4, load
    slot 8 through GTA, then ready with F9. P1 presses F10 for the countdown.
    Enter the mission or start the activity after GO.
@@ -448,7 +459,7 @@ hold stays in place unless the setup changes or the hold times out.
 Guests wait for the host's GO packet. If the first one is lost, the next
 race update can confirm the start. Missing the countdown, falling over
 1.5 seconds behind at GO, or reconnecting mid-race puts a guest in WATCH.
-The host can use F4 > Reset race (Enter twice). For a started segment,
+The host can use F4 > Reset race. For a started segment,
 reload slot 8 before readying again. Leaving the room releases the hold.
 
 The top HUD timer follows host elapsed time between network updates.
@@ -501,7 +512,7 @@ a parked car without starting the task does not select it. Vehicle parts
 keep their relative transforms from first capture.
 The renderer shades the mesh in cyan without the original textures.
 No driver, wheel animation or subsequent damage changes are recorded.
-Only the area code filters interiors so reused interiors can overlap.
+Recordings filter interiors by area code only, so reused interiors can overlap.
 Each recording supports 24 mesh entries and up to 48 MiB of bone transforms.
 If the limits are reached, remaining uncached poses use outlines.
 

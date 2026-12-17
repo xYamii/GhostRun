@@ -164,6 +164,15 @@ public:
         }
         auto fill=[this](int x,int y,int w,int h,DWORD c){ rect(x,y,w,h,c); };
         const auto* main=view ? view->main : nullptr;
+        D3DVIEWPORT9 port{};
+        if (FAILED(dev->GetViewport(&port)) || !port.Width || !port.Height) port.Width=1280, port.Height=720;
+        panel.spots=view && view->spots && main && main->open() ? view->spots : nullptr;
+        if (view && view->spots)
+        {
+            view->spots->clear();
+            view->spots->width=int(port.Width);
+            view->spots->height=int(port.Height);
+        }
         if (main && main->page==MainMenu::Setup && view->segment && view->segment->visible)
             panel.drawMenu(*view->segment,fill,main->grabbed);
         else if (main && main->page==MainMenu::Main && view->context)
@@ -173,11 +182,10 @@ public:
                 ghost ? "WIRE" : "",network,race,fill,board,
                 panel.details ? equippedWeapon() : WeaponChoice{});
         if (view && view->feed)
-        {
-            D3DVIEWPORT9 port{};
-            if (FAILED(dev->GetViewport(&port))) port.Width=1280, port.Height=720;
             panel.drawFeed(*view->feed,now,int(port.Width),int(port.Height),hud,fill);
-        }
+        if (panel.spots && view->pointer)
+            panel.drawPointer(*view->pointer,fill);
+        panel.spots=nullptr;
         if (ghost && runner>0 && runner<=8)
         {
             using Project = bool (__cdecl*)(const Position&, Position*, float*, float*, bool, bool);

@@ -493,6 +493,8 @@ struct SegmentMenu
     saves::Result result{};
     bool visible{}, guest{}, locked{}, online{}, mismatch{};
     bool confirmed{}, editingOrder{};
+    // A guest asked for the host's save: write slot 8 once it arrives.
+    bool autoApply{};
     int step{};
     int field=1;
     static constexpr int sourceField=9+int(Loadout{}.size()), orderField=sourceField+1, fields=orderField+1;
@@ -579,6 +581,7 @@ struct SegmentMenu
             editingOrder=false;
             step=0;
             confirmed=false;
+            autoApply=false;
             downloaded=-1;
             draft=selected=host;
             result=saves::Result::None;
@@ -665,19 +668,32 @@ struct SegmentMenu
         }
     }
 
-    bool apply(HMODULE module,unsigned keys,saves::Transfer& transfer)
+    // Download progress of the host's save: -1 none, -2 failed, else percent.
+    void track(const saves::Transfer& transfer)
     {
-        const bool promptShown=downloaded==100;
         downloaded=guest && draft.source && transfer.block && transfer.hash==draft.hash ?
             (transfer.failed ? -2 : int(transfer.count*100/saves::chunks)) : -1;
-        if (!visible || editingOrder || locked || mismatch || !(keys&Apply) ||
-            (keys&(Menu|Order|Left|Right)) || !draft.first)
+        if (downloaded==-2) autoApply=false;
+    }
+    // Apply comes from Enter in the setup page; prepare from the main menu,
+    // which uses the current selection. A guest's first press downloads
+    // the host's save and slot 8 is written as soon as it is verified.
+    bool apply(HMODULE module,unsigned keys,saves::Transfer& transfer,bool prepare=false)
+    {
+        track(transfer);
+        if (prepare && !visible) draft=selected;
+        const bool pressed=prepare || (visible && !editingOrder && (keys&Apply) &&
+            !(keys&(Menu|Order|Left|Right)));
+        const bool arrived=autoApply && downloaded==100;
+        if ((!pressed && !arrived) || locked || mismatch || !draft.first)
             return false;
-        if (draft.source && guest && (!promptShown || downloaded!=100))
+        if (draft.source && guest && downloaded!=100)
         {
             if (downloaded<0) { transfer.begin(draft.hash); downloaded=0; }
+            autoApply=true;
             return false;
         }
+        autoApply=false;
         if (draft.source && online && !guest && !(keys&Ctrl)) return false;
         result=saves::stageLocal(module,draft,guest,transfer);
         confirmed=result==saves::Result::Loaded;

@@ -101,6 +101,8 @@ class Live
     SplitLog splits;
     RunnerNames names{};
     bool loadingWeapons{};
+    // The viewer's own door into the current interior (see doorOf).
+    WORD viewerDoor{};
     // Connecting dropped a custom save. Block a checkpoint-free ready until the
     // user reapplies a segment or toggles the connection again.
     bool dropped{};
@@ -111,6 +113,7 @@ class Live
     RunnerName me{};
     DWORD joinStarted{};
     char noticeText[64]{};
+    mutable char downloadLine[48]{};
     // GhostRunLAN.ini and GhostRunRoomCode.txt exist (checked once a second).
     bool roomFile{}, roomCode{};
     DWORD filesCheckedAt{};
@@ -276,6 +279,7 @@ class Live
     {
         outgoing={};
         outgoing.actor=encode(actor);
+        if (actor.area) outgoing.door=doorOf(entity);
         Sample target{};
         if (entryTarget(entity,actor,target))
         {
@@ -426,17 +430,22 @@ public:
         if (!net.online()) return nullptr;
         if (!hooksReady) return "Countdown unavailable: hook conflict";
         if (dropped) return "Custom save cleared. Share it again in F4.";
+        if (!lobby.active() && menu.autoApply && menu.downloaded>=0 && menu.downloaded<100)
+        {
+            sprintf_s(downloadLine,"Downloading host's save  %d%%",menu.downloaded);
+            return downloadLine;
+        }
         if (menu.mismatch) return "Route mismatch. Match host ASI and pack.";
         if (!lobby.active() && menu.selected.first)
         {
             if (!loadHook) return "Save hook unavailable";
             if (!menu.confirmed) return menu.selected.source ?
-                (net.slot>0 ? "Host shared a save. Get it in F4 > Segment setup" : "Review the save in F4 > Segment setup") :
-                "Prepare slot 8 in F4 > Segment setup";
+                (net.slot>0 ? "Host shared a save: F4 > Download host's save" : "F4 > Share my save + prepare slot 8") :
+                "F4 > Prepare slot 8";
             if (grid.pending()) return "Waiting for the fade to clear";
             if (!grid.held()) return "Load slot 8 in GTA, then F9";
         }
-        if (!lobby.active() && needsApproval()) return "Accept the settings in F4 > Segment setup";
+        if (!lobby.active() && needsApproval()) return "F4 > Prepare slot 8 to accept the settings";
         if (gate.failed) return net.slot ? "Start missed. Wait for host reset." :
             "Start missed. Reset the race in F4.";
         return standings.finish[0] ? standings.finish : lobby.label();
@@ -460,6 +469,12 @@ public:
             const Route route(menu.selected);
             c.finishable=!route.autoFinish || route.activity==RaceWin;
         }
+        const auto& sel=menu.selected;
+        c.canPrepare=sel.first && !lobby.active() && !menu.mismatch;
+        c.download=net.online() && net.slot>0 && sel.source;
+        c.sharing=net.online() && net.slot==0 && sel.source;
+        c.prepared=menu.confirmed;
+        c.progress=menu.downloaded;
         c.results=feed.results;
         c.resultsShown=feed.results && feed.shown;
         c.recording=replay.mode==Replay::Recording;
@@ -535,15 +550,19 @@ public:
             // require a new local Enter press after the new checkpoint was drawn.
             if (net.slot>0 && !(remote==menu.selected))
             {
-                pressed&=~unsigned(SegmentMenu::Apply);
+                pressed&=~unsigned(SegmentMenu::Apply|CmdPrepare);
                 net.transfer={};
             }
             menu.update(pressed,net.slot,lobby.active(),remote);
             menu.mismatch=net.slot>0 && host.active(now) && host.current.control.setup!=setupId(remote);
             if (menu.mismatch) menu.confirmed=false;
             if (net.slot>0 && (!host.active(now) || host.current.control.runners))
-                pressed&=~unsigned(SegmentMenu::Apply);
-            const bool changed=menu.apply(self,pressed,net.transfer);
+                pressed&=~unsigned(SegmentMenu::Apply|CmdPrepare);
+            // Prepare in the main menu: a host sharing a save confirms by
+            // the row's own label, as Enter on "Share my save" does.
+            const bool prepareSlot=(pressed&CmdPrepare)!=0;
+            if (prepareSlot && menu.selected.source && net.online() && net.slot==0) pressed|=SegmentMenu::Ctrl;
+            const bool changed=menu.apply(self,pressed,net.transfer,prepareSlot);
             if (menu.selected.first || net.slot>0) dropped=false;
             if (notice && (now-noticeAt>=5000 || changed)) notice=nullptr;
             loadingWeapons=false;
@@ -584,6 +603,8 @@ public:
                 return;
             }
             cache.beginLiveFrame();
+            // Native replay frames keep the last live door, like the last live pose.
+            if (!native) viewerDoor=viewer.area ? doorOf(entity) : 0;
             const bool canReady=hooksReady && !native && !dropped && !menu.mismatch && !needsApproval() &&
                 (!menu.selected.first || grid.held());
             const bool counting=lobby.active() && !lobby.inRace();
@@ -661,8 +682,9 @@ public:
                 if (!peer.active(now)) continue;
                 ++online;
                 // Hiding the HUD hides tags too; the radar arrows go with them.
-                if (hud && peer.current.actor.area==viewer.area) markers.add(peer.pose(now),i);
-                if (peer.current.actor.area!=viewer.area ||
+                const bool here=sameRoom(viewer.area,viewerDoor,peer.current.actor.area,peer.current.door);
+                if (hud && here) markers.add(peer.pose(now),i);
+                if (!here ||
                     !bounded(peer.current.actor.position+viewer.position*-1,drawRange)) continue;
                 IDirect3DDevice9* device{};
                 if (!readAt(0xC97C28,0,device) || !device) continue;

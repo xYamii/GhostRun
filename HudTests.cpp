@@ -135,12 +135,88 @@ int main()
     main.update(KeyUp,KeyUp,2000,context,menu);
     assert(main.focused()==MainMenu::Hud);
     while (main.focused()!=MainMenu::Reset) main.update(KeyUp,KeyUp,3000,context,menu);
-    assert(!main.update(KeyEnter,KeyEnter,3000,context,menu) && main.confirming(MainMenu::Reset,3000));
     offset+=bottom;
     spans=ink=0;
     hud.drawMain(main,context,3000,"P1   HOST   3 ONLINE","RACE  01:02.003",rect);
     assert(ink>100);
+    // One Enter (or click) acts at once.
     assert(main.update(KeyEnter,KeyEnter,3500,context,menu)==CmdReset && main.open());
+    // Mouse: rows record where they were drawn; hovering selects, a click chooses.
+    {
+        Hotspots spots;
+        hud.spots=&spots;
+        MenuContext offline{};
+        MainMenu mouse;
+        mouse.page=MainMenu::Main;
+        mouse.build(offline);
+        offset+=bottom;
+        spans=ink=0;
+        hud.drawMain(mouse,offline,1000,"",nullptr,rect);
+        assert(spots.count==mouse.count+1);
+        auto centre=[&](Hotspots::Kind kind,int index) {
+            for (int i=0;i<spots.count;++i)
+                if (spots.spots[i].kind==kind && spots.spots[i].index==index)
+                    return Pointer{spots.spots[i].x+spots.spots[i].w/2,spots.spots[i].y+spots.spots[i].h/2,true,false,0};
+            assert(false);
+            return Pointer{};
+        };
+        auto hover=centre(Hotspots::Row,2);
+        assert(!mouse.update(0,0,1100,offline,menu,hover,&spots) && mouse.focus==2);
+        auto click=centre(Hotspots::Row,1);
+        click.click=true;
+        assert(mouse.update(0,0,1200,offline,menu,click,&spots)==CmdCreate && !mouse.open());
+        // Setup page: a click on a row selects it; > changes the value.
+        SegmentMenu setup;
+        setup.update(SegmentMenu::Menu,-1,false,{});
+        mouse.page=MainMenu::Setup;
+        spots.clear();
+        hud.drawMenu(setup,[&](int,int,int,int,DWORD) {});
+        auto armourRow=centre(Hotspots::Field,7);
+        armourRow.click=true;
+        setup.update(mouse.update(0,0,1300,offline,setup,armourRow,&spots),-1,false,{});
+        assert(setup.field==7);
+        spots.clear();
+        hud.drawMenu(setup,[&](int,int,int,int,DWORD) {});
+        Pointer plus{};
+        for (int i=0;i<spots.count;++i)
+            if (spots.spots[i].kind==Hotspots::Field && spots.spots[i].keys==KeyRight)
+                plus={spots.spots[i].x+3,spots.spots[i].y+3,true,true,0};
+        assert(plus.click);
+        setup.update(mouse.update(0,0,1400,offline,setup,plus,&spots),-1,false,{});
+        assert(setup.draft.settings.armour==1);
+        // The Order row opens the editor; Back there returns.
+        auto order=centre(Hotspots::Field,SegmentMenu::orderField);
+        order.click=true;
+        setup.update(mouse.update(0,0,1500,offline,setup,order,&spots),-1,false,{});
+        assert(setup.editingOrder);
+        spots.clear();
+        hud.drawMenu(setup,[&](int,int,int,int,DWORD) {});
+        auto step=centre(Hotspots::Step,2);
+        step.click=true;
+        setup.update(mouse.update(0,0,1600,offline,setup,step,&spots),-1,false,{});
+        assert(setup.step==2);
+        hud.spots=nullptr;
+    }
+    // A guest sees one row for the host's save, with its progress.
+    {
+        MenuContext guestView{};
+        guestView.link=MenuContext::Online;
+        guestView.canPrepare=guestView.download=true;
+        guestView.progress=42;
+        MainMenu g;
+        g.build(guestView);
+        const char* name{};
+        char value[40]{};
+        bool found=false;
+        for (int i=0;i<g.count;++i)
+            if (g.items[i]==MainMenu::Prepare) { found=true; g.focus=i; }
+        assert(found);
+        g.describe(MainMenu::Prepare,guestView,0,name,value);
+        assert(!strcmp(name,"Download host's save") && !strcmp(value,"42%"));
+        g.page=MainMenu::Main;
+        SegmentMenu idle;
+        assert(g.update(KeyEnter,KeyEnter,10,guestView,idle)==CmdPrepare && g.open());
+    }
     offset+=bottom;
     spans=ink=0;
     Board board;
