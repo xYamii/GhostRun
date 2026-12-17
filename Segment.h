@@ -106,7 +106,7 @@ struct Segment
             activity==b.activity && settings==b.settings && source==b.source && hash==b.hash && order==b.order;
     }
 };
-static_assert(sizeof(Segment)==154);
+static_assert(sizeof(Segment)==158);
 
 namespace saves
 {

@@ -86,7 +86,7 @@ roster, shown on the standings, status line and ghost tags. A name a
 player sets in GhostRunSA.ini takes priority. Without either, players
 show as P1 to P8.
 
-1. Install the same **protocol 13** GhostRunSA.asi on every PC. Older
+1. Install the same **protocol 14** GhostRunSA.asi on every PC. Older
    builds will not appear in the room. Existing room INIs still work.
    The generator prints a fresh folder inside rooms. Keep the host
    folder private. Copy its GhostRunLAN.ini beside the host ASI.
@@ -209,8 +209,8 @@ exercise slot switching and protection in a temporary directory.
    F8 disconnects and releases the hold. After disconnecting or resetting a
    started race, reload slot 8 before readying up. Offline practice and
    races without a selected checkpoint remain free to move before countdown.
-   Enter mission markers normally. For an endpoint without a pass key,
-   press Ctrl+F9 when finished after all mapped steps have registered.
+   Enter mission markers normally. Every main checkpoint ends on an
+   automatic split; Ctrl+F9 is only needed for a repeat tournament win.
 
 If the fade never clears within 15 seconds or the grid loses visible
 gameplay for three seconds, the plugin releases controls and clears
@@ -328,10 +328,18 @@ leaves the runner on the same step. Local splits are sampled during
 gameplay, so frame rate and LAN delays can affect precision.
 
 Alternate setups for a single pass share one split. The three End of
-the Line checkpoints share the last mission pass. Steps 30, 34, 46, 47,
-99 and 101 lack a dedicated key. They are skipped between missions
-and require manual timing when selected as the finish. Complete the
-mapped missions in order. Skipping one can leave the tracker waiting.
+the Line checkpoints share the last mission pass. The steps between
+missions split like the SA LiveSplit autosplitter:
+
+- Busted warp 1 and 2 (30, 34): when CJ is arrested.
+- Jizzy cutscene (46 or 47): when the cutscene counts as passed
+  ($SYNDICATE_TOTAL_PASSED_MISSIONS reaches 2).
+- Gang territories 1 and 2 (99, 101): when Grove 4 Life or Cut Throat
+  Business starts.
+
+These steps start right after the previous split and never count a
+failure. A save that is already past the event does not split. Complete
+the steps in order. Skipping one can leave the tracker waiting.
 
 ## Starting conditions
 

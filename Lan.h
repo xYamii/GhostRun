@@ -16,7 +16,7 @@ namespace ghost::lan
 constexpr int capacity=8;
 constexpr int maxBones=42;
 constexpr DWORD timeout=2000;
-constexpr BYTE protocol=13;
+constexpr BYTE protocol=14;
 using Secret=std::array<BYTE,32>;
 
 // FNV-1a identifies accidental setup differences. The local SHA-256 checks
@@ -104,8 +104,8 @@ struct SaveChunk
     BYTE bytes[saves::chunkSize];
     BYTE padding[sizeof(State)-sizeof(hash)-sizeof(index)-sizeof(bytes)];
 };
-static_assert(sizeof(Header)==16 && sizeof(Pose)==52 && sizeof(State)==1324);
-static_assert(sizeof(Datagram)==1368 && sizeof(SaveChunk)==sizeof(State));
+static_assert(sizeof(Header)==16 && sizeof(Pose)==52 && sizeof(State)==1328);
+static_assert(sizeof(Datagram)==1372 && sizeof(SaveChunk)==sizeof(State));
 
 inline Pose encode(const Sample& s)
 {

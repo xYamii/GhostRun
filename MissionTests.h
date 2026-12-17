@@ -8,11 +8,13 @@ inline void testMissions()
     Segment plan{2,5,0,0};
     Route route(plan);
     assert(route.count==4 && route.autoFinish);
-    assert(Route({2,109,0,0}).count==84);
+    assert(Route({2,109,0,0}).count==89);
     assert(Route({23,24,0,0}).count==1);
     assert(Route({106,109,0,0}).count==1);
-    assert(!Route({29,30,0,0}).autoFinish && Route({29,33,0,0}).autoFinish);
-    assert(!Route({46,47,1,0}).count);
+    assert(Route({29,30,0,0}).autoFinish && Route({29,30,0,0}).count==2);
+    assert(Route({46,47,1,0}).count==1 && Route({46,46,0,0}).steps[0]->checkpoint==47);
+    // Every main checkpoint now ends on an automatic split.
+    for (int last=2;last<=109;++last) assert(Route({2,BYTE(last),0,0}).autoFinish);
     MissionTracker t;
     Segment ordered{2,5,0,Story};
     ordered.order={3,{2,5,3}};
@@ -80,16 +82,108 @@ inline void testMissions()
         t.ingest(r,{"",true},5);
         Observation observed{};
         strcpy_s(observed.pass,m.pass);
-        observed.value=m.flag ? 1 : 0;
+        if (m.event())
+        {
+            observed.value=m.target-1;
+            t.ingest(r,observed,50);
+            assert(!t.current().completed && t.current().active);
+            observed.value=m.target;
+        }
+        else observed.value=m.flag ? 1 : 0;
         t.ingest(r,observed,100);
         assert(t.current().completed==1);
-        assert(m.flag ? !m.pass[0] && m.flag<0x4000 : m.pass[0]);
+        assert(m.event() ? !m.pass[0] && (m.kind!=Step::Starts || m.thread[0]) &&
+                           (m.kind==Step::Counter)==(m.flag!=0) :
+               m.flag ? !m.pass[0] && m.flag<0x4000 : m.pass[0]);
+    }
+    // Busted warp: active right after Badlands, splits when CJ is arrested.
+    // Being arrested already at the first look (a stale state) never splits,
+    // and wasted or leaving the area is not a failure.
+    {
+        Segment warp{29,31,0,0};
+        Route r(warp);
+        assert(r.count==3 && r.steps[1]->kind==Step::Busted);
+        t.begin(20,warp,r);
+        t.ingest(r,{"",true,"BCRASH1"},10);
+        t.ingest(r,{"BCRASH1",false},20);
+        assert(t.current().completed==1);
+        t.ingest(r,{"BCRASH1",false,{},0},30);
+        assert(t.current().active);
+        t.ingest(r,{"BCRASH1",false,{},0},40);
+        t.ingest(r,{"BCRASH1",false,{},1},90);
+        assert(t.current().completed==2 && t.current().split==90 && !t.current().failures);
+        t.ingest(r,{"BCRASH1",true,"CAT3"},100);
+        t.ingest(r,{"CAT_3",false},120);
+        assert(t.current().completed==3);
+        Segment again{30,30,0,0};
+        Route one(again);
+        t.begin(21,again,one);
+        t.ingest(one,{"",false,{},1},10);
+        t.ingest(one,{"",false,{},1},20);
+        assert(!t.current().completed && !t.current().failures);
+        t.ingest(one,{"",false,{},0},30);
+        t.ingest(one,{"",false,{},1},40);
+        assert(t.current().completed==1 && t.current().split==40);
+    }
+    // Jizzy cutscene from either save: $545 from 1 to 2. A save that
+    // already reads 2 does not split.
+    for (BYTE first:{BYTE(46),BYTE(47)})
+    {
+        Segment cut{first,48,0,0};
+        Route r(cut);
+        assert(r.count==2 && r.steps[0]->kind==Step::Counter && r.steps[0]->flag==545);
+        t.begin(30+first,cut,r);
+        t.ingest(r,{"SYND_1",false,{},1},10);
+        t.ingest(r,{"SYND_1",false,{},1},20);
+        assert(!t.current().completed && t.current().active);
+        t.ingest(r,{"SYND_1",false,{},2},30);
+        assert(t.current().completed==1 && t.current().split==30);
+        t.ingest(r,{"SYND_1",true,"SYN2"},40);
+        t.ingest(r,{"SYND_2",false},50);
+        assert(t.current().completed==2);
+    }
+    {
+        Segment cut{47,47,0,0};
+        Route r(cut);
+        t.begin(40,cut,r);
+        t.ingest(r,{"",false,{},2},10);
+        t.ingest(r,{"",false,{},2},20);
+        t.ingest(r,{"",false,{},3},30);
+        assert(!t.current().completed);
+    }
+    // Gang territories end when the next mission's script starts. Its own
+    // split then follows on the pass key.
+    {
+        Segment turf{98,101,0,0};
+        Route r(turf);
+        assert(r.count==4 && r.steps[1]->kind==Step::Starts && r.steps[3]->kind==Step::Starts);
+        t.begin(50,turf,r);
+        t.ingest(r,{"",true,"GROVE1"},10);
+        t.ingest(r,{"GROVE_1",false},20);
+        t.ingest(r,{"GROVE_1",false,{},0},30);
+        t.ingest(r,{"GROVE_1",false,{},0},500);
+        t.ingest(r,{"GROVE_1",true,"GROVE2",1},900);
+        assert(t.current().completed==2 && t.current().split==900);
+        t.ingest(r,{"GROVE_1",true,"GROVE2"},950);
+        t.ingest(r,{"GROVE_2",false},2000);
+        assert(t.current().completed==3 && t.current().split==2000);
+        t.ingest(r,{"GROVE_2",false,{},0},2100);
+        t.ingest(r,{"GROVE_2",true,"MANSON5",1},3000);
+        assert(t.current().completed==4 && t.current().split==3000 && !t.current().failures);
+        // Already running at the first look: no split.
+        Segment late{99,99,0,0};
+        Route one(late);
+        t.begin(51,late,one);
+        t.ingest(one,{"",true,"GROVE2",1},10);
+        t.ingest(one,{"",true,"GROVE2",1},20);
+        assert(!t.current().completed);
     }
     // King in Exile has no pass key. Its success global must rise during
     // an observed attempt. A failed call or an already-set flag never splits.
     Segment exile{32,35,0,0};
     Route kingRoute(exile);
-    assert(kingRoute.count==3 && kingRoute.steps[1]->flag==2163 && kingRoute.autoFinish);
+    assert(kingRoute.count==4 && kingRoute.steps[1]->flag==2163 && kingRoute.autoFinish);
+    assert(kingRoute.steps[2]->kind==Step::Busted);
     t.begin(12,exile,kingRoute);
     t.ingest(kingRoute,{"",true,"TRUTH1"},10);
     t.ingest(kingRoute,{"TRUTH_1",false},20);
@@ -101,9 +195,12 @@ inline void testMissions()
     t.ingest(kingRoute,{"TRUTH_1",true,"CATCUT",0},60);
     t.ingest(kingRoute,{"TRUTH_1",false,{},1},70);
     assert(t.current().completed==2 && t.current().split==70);
+    t.ingest(kingRoute,{"TRUTH_1",false,{},0},72);
+    t.ingest(kingRoute,{"TRUTH_1",false,{},1},75);
+    assert(t.current().completed==3 && t.current().split==75);
     t.ingest(kingRoute,{"TRUTH_1",true,"CAT2",1},80);
     t.ingest(kingRoute,{"CAT_2",false},90);
-    assert(t.current().completed==3);
+    assert(t.current().completed==4);
     Segment stale{33,33,0,0};
     Route staleRoute(stale);
     t.begin(13,stale,staleRoute);
@@ -149,13 +246,17 @@ inline void testMissions()
     assert(t.current().completed==1 && t.current().failures==1 && !t.current().manual);
     t.begin(10,race,tournament);
     assert(t.tick(500,10,race,tournament,500,true,false,true).manual);
-    Segment unmapped{46,47,0,Story};
-    Route end(unmapped);
-    assert(!t.tick(600,11,unmapped,end,-5,true,false,true).manual);
-    const auto finish=t.tick(700,11,unmapped,end,550,true,false,true);
-    assert(finish.valid() && finish.manual && t.tick(800,11,unmapped,end,650,true,false,true).split==550);
+    // 46-47 used to need a manual finish; it now ends on its own split, so
+    // Ctrl+F9 is refused there. The tournament still finishes manually.
+    Segment mapped{46,47,0,Story};
+    Route end(mapped);
+    assert(end.autoFinish && !t.tick(700,11,mapped,end,550,true,false,true).manual);
+    t.begin(12,race,tournament);
+    assert(!t.tick(600,12,race,tournament,-5,true,false,true).manual);
+    const auto finish=t.tick(700,12,race,tournament,550,true,false,true);
+    assert(finish.valid() && finish.manual && t.tick(800,12,race,tournament,650,true,false,true).split==550);
     Board manual;
-    manual.route=end;
+    manual.route=tournament;
     manual.add(1,{},false);
     manual.add(0,finish,false);
     manual.rank();

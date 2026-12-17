@@ -33,10 +33,11 @@ inline void testOrderMenu()
     host.draft={46,47,0,Story};
     key(2);
     key(1);
-    assert((host.draft.order==StoryOrder{1,{48}}));
+    // 46-47 holds the Jizzy cutscene step; F5 adds Jizzy after it.
+    assert((host.draft.order==StoryOrder{2,{47,48}}) && host.step==1);
     key(M::Left);
-    assert(host.draft.order.ids[0]==45 && strstr(host.orderWarning(),"already"));
-    for (unsigned i=1;i<missionCount;++i) key(1);
+    assert(host.draft.order.ids[1]==45 && strstr(host.orderWarning(),"already"));
+    for (unsigned i=2;i<missionCount;++i) key(1);
     const auto full=host.draft;
     assert(full.order.count==missionCount);
     key(1);

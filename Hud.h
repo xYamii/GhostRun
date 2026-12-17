@@ -149,7 +149,7 @@ public:
             const auto warning=menu.orderWarning();
             label(348,warning ? warning : !Route(menu.draft).autoFinish ?
                 "Range ends manually. Edits use timed splits." :
-                "Only missions with a pass key appear here.",warning ? 0xFFFFBB91 : muted);
+                "Only steps with an automatic split appear here.",warning ? 0xFFFFBB91 : muted);
             label(372,edit ? "Up / Down   Select     Left / Right   Change" :
                 "Up / Down   Review     Shift   Jump 10",white);
             if (edit)

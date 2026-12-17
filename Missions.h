@@ -98,6 +98,7 @@ inline bool observe(const Mission& expected, Observation& out)
     memcpy(out.pass,key,8);
     for (const auto& slot:pool)
     {
+        if (!expected.thread[0]) break;
         if (!slot.raw[0xC4] || !slot.raw[0xDC]) continue;
         memcpy(out.thread,slot.raw+8,8);
         if (!_strnicmp(out.thread,expected.thread,8))
@@ -106,9 +107,27 @@ inline bool observe(const Mission& expected, Observation& out)
             break;
         }
     }
-    // A keyless step reports its success global as the observed value.
-    return !expected.flag || (readAt(0xA49960,4*expected.flag,out.value) &&
-        (out.value==0 || out.value==1));
+    switch (expected.kind)
+    {
+    case Step::Starts:
+        out.value=out.active;
+        return true;
+    case Step::Busted:
+    {
+        // CPed::m_nPedState at +0x530; PEDSTATE_ARRESTED is 63.
+        uintptr_t ped{};
+        DWORD state{};
+        if (!readAt(0xB7CD98,0,ped) || !ped || !readAt(ped,0x530,state)) return false;
+        out.value=state==63;
+        return true;
+    }
+    case Step::Counter:
+        return readAt(0xA49960,4*expected.flag,out.value) && out.value>=0 && out.value<=255;
+    default:
+        // A keyless step reports its success global as the observed value.
+        return !expected.flag || (readAt(0xA49960,4*expected.flag,out.value) &&
+            (out.value==0 || out.value==1));
+    }
 }
 
 struct Progress
@@ -202,14 +221,24 @@ public:
                     early=route.steps[i]->checkpoint;
                     break;
                 }
-        // A keyless step passes when its global rises from zero to one.
-        // A save that already holds one never produces a split.
-        const bool flagged=expected.flag!=0;
-        const bool flagSet=flagged && flagStep==id && flagBefore==0 && obs.value==1;
+        // A keyless step passes when its value rises to the target from just
+        // below it, both seen during this step. A save that already holds
+        // the target (or a thread already running) never produces a split.
+        const bool flagged=expected.flag!=0 || expected.event();
+        const int target=expected.event() ? expected.target : 1;
+        const bool flagSet=flagged && flagStep==id && flagBefore==target-1 && obs.value==target;
         if (flagged)
         {
             flagStep=BYTE(id);
             flagBefore=obs.value;
+        }
+        // Event steps have no attempt thread: active from the previous split,
+        // they never fail and only split on their transition.
+        if (expected.event())
+        {
+            if (race.phase()==Race::State::Between) race.enter(id,elapsed);
+            if (flagSet && race.leave(id,true,elapsed) && early==id) early=0;
+            return;
         }
         // A matching pass requires a previously observed active attempt.
         // On the last frame the game may already have removed the script.

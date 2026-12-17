@@ -6,6 +6,14 @@
 
 namespace ghost
 {
+// Script: the thread runs the attempt; it passes on its key, or on flag
+// rising from 0 to 1. Event steps have no attempt thread: they are active
+// from the previous split and pass on a transition seen during the race:
+//   Counter  global `flag` rises from target-1 to target
+//   Busted   the player's ped state becomes arrested (63)
+//   Starts   the `thread` script starts after it was seen not running
+// Split rules match the SA LiveSplit autosplitter (tduva/LiveSplit-ASL).
+enum class Step : BYTE { Script, Counter, Busted, Starts };
 struct Mission
 {
     BYTE checkpoint;
@@ -13,6 +21,9 @@ struct Mission
     const char* pass;
     const char* title;
     WORD flag{};
+    Step kind=Step::Script;
+    BYTE target=1;
+    bool event() const { return kind!=Step::Script; }
 };
 
 // GTA SA 1.0 US. Checkpoint numbers are route positions, not SCM IDs.
@@ -47,9 +58,11 @@ inline constexpr Mission missions[] = {
     {27, "DRUGS4", "LA1FIN1", "Reuniting the Families"},
     {28, "LA1FIN2", "LA1FIN2", "The Green Sabre"},
     {29, "BCRASH1", "BCRASH1", "Badlands"},
+    {30, "", "", "Busted warp 1", 0, Step::Busted},
     {31, "CAT3", "CAT_3", "Tanker Commander"},
     {32, "TRUTH1", "TRUTH_1", "Body Harvest"},
     {33, "CATCUT", "", "King in Exile", 2163},
+    {34, "", "", "Busted warp 2", 0, Step::Busted},
     {35, "CAT2", "CAT_2", "Small Town Bank"},
     {36, "CAT1", "CAT_1", "Local Liquor Store"},
     {37, "CAT4", "CAT_4", "Against All Odds"},
@@ -60,6 +73,8 @@ inline constexpr Mission missions[] = {
     {43, "SCRASH3", "SCRA_1", "555 WE TIP"},
     {44, "DECON", "GAR_2", "Deconstruction"},
     {45, "SYN1", "SYND_1", "Photo Opportunity"},
+    // $SYNDICATE_TOTAL_PASSED_MISSIONS: 1 in saves 46 and 47, 2 in save 48.
+    {47, "", "", "Jizzy (cutscene)", 545, Step::Counter, 2},
     {48, "SYN2", "SYND_2", "Jizzy"},
     {49, "WUZI1", "WUZI_1", "Mountain Cloud Boys"},
     {50, "FARLIE4", "FAR_4", "Ran Fa Li"},
@@ -99,7 +114,9 @@ inline constexpr Mission missions[] = {
     {95, "MANSIO2", "MAN_2", "Vertical Bird"},
     {97, "MANSIO3", "MAN_3", "Home Coming"},
     {98, "GROVE1", "GROVE_1", "Beat Down on B Dup"},
+    {99, "GROVE2", "", "Gang territories 1", 0, Step::Starts},
     {100, "GROVE2", "GROVE_2", "Grove 4 Life"},
+    {101, "MANSON5", "", "Gang territories 2", 0, Step::Starts},
     {102, "MANSON5", "MAN_5", "Cut Throat Business"},
     {104, "RIOT1", "RIOT_1", "Riot"},
     {105, "RIOT2", "RIOT_2", "Los Desperados"},
@@ -111,7 +128,7 @@ inline int canonical(int n)
 {
     switch (n)
     {
-    case 23: case 40: case 54: case 57: case 59: case 62: case 66:
+    case 23: case 40: case 46: case 54: case 57: case 59: case 62: case 66:
     case 74: case 83: case 85: case 87: case 91: case 93: case 96: case 103:
         return n+1;
     case 106: case 108: case 109: return 107;
@@ -176,5 +193,5 @@ struct StoryOrder
         return 0;
     }
 };
-static_assert(sizeof(StoryOrder)==85);
+static_assert(sizeof(StoryOrder)==missionCount+1);
 }
