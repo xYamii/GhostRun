@@ -42,6 +42,7 @@ HELLO = 255
 JOIN = 255              # sender value for a guest without a seat yet
 SLOTS = 8
 SEAT_IDLE = 15.0        # a silent seat can be given to a new joiner after this
+REBIND_IDLE = 5.0       # a seat moves to a new address only after this much silence
 REGISTRY = 16 * (SLOTS - 1)
 ROOM_IDLE = 600.0       # seconds without traffic before a room is forgotten
 MAX_ROOMS = 512
@@ -167,6 +168,13 @@ class Relay:
             expected = room.digests[sender] if room else None
             if expected is None or not hmac.compare_digest(expected, slot_digest(token)):
                 return self.reject(address, now)
+        # Tokens travel in clear, so a copied packet must not move an active
+        # seat to the copier's address. A real NAT rebinding or a switch to
+        # TCP leaves the old address silent first.
+        old = room.addresses[sender]
+        if old is not None and old != address and now - room.last[sender] < REBIND_IDLE:
+            self.dropped += 1
+            return []
         if not room.buckets[sender].take(now):
             self.dropped += 1
             return []

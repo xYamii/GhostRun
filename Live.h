@@ -3,6 +3,8 @@
 #include "Overlay.h"
 #include "Invite.h"
 #include "Radar.h"
+#include <memory>
+#include <thread>
 
 namespace ghost::lan
 {
@@ -51,6 +53,33 @@ inline uintptr_t localCar(WORD model, Sample& car)
     return 0;
 }
 
+// F8 reads the room file on a worker thread: looking up a relay's DNS name
+// can take seconds, and the game must keep running meanwhile. The thread
+// only fills this job; the game thread opens the connection afterwards.
+struct ConfigJob
+{
+    std::wstring path;
+    Config cfg{};
+    bool ok{};
+    volatile LONG done{};
+    ConfigJob()=default;
+    ConfigJob(const ConfigJob&)=delete;
+    ~ConfigJob() { SecureZeroMemory(&cfg,sizeof(cfg)); }
+    bool finished() { return InterlockedCompareExchange(&done,0,0)!=0; }
+    // Starts the load. A cancelled job is simply dropped: the thread keeps
+    // its own reference and frees the job when it ends.
+    static std::shared_ptr<ConfigJob> start(const wchar_t* path)
+    {
+        auto job=std::make_shared<ConfigJob>();
+        job->path=path;
+        std::thread([job] {
+            job->ok=load(job->path.c_str(),job->cfg);
+            InterlockedExchange(&job->done,1);
+        }).detach();
+        return job;
+    }
+};
+
 // Remote players' models and tags are drawn within this many metres,
 // about GTA's own draw distance for cars. Radar arrows have no limit.
 constexpr float drawRange=300;
@@ -98,7 +127,7 @@ class Live
     // creates a new room after confirming and copies its room code.
     void rooms(HMODULE self,DWORD now)
     {
-        if (net.online()) { say(now,"Press F8 to leave before changing rooms."); return; }
+        if (net.online() || pending) { say(now,"Press F8 to leave before changing rooms."); return; }
         wchar_t lanFile[MAX_PATH]{}, settingsFile[MAX_PATH]{}, codeFile[MAX_PATH]{};
         if (!beside(self,L"GhostRunLAN.ini",lanFile) || !beside(self,L"GhostRunSA.ini",settingsFile) ||
             !beside(self,L"GhostRunRoomCode.txt",codeFile)) { say(now,"Plugin folder path too long."); return; }
@@ -132,8 +161,29 @@ class Live
         say(now,invite::writeClipboard(room.code) ? "Room code copied. Paste it to friends, F8 to host." :
             "Room ready. Code in GhostRunRoomCode.txt");
     }
+    std::shared_ptr<ConfigJob> pending;
+    RelayConfig::Transport pendingTransport=RelayConfig::automatic;
+    DWORD pendingSince{};
+    // The game thread finishes what the worker loaded.
+    void finishConnect()
+    {
+        auto& cfg=pending->cfg;
+        failed=!pending->ok;
+        // The player's own choice wins over the room file.
+        if (!failed && pendingTransport!=RelayConfig::automatic) cfg.relay.transport=pendingTransport;
+        failed=failed || !net.open(cfg);
+        if (!failed) names=cfg.names;
+        pending.reset();
+    }
     void toggle(HMODULE self)
     {
+        if (pending)
+        {
+            // F8 while connecting cancels the lookup.
+            pending.reset();
+            failed=false;
+            return;
+        }
         failed=false;
         // A custom save is published for one connection only. Never
         // share an offline selection when F8 connects to a new room.
@@ -163,13 +213,17 @@ class Live
             failed=!mirror.open(net);
             return;
         }
-        Config cfg{};
-        failed=!load(file,cfg);
-        // The player's own choice wins over the room file.
-        if (!failed && player.transport!=RelayConfig::automatic) cfg.relay.transport=player.transport;
-        failed=failed || !net.open(cfg);
-        if (!failed) names=cfg.names;
-        SecureZeroMemory(&cfg,sizeof(cfg));
+        try
+        {
+            pending=ConfigJob::start(file);
+            pendingTransport=player.transport;
+            pendingSince=GetTickCount();
+        }
+        catch (...)
+        {
+            pending.reset();
+            failed=true;
+        }
     }
 
     void capture(uintptr_t entity, Sample actor)
@@ -355,6 +409,7 @@ public:
                 if (pressed & SegmentMenu::Fast) rooms(self,now);
                 else toggle(self);
             }
+            if (pending && pending->finished()) finishConnect();
             if (net.online()) net.poll(now);
             if (net.joining())
             {
@@ -427,7 +482,9 @@ public:
                         "Practice settings applied" : "Practice settings failed. Reload slot 8.";
                     noticeAt=now;
                 }
-                strcpy_s(status,failed ? "F8 LAN CONFIG OR BIND ERROR" : "");
+                strcpy_s(status,pending ? (now-pendingSince<8000 ? "CONNECTING...   F8 CANCEL" :
+                    "RELAY LOOKUP SLOW. CHECK NAME   F8 CANCEL") :
+                    failed ? "F8 FAILED: CHECK ROOM FILE OR RELAY" : "");
                 return;
             }
             cache.beginLiveFrame();

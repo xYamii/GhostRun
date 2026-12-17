@@ -280,6 +280,97 @@ inline void testSnapshot(ghost::lan::Session& host,ghost::lan::Session& guest)
     puts("Opt-in loopback save transfer and corruption checks passed");
 }
 
+// Garbage and near-valid datagrams at a room-code host: no crash, no runner,
+// no seat. A valid one afterwards still works, so nothing was poisoned.
+inline void testMalformedTraffic()
+{
+    using namespace ghost::lan;
+    Config cfg{};
+    cfg.host.s_addr=htonl(INADDR_LOOPBACK);
+    cfg.port=int(43000+GetCurrentProcessId()%9000);
+    Secret secret{};
+    assert(BCryptGenRandom(nullptr,secret.data(),32,BCRYPT_USE_SYSTEM_PREFERRED_RNG)>=0 && roomKeys(secret,cfg));
+    WSADATA wsa{};
+    assert(!WSAStartup(MAKEWORD(2,2),&wsa));
+    Session host;
+    assert(host.open(cfg));
+    sockaddr_in to{};
+    to.sin_family=AF_INET;
+    to.sin_addr=cfg.host;
+    to.sin_port=htons(u_short(cfg.port));
+    SOCKET raw=socket(AF_INET,SOCK_DGRAM,IPPROTO_UDP);
+    sockaddr_in local=to;
+    local.sin_port=0;
+    assert(raw!=INVALID_SOCKET && !bind(raw,reinterpret_cast<sockaddr*>(&local),sizeof(local)));
+    u_long nonblocking=1;
+    ioctlsocket(raw,FIONBIO,&nonblocking);
+    uint32_t seed=0x9E3779B9u;
+    auto next=[&] { seed^=seed<<13; seed^=seed>>17; seed^=seed<<5; return seed; };
+    const DWORD magics[]={0x314E5247,0x31535247,0x314A5247,0};
+    char buffer[2048];
+    DWORD now=1000;
+    for (int i=0;i<6000;++i)
+    {
+        int size;
+        if (i%3==0)
+        {
+            size=int(next()%sizeof(buffer));
+            for (int k=0;k<size;++k) buffer[k]=char(next());
+        }
+        else
+        {
+            // Right size and plausible header: current stamp, real magics and
+            // slots, random nonce, tag and ciphertext.
+            Datagram d{};
+            for (size_t k=0;k<sizeof(d);++k) reinterpret_cast<BYTE*>(&d)[k]=BYTE(next());
+            d.header.stamp=wallTime()+(next()%3==0 ? uint64_t(next()) : 0);
+            d.header.magic=magics[next()%4];
+            d.header.version=next()%4 ? protocol : BYTE(next());
+            const BYTE slots[]={0,1,2,7,8,255};
+            d.header.from=slots[next()%6];
+            d.header.to=slots[next()%6];
+            d.header.runner=slots[next()%6];
+            size=next()%5 ? int(sizeof(d)) : int(sizeof(d))-int(next()%16);
+            memcpy(buffer,&d,size_t(size));
+        }
+        sendto(raw,buffer,size,0,reinterpret_cast<const sockaddr*>(&to),sizeof(to));
+        if (i%32==31)
+        {
+            host.poll(now);
+            now+=10;
+            char reply[2048];
+            while (recv(raw,reply,sizeof(reply),0)>0)
+                assert(false);           // nothing unauthenticated gets an answer
+        }
+    }
+    Sleep(20);
+    host.poll(now);
+    for (int i=0;i<capacity;++i) assert(!host.tracks[i].stamp);
+    // Still healthy: a real room-code guest joins and is seen.
+    Config g=cfg;
+    g.join=true;
+    g.slot=capacity;
+    Session guest;
+    assert(guest.open(g));
+    State s{};
+    s.actor.right.x=s.actor.forward.y=s.actor.up.z=1;
+    for (DWORD t=now;t<now+1000 && !(guest.slot>=1 && guest.slot<capacity && host.tracks[guest.slot].stamp);t+=50)
+    {
+        guest.poll(t);
+        guest.sendState(t,s);
+        Sleep(5);
+        host.poll(t);
+        host.sendState(t,s);
+        Sleep(5);
+    }
+    assert(guest.slot>=1 && guest.slot<capacity && host.tracks[guest.slot].stamp);
+    guest.close();
+    host.close();
+    closesocket(raw);
+    WSACleanup();
+    puts("Malformed and forged traffic: no crash, no runner, no seat, host still healthy");
+}
+
 // Craft guest datagrams on a raw socket, as a LAN observer could replay them.
 inline void testReplayAndReset()
 {
@@ -360,6 +451,7 @@ inline void testLan()
     using namespace ghost::lan;
     testStartRecovery();
     testReplayAndReset();
+    testMalformedTraffic();
     {
         // Room INI names are optional labels. Bad entries fall back to P#.
         wchar_t ini[MAX_PATH]{};

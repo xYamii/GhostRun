@@ -1,5 +1,8 @@
 """Unit tests for relay.py routing and authentication. Run: python test_relay.py"""
+import asyncio
+import random
 import secrets
+import socket
 import unittest
 
 import relay
@@ -105,6 +108,7 @@ class RelayTests(unittest.TestCase):
         self.open_room()
         self.send(self.packet(1, 0), 1)
         moved = ("198.51.100.7", 6111)
+        self.clock.now += relay.REBIND_IDLE + .1     # the old NAT mapping went silent
         self.relay.handle(self.packet(1, 0), moved)
         self.assertEqual(self.send(self.packet(0, 1), 0)[0][1], moved)
 
@@ -187,6 +191,86 @@ class RelayTests(unittest.TestCase):
         self.open_room()
         self.send(self.hello(registry=bytes(REGISTRY)), 0)
         self.assertEqual(self.send(self.packet(1, 0), 1), [])
+
+    def test_copied_packet_cannot_move_an_active_seat(self):
+        self.open_room()
+        thief = ("203.0.113.66", 4444)
+        copy = self.packet(1, 0)
+        self.assertEqual(self.send(copy, 1)[0][1], self.addr[0])
+        self.assertEqual(self.relay.handle(copy, thief), [])
+        self.assertEqual(self.send(self.packet(0, 1), 0)[0][1], self.addr[1])   # still the real guest
+        # After REBIND_IDLE of silence a new address is accepted (NAT rebinding, TCP switch).
+        self.clock.now += relay.REBIND_IDLE + .1
+        moved = ("198.51.100.7", 6001)
+        self.assertEqual(len(self.relay.handle(self.packet(1, 0), moved)), 1)
+        self.assertEqual(self.send(self.packet(0, 1), 0)[0][1], moved)
+
+    def test_fuzz_never_raises_or_leaks(self):
+        """Random and mutated packets: no exception, nothing to strangers."""
+        self.open_room()
+        known = set(self.addr.values())
+        rng = random.Random(1234)
+        valid = [self.hello(), self.packet(1, 0), self.packet(0, 1), self.packet(2, 0)]
+        for i in range(20000):
+            if i % 2:
+                data = bytes(rng.getrandbits(8) for _ in range(rng.randrange(0, 1500)))
+            else:
+                data = bytearray(rng.choice(valid))
+                for _ in range(rng.randrange(1, 6)):
+                    data[rng.randrange(len(data))] = rng.getrandbits(8)
+                data = bytes(data[:rng.randrange(1, len(data) + 1)]) if rng.random() < .2 else bytes(data)
+            source = rng.choice(list(self.addr.values()) + [("203.0.113.66", rng.randrange(1, 65536))])
+            self.clock.now += .001
+            for payload, target in self.relay.handle(data, source):
+                # Forwarded data reaches only room members; acks go back to the sender.
+                self.assertTrue(target in known or (payload == relay.ACK and target == source))
+                if payload != relay.ACK:
+                    self.assertNotIn(self.host, payload)
+                    for token in self.guests.values():
+                        self.assertNotIn(token, payload)
+        self.assertGreater(self.relay.dropped, 0)
+
+
+class TcpServerTests(unittest.TestCase):
+    """The real TCP listener: framing, bad frames and a stream reply."""
+
+    def test_tcp_framing(self):
+        asyncio.run(self.run_tcp())
+
+    async def run_tcp(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        task = asyncio.create_task(relay.serve("127.0.0.1", port, 3600, udp=False))
+        await asyncio.sleep(.2)
+        try:
+            host = secrets.token_bytes(16)
+            hello = UP.pack(b"GRRL", 1, 0, HELLO, 0, room_id(host), host) + bytes(REGISTRY)
+            # Too short, too long, then a valid hello on a new connection.
+            for frame in (b"\x00\x05hello", b"\xff\xff" + bytes(100), b"\x00\x00"):
+                reader, writer = await asyncio.open_connection("127.0.0.1", port)
+                writer.write(frame)
+                await writer.drain()
+                self.assertEqual(await asyncio.wait_for(reader.read(), 5), b"")   # closed
+                writer.close()
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            # Split across writes: the server must reassemble the frame.
+            framed = len(hello).to_bytes(2, "big") + hello
+            writer.write(framed[:7])
+            await writer.drain()
+            await asyncio.sleep(.05)
+            writer.write(framed[7:])
+            await writer.drain()
+            head = await asyncio.wait_for(reader.readexactly(2), 5)
+            body = await asyncio.wait_for(reader.readexactly(int.from_bytes(head, "big")), 5)
+            self.assertEqual(body, relay.ACK)
+            writer.close()
+        finally:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
 
 if __name__ == "__main__":

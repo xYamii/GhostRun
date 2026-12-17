@@ -85,6 +85,35 @@ static void testActivityReads()
     assert(tracker.tick(150,1,goal,route,150,true,false).completed==12);
 }
 
+// F8's room file load runs on a worker thread; cancelling drops the job.
+static void testConfigJob()
+{
+    wchar_t dir[MAX_PATH]{};
+    GetTempPathW(MAX_PATH,dir);
+    const std::wstring file=std::wstring(dir)+L"GhostRunJobTest.ini";
+    const char text[]="[LAN]\r\nHost=127.0.0.1\r\nPort=29570\r\nSlot=1\r\n"
+        "Key1=00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\r\n";
+    HANDLE h=CreateFileW(file.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr);
+    DWORD written{};
+    assert(h!=INVALID_HANDLE_VALUE && WriteFile(h,text,DWORD(sizeof(text)-1),&written,nullptr));
+    CloseHandle(h);
+    auto job=lan::ConfigJob::start(file.c_str());
+    for (int i=0;i<500 && !job->finished();++i) Sleep(10);
+    assert(job->finished() && job->ok && job->cfg.slot==1 && job->cfg.keys[1][1]==0x11);
+    job.reset();
+    // A cancelled job: the worker still finishes and frees it.
+    auto dropped=lan::ConfigJob::start(file.c_str());
+    std::weak_ptr<lan::ConfigJob> watch=dropped;
+    dropped.reset();
+    for (int i=0;i<500 && !watch.expired();++i) Sleep(10);
+    assert(watch.expired());
+    auto missing=lan::ConfigJob::start((file+L".none").c_str());
+    for (int i=0;i<500 && !missing->finished();++i) Sleep(10);
+    assert(missing->finished() && !missing->ok);
+    DeleteFileW(file.c_str());
+    puts("Room file loads on a worker thread, cancel and failure passed");
+}
+
 int main()
 {
     static_assert(sizeof(void*)==4);
@@ -94,6 +123,7 @@ int main()
         return 1;
     }
     testActivityReads();
+    testConfigJob();
     wchar_t path[MAX_PATH]{};
     auto length=GetModuleFileNameW(nullptr,path,MAX_PATH);
     if (!length || length>=MAX_PATH || !wcsrchr(path,L'\\')) return 1;

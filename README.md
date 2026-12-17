@@ -58,8 +58,9 @@ for example Jeff and Jeff(2). Names only label the HUD.
 The host needs no router port forwarding: Internet rooms only make
 outgoing connections to the relay. Creating a new room replaces your
 GhostRunLAN.ini, and the old code stops working. room.py still makes
-per-seat INIs when you want each guest to hold only their own key. Relay names are looked up when F8 connects. GTA can pause
-briefly if DNS is slow.
+per-seat INIs when you want each guest to hold only their own key.
+Relay names are looked up in the background when F8 connects; the HUD
+shows CONNECTING... and F8 cancels a slow lookup.
 
 ### Rooms with room.py
 
@@ -146,7 +147,11 @@ Relay access uses separate 128-bit tokens in the INIs. The room ID commits
 to the host's token, so only the host can open the room, and the host's
 announcement registers a digest of each guest's token. With a room code
 all seats share one guest token, and the relay gives each joiner a free
-seat. The relay acknowledges hellos and seat requests with an 8-byte reply. A guest can only
+seat. The relay acknowledges hellos and seat requests with an 8-byte reply.
+Tokens travel in clear, so a seat moves to a new address only after its
+old address was silent for 5 seconds: a copied packet cannot take over an
+active player. A host or guest reconnecting from a new port may wait up to
+5 seconds for that reason. A guest can only
 use their own slot and can only reach the host. Guest tokens are stripped
 before forwarding. Rooms are forgotten after ten idle minutes. Each slot
 is limited to 1,000 packets a second, enough for save transfers.
