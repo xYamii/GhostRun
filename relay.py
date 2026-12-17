@@ -22,6 +22,11 @@ Relay -> client: 8-byte header + inner datagram
     A bare header with from=to=255 acknowledges a hello or seat request, so
     clients learn that UDP works.
 
+Limits: each seat 1000 packets/s, each source IP 3000 packets/s across
+all its rooms, seats and transports, and at most 8 rooms per IP (a new
+room evicts that IP's least recently used one). Invalid packets slow a
+source IP to 20 per second.
+
 TCP on the same port carries the same packets, each after a 2-byte
 big-endian length. Clients fall back to it when UDP gets no answer, for
 example behind a provider that forwards only TCP ports.
@@ -49,6 +54,9 @@ MAX_ROOMS = 512
 RATE = 1000.0           # packets per second per (room, slot); covers save transfers
 BURST = 2000.0
 STRANGER_RATE = 20.0    # invalid packets per second tolerated per source IP
+SOURCE_RATE = 3000.0    # valid packets per second per source IP, all rooms and seats
+SOURCE_BURST = 6000.0
+ROOMS_PER_IP = 8        # rooms one IP may hold; a new one evicts its least recent
 ACK = struct.pack("<4sBBBB", b"GRRD", VERSION, 255, 255, 0)
 MAX_TCP = 256           # concurrent TCP clients
 MAX_TCP_PER_IP = 16
@@ -71,6 +79,16 @@ class Bucket:
         return True
 
 
+def source_ip(address):
+    """One key per machine: TCP and UDP, IPv4 and IPv4-mapped IPv6 share it."""
+    ip = str(address[0])
+    if ip.startswith("tcp/"):
+        ip = ip[4:]
+    if ip.startswith("::ffff:"):
+        ip = ip[7:]
+    return ip
+
+
 def room_id(host_token):
     return hashlib.sha256(b"ghostrun room" + host_token).digest()[:16]
 
@@ -86,6 +104,7 @@ class Room:
         self.last = [0.0] * SLOTS
         self.buckets = [Bucket(RATE, BURST, now) for _ in range(SLOTS)]
         self.seen = now
+        self.owner = None                 # source IP of the host that opened it
 
 
 class Relay:
@@ -94,6 +113,7 @@ class Relay:
     def __init__(self, clock=time.monotonic):
         self.rooms = {}
         self.strangers = {}
+        self.sources = {}
         self.clock = clock
         self.forwarded = self.dropped = 0
 
@@ -102,16 +122,18 @@ class Relay:
             del self.rooms[room]
         for ip in [i for i, b in self.strangers.items() if now - b.stamp > 60]:
             del self.strangers[ip]
+        for ip in [i for i, b in self.sources.items() if now - b.stamp > 60]:
+            del self.sources[ip]
 
     def reject(self, address, now):
         self.dropped += 1
-        bucket = self.strangers.setdefault(address[0], Bucket(STRANGER_RATE, STRANGER_RATE, now))
+        bucket = self.strangers.setdefault(source_ip(address), Bucket(STRANGER_RATE, STRANGER_RATE, now))
         bucket.take(now)
         return []
 
     def handle(self, data, address):
         now = self.clock()
-        bucket = self.strangers.get(address[0])
+        bucket = self.strangers.get(source_ip(address))
         if bucket and bucket.tokens < 1 and not bucket.take(now):
             self.dropped += 1
             return []
@@ -138,11 +160,17 @@ class Relay:
                 if not hello:
                     self.dropped += 1
                     return []
+                ip = source_ip(address)
+                owned = [k for k, r in self.rooms.items() if r.owner == ip]
+                if len(owned) >= ROOMS_PER_IP:
+                    # A host making a new room code: its oldest room goes.
+                    del self.rooms[min(owned, key=lambda k: self.rooms[k].seen)]
                 if len(self.rooms) >= MAX_ROOMS:
                     self.expire(now)
                     if len(self.rooms) >= MAX_ROOMS:
                         return self.reject(address, now)
                 room = self.rooms[room_key] = Room(now)
+                room.owner = ip
             if hello:
                 registry = data[UP.size:]
                 room.digests = [None] + [registry[i:i + 16] if any(registry[i:i + 16]) else None
@@ -175,7 +203,12 @@ class Relay:
         if old is not None and old != address and now - room.last[sender] < REBIND_IDLE:
             self.dropped += 1
             return []
-        if not room.buckets[sender].take(now):
+        source = self.sources.get(source_ip(address))
+        if source is None:
+            if len(self.sources) >= 4 * MAX_ROOMS * SLOTS:
+                self.expire(now)
+            source = self.sources[source_ip(address)] = Bucket(SOURCE_RATE, SOURCE_BURST, now)
+        if not source.take(now) or not room.buckets[sender].take(now):
             self.dropped += 1
             return []
         room.addresses[sender] = address

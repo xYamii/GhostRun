@@ -187,6 +187,69 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(out[0][1], self.addr[0])
         self.assertEqual(self.send(self.packet(0, 1), 0)[0][1], self.addr[1])
 
+    def extra_room(self, host_address, guest_address):
+        """Another room with its own host and one guest; returns tokens and id."""
+        host, guest = secrets.token_bytes(16), secrets.token_bytes(16)
+        room = room_id(host)
+        registry = slot_digest(guest) + bytes(REGISTRY - 16)
+        hello = UP.pack(b"GRRL", 1, 0, HELLO, 0, room, host) + registry
+        self.assertEqual(self.relay.handle(hello, host_address), [(relay.ACK, host_address)])
+        return host, guest, room
+
+    def test_source_ip_merges_tcp_and_mapped_addresses(self):
+        self.assertEqual(relay.source_ip(("tcp/198.51.100.7", 1, 2)), "198.51.100.7")
+        self.assertEqual(relay.source_ip(("::ffff:198.51.100.7", 1, 0, 0)), "198.51.100.7")
+        self.assertEqual(relay.source_ip(("198.51.100.7", 1)), "198.51.100.7")
+        self.assertEqual(relay.source_ip(("2001:db8::1", 1, 0, 0)), "2001:db8::1")
+
+    def test_rooms_per_ip_evict_the_oldest(self):
+        home = ("203.0.113.50", 4000)
+        made = []
+        for i in range(relay.ROOMS_PER_IP + 2):
+            made.append(self.extra_room(home, ("198.51.100.%d" % (i + 1), 6000))[2])
+            self.clock.now += 1
+        owned = [k for k, r in self.relay.rooms.items() if r.owner == "203.0.113.50"]
+        self.assertEqual(len(owned), relay.ROOMS_PER_IP)
+        self.assertNotIn(made[0], self.relay.rooms)
+        self.assertNotIn(made[1], self.relay.rooms)
+        self.assertIn(made[-1], self.relay.rooms)
+        # The same machine over TCP counts as the same owner.
+        self.extra_room(("tcp/203.0.113.50", 4100, 9), ("198.51.100.99", 6000))
+        self.assertNotIn(made[2], self.relay.rooms)
+        # Another IP's room is untouched.
+        self.open_room()
+        self.assertEqual(self.relay.rooms[self.room].owner, "203.0.113.1")
+
+    def test_source_budget_spans_rooms_and_transports(self):
+        # One IP hosting four rooms cannot exceed its own budget, even though
+        # each seat stays within its per-seat limit.
+        home = "203.0.113.60"
+        rooms = []
+        hosts = [(home, 4000 + i) if i % 2 else ("tcp/" + home, 4000 + i, i) for i in range(4)]
+        for i in range(4):
+            guest_address = ("198.51.100.%d" % (i + 10), 6000)
+            host, guest, room = self.extra_room(hosts[i], guest_address)
+            ping = UP.pack(b"GRRL", 1, 1, 0, 0, room, guest) + b"x" * INNER
+            self.assertEqual(len(self.relay.handle(ping, guest_address)), 1)
+            rooms.append((host, room))
+        sent = 0
+        per_room = int(relay.BURST) - 5
+        for i, (host, room) in enumerate(rooms):
+            address = hosts[i]
+            packet = UP.pack(b"GRRL", 1, 0, 1, 0, room, host) + b"y" * INNER
+            for _ in range(per_room):
+                sent += len(self.relay.handle(packet, address))
+        self.assertLessEqual(sent, relay.SOURCE_BURST)
+        self.assertGreater(sent, relay.SOURCE_BURST - 100)
+        # Others are unaffected.
+        self.open_room()
+        self.assertEqual(len(self.send(self.packet(1, 0), 1)), 1)
+        # The budget refills with time.
+        self.clock.now += 1
+        host, room = rooms[1]
+        packet = UP.pack(b"GRRL", 1, 0, 1, 0, room, host) + b"y" * INNER
+        self.assertEqual(len(self.relay.handle(packet, (home, 4001))), 1)
+
     def test_hello_updates_registry(self):
         self.open_room()
         self.send(self.hello(registry=bytes(REGISTRY)), 0)
