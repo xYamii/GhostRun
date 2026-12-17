@@ -114,6 +114,71 @@ static void testConfigJob()
     puts("Room file loads on a worker thread, cancel and failure passed");
 }
 
+// The real in-game path: Shift+F8 twice creates a LAN room, F8 hosts; a
+// second Live saves the room code and joins with F8. Both run frame().
+static lan::Live hostGame, guestGame;
+static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
+{
+    wchar_t dir[MAX_PATH]{};
+    GetModuleFileNameW(nullptr,dir,MAX_PATH);
+    *(wcsrchr(dir,L'\\')+1)=0;
+    const std::wstring lan=std::wstring(dir)+L"GhostRunLAN.ini", settings=std::wstring(dir)+L"GhostRunSA.ini",
+        codeFile=std::wstring(dir)+L"GhostRunRoomCode.txt";
+    std::string saved;
+    const bool hadClip=lan::invite::readClipboard(saved);
+    auto write=[](const std::wstring& path,const std::string& text) { assert(lan::invite::writeFile(path.c_str(),text)); };
+    const int port=40000+int(GetCurrentProcessId()%9000);
+    write(settings,"[Player]\r\nName=Jeff\r\n[Host]\r\nAddress=127.0.0.1\r\nPort="+std::to_string(port)+"\r\n");
+    const unsigned f8=8, shiftF8=8|SegmentMenu::Fast, create=shiftF8|SegmentMenu::Ctrl;
+    // A stale room code on the host's clipboard must not matter any more.
+    {
+        lan::invite::Settings old;
+        old.address=L"127.0.0.1";
+        lan::invite::Room previous;
+        const char* error="";
+        assert(lan::invite::create(old,previous,error) && lan::invite::writeClipboard(previous.code));
+    }
+    auto step=[&](lan::Live& g,DWORD t,unsigned keys) {
+        g.frame<TestWeapons>(nullptr,t,keys,viewer,ped,overlay,replay,true);
+    };
+    step(hostGame,20000,create);
+    step(hostGame,20100,0);
+    step(hostGame,20200,create);
+    assert(GetFileAttributesW(lan.c_str())!=INVALID_FILE_ATTRIBUTES);
+    // Shift+F8 on the host with its own fresh code copied: refused.
+    step(hostGame,20250,shiftF8);
+    assert(strstr(hostGame.raceLabel(),"your own room code"));
+    step(hostGame,20300,f8);
+    DWORD t=20350;
+    for (;t<25000 && !strstr(hostGame.label(),"HOST");t+=50) { step(hostGame,t,0); Sleep(5); }
+    assert(strstr(hostGame.label(),"HOST"));
+    // The guest copies the code (the file holds "Room code: GR2-...").
+    char text[512]{};
+    HANDLE h=CreateFileW(codeFile.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
+    DWORD got{};
+    assert(h!=INVALID_HANDLE_VALUE && ReadFile(h,text,sizeof(text)-1,&got,nullptr));
+    CloseHandle(h);
+    assert(lan::invite::writeClipboard(text));
+    // The guest's PC has its own folder: no host code file, its own name.
+    DeleteFileW(codeFile.c_str());
+    write(settings,"[Player]\r\nName=Kacper\r\n");
+    step(guestGame,t,shiftF8);
+    step(guestGame,t+50,f8);
+    for (t+=100;t<35000 && !strstr(guestGame.label(),"JOINED");t+=50)
+    {
+        step(hostGame,t,0);
+        step(guestGame,t,0);
+        Sleep(5);
+    }
+    assert(strstr(guestGame.label(),"JOINED") && strstr(hostGame.label(),"2 ONLINE"));
+    assert(strstr(guestGame.label(),"Kacper") && strstr(hostGame.label(),"Jeff"));
+    step(hostGame,t,f8);
+    step(guestGame,t,f8);
+    if (hadClip) lan::invite::writeClipboard(saved);
+    for (const auto& f:{lan,settings,codeFile}) DeleteFileW(f.c_str());
+    puts("Room code in game: Shift+F8 host, code import, F8 join passed");
+}
+
 int main()
 {
     static_assert(sizeof(void*)==4);
@@ -265,4 +330,5 @@ int main()
     for(DWORD t=12950;t<=13300;t+=50) frame(t);
     assert(!strstr(game.raceLabel(),"CTRL+F11"));
     puts("Grid smoke passed");
+    testRoomCodeInGame(viewer,ped);
 }

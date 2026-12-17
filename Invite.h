@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-// In-game rooms without room.py. The host creates a room with Shift+F8 and
+// In-game rooms without room.py. The host creates a room with Ctrl+Shift+F8 and
 // sends each guest a private invite code. A guest copies the code and
 // presses Shift+F8 to save it as GhostRunLAN.ini. Codes are bearer secrets
 // exactly like the INI files: each holds that guest's AES key.
@@ -313,6 +313,19 @@ inline bool writeFile(const wchar_t* path,const std::string& text)
     return true;
 }
 
+inline bool readFile(const wchar_t* path,std::string& text)
+{
+    text.clear();
+    HANDLE h=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
+    if (h==INVALID_HANDLE_VALUE) return false;
+    char buffer[1024];
+    DWORD got{};
+    const bool ok=ReadFile(h,buffer,sizeof(buffer),&got,nullptr) && got<sizeof(buffer);
+    CloseHandle(h);
+    if (ok) text.assign(buffer,got);
+    SecureZeroMemory(buffer,sizeof(buffer));
+    return ok;
+}
 inline bool readClipboard(std::string& text)
 {
     text.clear();

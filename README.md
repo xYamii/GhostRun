@@ -44,7 +44,7 @@ Names are 1 to 12 ASCII characters without parentheses. Everyone sees
 the name each player chose. Equal names get a number in join order,
 for example Jeff and Jeff(2). Names only label the HUD.
 
-1. **Host:** in gameplay, while disconnected, press **Shift+F8** twice
+1. **Host:** in gameplay, while disconnected, press **Ctrl+Shift+F8** twice
    within three seconds. The plugin creates a new room, saves your
    GhostRunLAN.ini and GhostRunRoomCode.txt, and copies the room code
    (`GR2-…`) to the clipboard. Press F8 to host.

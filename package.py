@@ -152,7 +152,7 @@ Join a friend's room
    No router or firewall settings are needed.
 
 Host a room yourself (in gameplay, disconnected):
-  Host:  set [Host] Relay= (or nothing for LAN), press Shift+F8 twice.
+  Host:  set [Host] Relay= (or nothing for LAN), press Ctrl+Shift+F8 twice.
          The room code is copied to the clipboard and saved in
          GhostRunRoomCode.txt. Share it privately; it works like a password.
   Guest: copy the room code, press Shift+F8, then F8 to join.
@@ -163,7 +163,8 @@ file checks and an automatic backup):
   powershell -ExecutionPolicy Bypass -File .\\rollback.ps1 -GameDir "C:\\path\\to\\gta"
 
 Controls
-F8   connect / leave          Shift+F8  create room / use copied room code
+F8   connect / leave          Shift+F8  use a copied room code
+Ctrl+Shift+F8 (twice)  host: create a new room
 F4   segment menu (F6 inside: mission order)
 F11  prepare slot 8           Ctrl+F11  host: share own save (slot 1-7)
 F9   ready / unready          F10  host: start countdown

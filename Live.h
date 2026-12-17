@@ -107,7 +107,7 @@ class Live
     radar::Markers markers;
     // This player's name from GhostRunSA.ini, sent with every update.
     RunnerName me{};
-    // Shift+F8 as host needs a second press within three seconds.
+    // Ctrl+Shift+F8 (new room) needs a second press within three seconds.
     DWORD armedAt{}, joinStarted{};
     bool armed{};
     char noticeText[64]{};
@@ -123,19 +123,34 @@ class Live
         notice=noticeText;
         noticeAt=now;
     }
-    // Shift+F8: a copied room code is saved for joining; otherwise the host
-    // creates a new room after confirming and copies its room code.
-    void rooms(HMODULE self,DWORD now)
+    // Shift+F8 (guest): save the copied room code for joining.
+    // Ctrl+Shift+F8 twice (host): create a new room and copy its code.
+    // Separate keys: the host's own code on the clipboard must never turn
+    // the host into a guest of its own room.
+    void rooms(HMODULE self,DWORD now,bool create)
     {
         if (net.online() || pending) { say(now,"Press F8 to leave before changing rooms."); return; }
         wchar_t lanFile[MAX_PATH]{}, settingsFile[MAX_PATH]{}, codeFile[MAX_PATH]{};
         if (!beside(self,L"GhostRunLAN.ini",lanFile) || !beside(self,L"GhostRunSA.ini",settingsFile) ||
             !beside(self,L"GhostRunRoomCode.txt",codeFile)) { say(now,"Plugin folder path too long."); return; }
-        std::string clip;
-        invite::Invite code{};
-        if (invite::readClipboard(clip) && invite::unpack(clip,code))
+        if (!create)
         {
             armed=false;
+            std::string clip, own;
+            invite::Invite code{}, mine{};
+            if (!invite::readClipboard(clip) || !invite::unpack(clip,code))
+            {
+                say(now,"Copy a room code first. Host: CTRL+SHIFT+F8");
+                return;
+            }
+            const bool same=invite::readFile(codeFile,own) && invite::unpack(own,mine) && mine.secret==code.secret;
+            SecureZeroMemory(&mine.secret,sizeof(mine.secret));
+            if (same)
+            {
+                SecureZeroMemory(&code.secret,sizeof(code.secret));
+                say(now,"That is your own room code. F8 to host.");
+                return;
+            }
             const bool saved=invite::writeFile(lanFile,invite::guestConfig(code));
             SecureZeroMemory(&code.secret,sizeof(code.secret));
             say(now,saved ? "Room code saved. Press F8 to join." : "Could not save the room code.");
@@ -145,7 +160,7 @@ class Live
         {
             armed=true;
             armedAt=now;
-            say(now,"SHIFT+F8 again: new room, old code stops");
+            say(now,"CTRL+SHIFT+F8 again: new room, old code stops");
             return;
         }
         armed=false;
@@ -406,7 +421,7 @@ public:
             const bool native=!entity;
             if (pressed & 8)
             {
-                if (pressed & SegmentMenu::Fast) rooms(self,now);
+                if (pressed & SegmentMenu::Fast) rooms(self,now,(pressed & SegmentMenu::Ctrl)!=0);
                 else toggle(self);
             }
             if (pending && pending->finished()) finishConnect();
