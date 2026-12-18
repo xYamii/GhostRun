@@ -6,4 +6,6 @@ __pycache__/
 /rooms/
 /dist/
 GhostRunLAN.ini
+GhostRunRoomCode.txt
+GhostRunSA.ini
 GhostRunSA.v1

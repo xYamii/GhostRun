@@ -41,6 +41,7 @@
     <ClInclude Include="Replay.h" />
     <ClInclude Include="ReplayClothes.h" />
     <ClInclude Include="Hud.h" />
+    <ClInclude Include="TitleMenu.h" />
     <ClInclude Include="Overlay.h" />
     <ClInclude Include="Lan.h" />
     <ClInclude Include="Lobby.h" />

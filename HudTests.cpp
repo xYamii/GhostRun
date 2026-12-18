@@ -5,6 +5,38 @@
 int main()
 {
     using namespace ghost;
+    {
+        TitleMenu t;
+        Pointer p{};
+        p.x=35; p.y=32; p.click=true;
+        t.input(p,0,false);
+        assert(t.page==TitleMenu::Home);
+        p.click=false;
+        assert(t.input(p,KeyEnter,false)==TitleMenu::Create);
+        t.input(p,KeyDown,false);
+        t.input(p,KeyEnter,false);
+        assert(t.page==TitleMenu::Join && t.input(p,0,true)==TitleMenu::Paste);
+        t.code="secret";
+        assert(strstr(t.label(0),"****") && !strstr(t.label(0),"secret"));
+        t.input(p,KeyDown,false);
+        assert(t.input(p,KeyEnter,false)==TitleMenu::Connect);
+        t.input(p,KeyBack,false);
+        assert(t.page==TitleMenu::Home && t.code.empty());
+        t.show(TitleMenu::Closed);
+        t.connected=true;
+        t.input(p,KeyMenu,false);
+        assert(t.page==TitleMenu::Room && t.rows()==2);
+        t.host=true;
+        assert(t.input(p,KeyEnter,false)==TitleMenu::Copy);
+        t.input(p,KeyUp,false);
+        assert(t.input(p,KeyEnter,false)==TitleMenu::Leave);
+        Hud panel;
+        t.players=8;
+        strcpy_s(t.roster[7],"P8 Runner");
+        panel.drawTitle(t,[&](int x,int y,int width,int height,DWORD){
+            assert(x>=0 && y>=0 && x+width<=t.width && y+height<=t.height);
+        });
+    }
     static constexpr int w=420,h=6000;
     static DWORD pixels[h][w];
     for (auto& row:pixels)
@@ -164,6 +196,11 @@ int main()
         assert(!mouse.update(0,0,1100,offline,menu,hover,&spots) && mouse.focus==2);
         auto click=centre(Hotspots::Row,1);
         click.click=true;
+        MenuContext connected{};
+        connected.link=MenuContext::Online;
+        connected.host=connected.roomCode=true;
+        // The row for Create became Leave just before a mouse click.
+        assert(!mouse.update(0,0,1150,connected,menu,click,&spots) && mouse.open());
         assert(mouse.update(0,0,1200,offline,menu,click,&spots)==CmdCreate && !mouse.open());
         // Setup page: a click on a row selects it; > changes the value.
         SegmentMenu setup;
@@ -216,6 +253,17 @@ int main()
         g.page=MainMenu::Main;
         SegmentMenu idle;
         assert(g.update(KeyEnter,KeyEnter,10,guestView,idle)==CmdPrepare && g.open());
+        guestView.progress=100;
+        guestView.prepareError="Slot 8 protected. No changes made.";
+        g.describe(MainMenu::Prepare,guestView,20,name,value);
+        assert(!strcmp(value,"Failed") && strstr(g.hint(guestView),"protected"));
+        guestView.racing=guestView.ready=true;
+        g.build(guestView);
+        g.describe(MainMenu::Ready,guestView,30,name,value);
+        assert(!strcmp(name,"Cancel countdown"));
+        guestView.running=true;
+        g.build(guestView);
+        assert(std::find(g.items,g.items+g.count,MainMenu::Ready)==g.items+g.count);
     }
     offset+=bottom;
     spans=ink=0;
@@ -337,17 +385,39 @@ int main()
             fclose(out);
             for (auto& row:shot) for (auto& p:row) p=0x6E8E5A;
         };
+        Hotspots compact;
+        compact.width=640;
+        compact.height=480;
+        hud.spots=&compact;
+        MenuContext full{};
+        full.link=MenuContext::Online;
+        full.host=full.roomCode=full.results=full.take=full.canPrepare=full.sharing=true;
+        full.prepareError="Slot 8 protected. No changes made.";
+        strcpy_s(full.segment,"Whirly Bird Waypoint (air)");
+        main.build(full);
+        for (int i=0;i<main.count;++i)
+            if (main.items[i]==MainMenu::Prepare) main.focus=i;
+        hud.drawMain(main,full,9999,"WWWWWWWWWWWW(8)   HOST   8 ONLINE   NO RELAY 089 SPLITS",
+            "F4 > Share my save + prepare slot 8",screen);
+        for (int i=0;i<compact.count;++i)
+        {
+            const auto& hit=compact.spots[i];
+            assert(hit.y>=0 && hit.y+hit.h<=480);
+        }
+        save("menu-compact.bmp");
+        hud.drawMenu(menu,screen);
+        save("order-compact.bmp");
+        hud.spots=nullptr;
         Board race;
         race.route=Route(Segment{2,5,0,0});
         race.local=1;
         strcpy_s(race.names[0].data(),13,"Jeff");
         strcpy_s(race.names[1].data(),13,"Kacper");
         const unsigned last=race.route.count;
-        auto standings=[&](DWORD a,DWORD b,bool aDone,bool bDone,bool bOut=false) {
+        auto standings=[&](DWORD a,DWORD b,bool aDone,bool bDone,bool bOut=false) -> Board& {
             race.count=0;
             race.add(0,{a,BYTE(aDone ? last : last-1)},false);
             race.add(1,bOut ? Progress{} : Progress{b,BYTE(bDone ? last : last-1)},bOut);
-            race.rank();
             return race;
         };
         FinishFeed feed;
@@ -368,13 +438,30 @@ int main()
         assert(screenInk>100 && !feed.shown);
         save("finish-preview.bmp");
         // The table stays after the clock reset, until the next race runs.
-        feed.update(4000,Board{},8);
+        Board empty;
+        feed.update(4000,empty,8);
         assert(feed.results);
         feed.update(5000,standings(1000,0,false,false),8);
         assert(!feed.results && !feed.banner);
         // A runner who left is DNF; the table appears once the rest finish.
         feed.update(6000,standings(70000,0,true,false,true),8);
         assert(feed.results && feed.lines[1].dnf && !feed.lines[0].dnf);
+        feed.toggle();
+        feed.update(6100,standings(70000,69500,true,true),8);
+        assert(!feed.shown && feed.lines[0].local && feed.lines[1].gap==500);
+        feed.update(6200,standings(100,0,true,false,true),8);
+        assert(race.rows[0].slot==1 && !race.rows[0].offline && race.rows[1].progress.split==70000);
+        // P1 finishes, then leaves while P2 is racing. A new P1 cannot
+        // inherit the place or erase the time already seen for this race.
+        feed.update(6300,standings(40000,0,true,false),10);
+        race.names[0]={};
+        standings(0,44000,false,true).rows[0].offline=true;
+        feed.update(6400,race,10);
+        assert(feed.results && !feed.lines[0].dnf && feed.lines[0].time==40000);
+        assert(!strcmp(feed.lines[0].name,"Jeff") && feed.lines[1].gap==4000);
+        assert(!strcmp(feed.bannerPlace,"2nd of 2"));
+        feed.begin(11);
+        assert(!feed.results);
         // Joining mid-race does not announce earlier finishes.
         FinishFeed late;
         late.update(7000,standings(61000,0,true,false),9);

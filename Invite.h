@@ -7,9 +7,8 @@
 #include <vector>
 
 // In-game rooms without room.py. The host creates a room from the F4 menu and
-// sends each guest a private invite code. A guest copies the code and
-// chooses Join to save it as GhostRunLAN.ini. Codes are bearer secrets
-// exactly like the INI files: each holds that guest's AES key.
+// shares the room code privately. A guest copies it and chooses Join
+// to save GhostRunLAN.ini. Treat both the code and file as secrets.
 namespace ghost::lan::invite
 {
 // GhostRunSA.ini beside the ASI:
@@ -370,7 +369,8 @@ inline bool readClipboard(std::string& text)
         if (auto p=static_cast<const wchar_t*>(GlobalLock(data)))
         {
             // Codes are ASCII; anything else makes the text unusable.
-            for (size_t k=0;p[k] && k<4096;++k) text+=p[k]<128 ? char(p[k]) : '?';
+            const auto limit=std::min<size_t>(4096,GlobalSize(data)/sizeof(wchar_t));
+            for (size_t k=0;k<limit && p[k];++k) text+=p[k]<128 ? char(p[k]) : '?';
             GlobalUnlock(data);
         }
     CloseClipboard();
@@ -378,19 +378,25 @@ inline bool readClipboard(std::string& text)
 }
 inline bool writeClipboard(const std::string& text)
 {
-    if (!OpenClipboard(nullptr)) return false;
+    HGLOBAL memory=GlobalAlloc(GMEM_MOVEABLE,(text.size()+1)*sizeof(wchar_t));
+    if (!memory) return false;
+    auto p=static_cast<wchar_t*>(GlobalLock(memory));
+    if (!p) { GlobalFree(memory); return false; }
+    for (size_t k=0;k<text.size();++k) p[k]=wchar_t(BYTE(text[k]));
+    p[text.size()]=0;
+    GlobalUnlock(memory);
     bool ok=false;
-    if (EmptyClipboard())
-        if (HGLOBAL memory=GlobalAlloc(GMEM_MOVEABLE,(text.size()+1)*sizeof(wchar_t)))
-        {
-            auto p=static_cast<wchar_t*>(GlobalLock(memory));
-            for (size_t k=0;k<text.size();++k) p[k]=wchar_t(BYTE(text[k]));
-            p[text.size()]=0;
-            GlobalUnlock(memory);
-            ok=SetClipboardData(CF_UNICODETEXT,memory)!=nullptr;
-            if (!ok) GlobalFree(memory);
-        }
-    CloseClipboard();
+    if (OpenClipboard(nullptr))
+    {
+        ok=EmptyClipboard() && SetClipboardData(CF_UNICODETEXT,memory)!=nullptr;
+        CloseClipboard();
+    }
+    if (!ok) GlobalFree(memory);
     return ok;
 }
+struct Clipboard
+{
+    static bool read(std::string& text) { return readClipboard(text); }
+    static bool write(const std::string& text) { return writeClipboard(text); }
+};
 }

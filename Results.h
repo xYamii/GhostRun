@@ -49,19 +49,37 @@ public:
     bool bannerVisible(DWORD now) const { return banner && now-bannerAt<bannerMs; }
     void toggle() { if (results) shown=!shown; }
 
-    void update(DWORD now,const Board& b,DWORD id)
+    void begin(DWORD id)
+    {
+        if (epoch==id) return;
+        *this=FinishFeed{};
+        epoch=id;
+        fresh=true;
+    }
+
+    void update(DWORD now,Board& b,DWORD id)
     {
         if (!b.count || !b.route.count) return;
-        if (id!=epoch)
+        begin(id);
+        // A runner can leave or reload after crossing the line. Keep the
+        // first finish seen for that seat, including its original name.
+        for (unsigned i=0;i<b.count;++i)
         {
-            // A new race. Runners already done when it is first seen
-            // (after a reconnect) are not announced again.
-            *this=FinishFeed{};
-            epoch=id;
-            fresh=true;
+            auto& row=b.rows[i];
+            const int slot=row.slot;
+            if (unsigned(slot)>=8) continue;
+            if (seen&(1u<<slot))
+            {
+                row.progress=finishes[slot];
+                row.offline=false;
+            }
+            else if (!row.offline) roster[slot]=b.names[slot];
+            if (roster[slot][0]) b.names[slot]=roster[slot];
         }
+        b.rank();
         unsigned done=0, out=0;
         DWORD best=0;
+        const auto previous=seen;
         for (unsigned i=0;i<b.count;++i)
         {
             const auto& row=b.rows[i];
@@ -70,8 +88,12 @@ public:
             if (!done || row.progress.split<best) best=row.progress.split;
             ++done;
             const int slot=row.slot;
-            if (slot<0 || slot>=8 || (seen&(1u<<slot))) continue;
+            if (slot<0 || slot>=8) continue;
+            if (slot==b.local && banner)
+                sprintf_s(bannerPlace,"%s of %u%s",ordinal(done),b.count,row.progress.manual ? "   manual" : "");
+            if (seen&(1u<<slot)) continue;
             seen|=1u<<slot;
+            finishes[slot]=row.progress;
             if (fresh) continue;
             char time[16]{};
             formatTime(row.progress.split,time);
@@ -93,7 +115,7 @@ public:
             }
         }
         fresh=false;
-        if (results || !done || done+out!=b.count) return;
+        if (!done || done+out!=b.count || (results && seen==previous)) return;
         // Everyone is done or out: keep the final table.
         lineCount=0;
         for (unsigned i=0;i<b.count && i<8;++i)
@@ -116,11 +138,16 @@ public:
         if (b.route.activity) sprintf_s(title,"%u runner%s",b.count,b.count==1 ? "" : "s");
         else sprintf_s(title,"%u split%s   %u runner%s",b.route.count,b.route.count==1 ? "" : "s",
             b.count,b.count==1 ? "" : "s");
-        results=shown=true;
+        // A delayed finish may correct a provisional DNF. Do not reopen
+        // the results if the player already dismissed them.
+        if (!results) shown=true;
+        results=true;
     }
 private:
     DWORD epoch{};
     unsigned seen{};
+    Progress finishes[8]{};
+    RunnerNames roster{};
     bool fresh{};
     void push(DWORD now,const char* name,unsigned place,const char* time)
     {

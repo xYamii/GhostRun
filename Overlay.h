@@ -173,7 +173,12 @@ public:
             view->spots->width=int(port.Width);
             view->spots->height=int(port.Height);
         }
-        if (main && main->page==MainMenu::Setup && view->segment && view->segment->visible)
+        if (view && view->title)
+        {
+            panel.drawTitle(*view->title,fill);
+            if (view->pointer) panel.drawPointer(*view->pointer,fill);
+        }
+        else if (main && main->page==MainMenu::Setup && view->segment && view->segment->visible)
             panel.drawMenu(*view->segment,fill,main->grabbed);
         else if (main && main->page==MainMenu::Main && view->context)
             panel.drawMain(*main,*view->context,now,network,race,fill);
@@ -181,7 +186,7 @@ public:
             panel.drawPanel(replay,now,player,vertices ? (depth ? "MESH" : "FLAT") :
                 ghost ? "WIRE" : "",network,race,fill,board,
                 panel.details ? equippedWeapon() : WeaponChoice{});
-        if (view && view->feed)
+        if (view && view->feed && !(main && main->open()))
             panel.drawFeed(*view->feed,now,int(port.Width),int(port.Height),hud,fill);
         if (panel.spots && view->pointer)
             panel.drawPointer(*view->pointer,fill);

@@ -689,6 +689,7 @@ struct SegmentMenu
             return false;
         if (draft.source && guest && downloaded!=100)
         {
+            result=saves::Result::None;
             if (downloaded<0) { transfer.begin(draft.hash); downloaded=0; }
             autoApply=true;
             return false;
@@ -715,6 +716,7 @@ struct SegmentMenu
             "Save check failed. Rebuild GhostRunSA.v1.";
         case saves::Result::Protected: return "Slot 8 protected. No changes made.";
         case saves::Result::Failed: return "Could not write slot 8. Check the save folder.";
+        case saves::Result::Unavailable: return "Save unavailable. Check the segment and retry.";
         default:
             if (draft.source && guest) return downloaded==-2 ? "Check failed. Enter to retry." :
                 "Only accept saves from a trusted host.";

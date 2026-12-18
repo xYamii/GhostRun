@@ -22,6 +22,8 @@ ghost::Replay replay;
 ghost::lan::Live lanGame;
 // F4 menu. F9 and F10 work with or without it.
 ghost::MainMenu ui;
+ghost::TitleMenu titleMenu;
+bool titleActive{},titleHooks{};
 ghost::MenuContext uiContext;
 ghost::Hotspots hotspots;
 ghost::Pointer pointer;
@@ -133,7 +135,7 @@ constexpr uintptr_t updateMouse = 0x53F3C0;
 void __fastcall menuMouse(void* pad, void*)
 {
     reinterpret_cast<void(__thiscall*)(void*)>(updateMouse)(pad);
-    if (!ui.open() || *reinterpret_cast<volatile BYTE*>(0xBA67A4))
+    if (!titleActive && (!ui.open() || *reinterpret_cast<volatile BYTE*>(0xBA67A4)))
         return;
     // CMouseControllerState: seven buttons, then Z (wheel), X and Y.
     auto* state = reinterpret_cast<BYTE*>(0xB73418);
@@ -141,6 +143,7 @@ void __fastcall menuMouse(void* pad, void*)
     // Undo GTA's own invert options to get the raw direction.
     mouseX += *reinterpret_cast<volatile BYTE*>(0xBA6744) ? -axis[1] : axis[1];
     mouseY += *reinterpret_cast<volatile BYTE*>(0xBA6745) ? -axis[2] : axis[2];
+    if (titleActive) return;
     if (state[3]) ++mouseWheel;
     if (state[4]) --mouseWheel;
     memset(state, 0, 7);
@@ -195,6 +198,7 @@ void updatePointer(HWND window, bool opening)
 
 void __cdecl drawFrame()
 {
+    titleActive=false;
     reinterpret_cast<void(__cdecl*)()>(render2D)();
     static bool hud = true;
     static unsigned previous = 0;
@@ -269,6 +273,11 @@ void __cdecl drawFrame()
     if (replay.due(now))
         recordFrame(now,entity,s,false);
     lanGame.frame(moduleHandle,now,command,s,entity,overlay,replay,hud);
+    if (ui.page==MainMenu::Main)
+    {
+        uiContext=lanGame.context(replay,hud,overlay.detailsOn());
+        ui.build(uiContext);
+    }
     drawPlayback(now,s,hud);
 }
 
@@ -301,6 +310,63 @@ void __cdecl radarBlips(DWORD argument)
     lanGame.drawRadar(GetTickCount());
 }
 
+// Only the title loop calls these sites. Leave the pause menu untouched.
+using NativeMenu=void(__thiscall*)(void*);
+void __fastcall titleProcess(void* manager,void*)
+{
+    using namespace ghost;
+    static unsigned previous=~0u;
+    static bool drain{};
+    const bool active=titleHooks && static_cast<BYTE*>(manager)[0x5C] &&
+        static_cast<BYTE*>(manager)[0x15D]==34;
+    DWORD pid{};
+    HWND window=GetForegroundWindow();
+    GetWindowThreadProcessId(window,&pid);
+    const bool focus=pid==GetCurrentProcessId();
+    bool consume=false;
+    TitleMenu::Action action=TitleMenu::None;
+    if (active && focus)
+    {
+        hotspots.width=titleMenu.width;
+        hotspots.height=titleMenu.height;
+        updatePointer(window,!titleActive);
+        auto down=[](int key){return GetAsyncKeyState(key)<0;};
+        const unsigned keys=(down(VK_F4)?KeyMenu:0)|(down(VK_UP)?KeyUp:0)|
+            (down(VK_DOWN)?KeyDown:0)|(down(VK_RETURN)?KeyEnter:0)|
+            (down(VK_ESCAPE)||down(VK_BACK)?KeyBack:0)|(down(VK_CONTROL)&&down('V')?KeyInsert:0);
+        const unsigned pressed=keys & ~previous;
+        previous=keys;
+        const bool open=titleMenu.page!=TitleMenu::Closed;
+        action=titleMenu.input(pointer,pressed,(pressed&KeyInsert)!=0);
+        consume=open || titleMenu.page!=TitleMenu::Closed || drain;
+        drain=consume && (keys || down(VK_LBUTTON));
+    }
+    else
+    {
+        previous=~0u;
+        consume=active && titleMenu.page!=TitleMenu::Closed;
+        if (!active && titleMenu.page!=TitleMenu::Closed) titleMenu.show(TitleMenu::Closed);
+    }
+    titleActive=active && focus;
+    if (titleHooks) lanGame.titleFrame(moduleHandle,GetTickCount(),titleMenu,action);
+    if (!consume) reinterpret_cast<NativeMenu>(0x57B440)(manager);
+}
+
+void __fastcall titleDraw(void* manager,void*)
+{
+    reinterpret_cast<NativeMenu>(0x57C290)(manager);
+    if (!titleActive || static_cast<BYTE*>(manager)[0x15D]!=34) return;
+    IDirect3DDevice9* device{};
+    D3DVIEWPORT9 port{};
+    if (!ghost::readAt(0xC97C28,0,device) || !device || FAILED(device->GetViewport(&port))) return;
+    titleMenu.width=int(port.Width);
+    titleMenu.height=int(port.Height);
+    ghost::MenuView view{};
+    view.title=&titleMenu;
+    view.pointer=&pointer;
+    overlay.draw(device,replay,GetTickCount(),{},nullptr,false,models,nullptr,0,nullptr,&view);
+}
+
 void install(HMODULE self)
 {
     HMODULE pinned{};
@@ -324,6 +390,8 @@ void install(HMODULE self)
         replaceCall(0x156EE60, restoreClothes, uintptr_t(&replayClothes));
     // Menu mouse: optional. Without it the menu works from the keyboard.
     mouseHooked=replaceCall(0x541DD7, updateMouse, uintptr_t(&menuMouse));
+    titleHooks=replaceCall(0x53E82D,0x57C290,uintptr_t(&titleDraw)) &&
+        replaceCall(0x53E7A5,0x57B440,uintptr_t(&titleProcess));
     // Player arrows: optional. Another mod owning these sites only loses them.
     replaceCall(0x58AA2D, drawBlips, uintptr_t(&radarBlips), 0xE9);
     replaceCall(0x575B44, drawBlips, uintptr_t(&radarBlips));
