@@ -20,7 +20,7 @@ enum Command : unsigned
 {
     CmdRecord=1, CmdPlay=2, CmdHud=4, CmdConnect=8, CmdReady=16, CmdStart=32,
     CmdJoin=1u<<17, CmdCreate=1u<<18, CmdReset=1u<<19, CmdFinish=1u<<20,
-    CmdDetails=1u<<21, CmdCopyCode=1u<<22, CmdResults=1u<<23, CmdPrepare=1u<<24
+    CmdDetails=1u<<21, CmdCopyCode=1u<<22, CmdResults=1u<<23, CmdPrepare=1u<<24, CmdExport=1u<<25
 };
 
 // The state the menu shows. Live and the plugin fill it every frame.
@@ -28,12 +28,14 @@ struct MenuContext
 {
     enum Link : BYTE { Offline, Connecting, Online };
     Link link=Offline;
-    bool host{}, roomFile{}, roomCode{}, racing{}, ready{}, canReady{}, canStart{};
+    bool host{}, roomFile{}, roomCode{}, racing{}, running{}, ready{}, canReady{}, canStart{};
     bool finishable{}, results{}, resultsShown{};
     bool recording{}, playing{}, take{}, hud=true, details{};
     // Slot 8 for the selected segment: prepare it, or download the host's save.
     bool canPrepare{}, prepared{}, download{}, sharing{};
     int progress=-1;    // host save download: -1 none, -2 failed, 0 to 100
+    const char* prepareError{};
+    const char* copyStatus{};
     char segment[40]{};
 };
 
@@ -80,7 +82,7 @@ public:
     {
         Join, Create, Reconnect, Demo, Cancel, CopyCode, Leave,
         SetupItem, Prepare, Ready, Start, Finish, Reset, Results,
-        Record, Play, Hud, Details, itemCount
+        Record, Export, Play, Hud, Details, itemCount
     };
     enum Section : BYTE { RoomSection, RaceSection, GhostSection, ViewSection };
     Page page=Closed;
@@ -125,13 +127,14 @@ public:
         if (c.canPrepare) add(Prepare);
         if (c.link==MenuContext::Online)
         {
-            if (!c.racing || c.ready) add(Ready);
+            if (!c.racing || (!c.running && c.ready)) add(Ready);
             if (c.host && !c.racing) add(Start);
             if (c.finishable) add(Finish);
             if (c.host) add(Reset);
         }
         if (c.results) add(Results);
         add(Record);
+        if (c.take && !c.recording) add(Export);
         if (c.take || c.playing) add(Play);
         add(Hud);
         add(Details);
@@ -148,25 +151,28 @@ public:
             "Join copied room code","Create new room","Reconnect to last room","Demo room (solo test)",
             "Cancel connecting","Copy room code","Leave room",
             "Segment setup","Prepare slot 8","Ready","Start countdown","Finish now","Reset race","Show results",
-            "Record ghost","Play last take","HUD","Details"
+            "Record ghost","Save reference replay","Play last take","HUD","Details"
         };
         static_assert(std::size(names)==itemCount);
         name=names[item];
         if (item==Record && c.recording) name="Stop recording";
         if (item==Play && c.playing) name="Stop playback";
         if (item==Results && c.resultsShown) name="Hide results";
+        if (item==Ready && c.racing) name="Cancel countdown";
+        else if (item==Ready && c.ready) name="Unready";
         if (item==Prepare && c.download) name="Download host's save";
         if (item==Prepare && c.sharing) name="Share my save + prepare slot 8";
-        if (flashed==item && now-flashAt<2000) { strcpy_s(value,item==CopyCode ? "Copied" : "Done"); return; }
+        if (flashed==item && now-flashAt<2000) { strcpy_s(value,"Done"); return; }
         switch (item)
         {
+        case CopyCode: if (c.copyStatus) strcpy_s(value,c.copyStatus); break;
         case SetupItem: strcpy_s(value,c.segment[0] ? c.segment : "None"); break;
         case Prepare:
-            if (c.download && c.progress==-2) strcpy_s(value,"Failed: retry");
+            if (c.prepareError || (c.download && c.progress==-2)) strcpy_s(value,"Failed");
             else if (c.download && c.progress>=0 && c.progress<100) sprintf_s(value,"%d%%",c.progress);
             else if (c.prepared) strcpy_s(value,"Done: load slot 8");
             break;
-        case Ready: strcpy_s(value,c.ready ? "Yes   F9" : c.canReady ? "No   F9" : "Not yet"); break;
+        case Ready: strcpy_s(value,c.ready || c.canReady ? "F9" : "Not yet"); break;
         case Start: strcpy_s(value,c.canStart ? "F10" : "Waiting for ready"); break;
         case Hud: strcpy_s(value,c.hud ? "On" : "Off"); break;
         case Details: strcpy_s(value,c.details ? "On" : "Off"); break;
@@ -186,15 +192,26 @@ public:
         case CopyCode: return "Copies this room's code to the clipboard again.";
         case SetupItem: return c.link==MenuContext::Online && !c.host ?
             "See the segment the host picked." : "Pick the checkpoint, route and start settings.";
-        case Prepare: return c.download ? "Saves the host's game to slot 8. Trusted hosts only." :
+        case Prepare: return c.prepareError ? c.prepareError :
+            c.download && c.progress==-2 ? "Save verification failed. Choose again to retry." :
+            c.download ? "Saves the host's game to slot 8. Trusted hosts only." :
             c.sharing ? "Offers your save to the room and writes slot 8." :
             "Writes the segment's save to slot 8 for loading.";
-        case Ready: return c.prepared || c.canReady ? "Load slot 8 in GTA first. F9 also works." :
+        case Ready: return c.racing ? "Cancel the countdown and stay at the start." :
+            c.ready ? "Withdraw your ready signal." :
+            c.canReady ? "Ready up for the next countdown." :
+            c.prepared ? "Load slot 8 in GTA first. F9 also works." :
             "Prepare and load slot 8 first. F9 also works.";
         case Start: return "Starts a 3 s countdown once everyone is ready.";
         case Finish: return "For routes that end without an automatic split.";
         case Reset: return "Stops the clock for everyone in the room.";
-        case Record: case Play: return "Records your own run as a ghost to race offline.";
+        case Record: return c.recording ? "Stop and keep this take until you record again." :
+            "Record your own run as a ghost to race offline.";
+        case Play: return c.playing ? "Stop the current ghost playback." : "Replay your last recorded run.";
+        case Export: return "Save this take for sharing in the title lobby.";
+        case Results: return "View the last race times and gaps to the winner.";
+        case Hud: return "Toggle the timer, standings, ghost tags and radar.";
+        case Details: return "Show health, armour, ammo and split diagnostics.";
         default: return "";
         }
     }
@@ -209,7 +226,7 @@ public:
         case Create: out=CmdCreate; break;
         case Reconnect: case Demo: case Cancel: out=CmdConnect; done=item!=Cancel; break;
         case Leave: out=CmdConnect; done=false; break;
-        case CopyCode: out=CmdCopyCode; done=false; flashed=item; flashAt=now; break;
+        case CopyCode: out=CmdCopyCode; done=false; break;
         case SetupItem: page=Setup; return SegmentMenu::Menu;
         // The row shows the download progress, so the menu stays open.
         case Prepare: out=CmdPrepare; done=false; break;
@@ -220,6 +237,7 @@ public:
         case Results: out=CmdResults; break;
         case Record: out=CmdRecord; break;
         case Play: out=CmdPlay; break;
+        case Export: out=CmdExport; break;
         case Hud: out=CmdHud; done=false; break;
         case Details: out=CmdDetails; done=false; break;
         default: break;
@@ -339,9 +357,10 @@ private:
         switch (hit->kind)
         {
         case Hotspots::Row:
-            if (page!=Main || hit->index>=count) break;
+            // The connection or race can change the rows between frames.
+            if (page!=Main || hit->index>=count || items[hit->index]!=hit->keys) break;
             focus=hit->index;
-            if (mouse.click) keys|=KeyEnter;
+            if (mouse.click) keys=KeyEnter;
             break;
         case Hotspots::Field:
             if (page!=Setup || !mouse.click || segment.editingOrder || segment.skipped(hit->index)) break;

@@ -5,6 +5,7 @@
 #include "Replay.h"
 #include "Missions.h"
 #include "Menu.h"
+#include "TitleMenu.h"
 #include "Results.h"
 #pragma comment(lib,"gdi32.lib")
 
@@ -105,6 +106,7 @@ struct MenuView
     const FinishFeed* feed{};
     Hotspots* spots{};
     const Pointer* pointer{};
+
 };
 
 class Hud
@@ -129,6 +131,16 @@ class Hud
     {
         if (spots) spots->add(x,y,w,h,kind,index,keys);
     }
+    template<int side>
+    static void fit(const HudFont<side>& font,char* text,int pixels)
+    {
+        size_t n=strlen(text);
+        while (n>3 && font.width(text)>pixels)
+        {
+            --n;
+            memcpy(text+n-3,"...",4);
+        }
+    }
 public:
     bool details{};
     // Set by the overlay while a menu is open; tests leave it empty.
@@ -151,7 +163,7 @@ public:
         const bool edit=!menu.guest && !menu.locked;
         if (menu.editingOrder)
         {
-            constexpr int page=12, height=470;
+            constexpr int page=12, height=462;
             rect(x,y,w,height,0xF10D1621);
             rect(x,y,2,height,mint);
             clock.draw(x+14,y+18,"Mission order",white,rect);
@@ -389,9 +401,13 @@ public:
         for (int i=0;i<menu.count;++i)
             if (!i || MainMenu::section(menu.items[i])!=MainMenu::section(menu.items[i-1])) ++sections;
         const bool status=(network && *network) || (race && *race);
-        const int top=status ? 92 : 56;
-        const int bottom=top+menu.count*22+sections*30-6;
-        const int height=bottom+82;
+        const int normalHeight=(status ? 92 : 56)+menu.count*22+sections*30-6+82;
+        const bool compact=spots && y+normalHeight>spots->height;
+        const int rowHeight=compact ? 18 : 22;
+        const int sectionHeight=compact ? 23 : 30;
+        const int top=compact ? (status ? 76 : 40) : (status ? 92 : 56);
+        const int bottom=top+menu.count*rowHeight+sections*sectionHeight-6;
+        const int height=bottom+(compact ? 55 : 82);
         rect(x,y,w,height,0xF10D1621);
         rect(x,y,2,height,mint);
         clock.draw(x+14,y+18,"GhostRun",white,rect);
@@ -400,8 +416,16 @@ public:
         rect(x+14,y+35,w-28,1,0xFF2D4351);
         if (status)
         {
-            label(54,network && *network ? network : "Offline",mint);
-            if (race && *race) label(74,race,white);
+            char line[96]{};
+            strcpy_s(line,network && *network ? network : "Offline");
+            fit(normal,line,w-28);
+            label(compact ? 47 : 54,line,mint);
+            if (race && *race)
+            {
+                strcpy_s(line,race);
+                fit(normal,line,w-28);
+                label(compact ? 65 : 74,line,white);
+            }
         }
         int row=top;
         for (int i=0;i<menu.count;++i)
@@ -409,33 +433,40 @@ public:
             const auto item=menu.items[i];
             if (!i || MainMenu::section(item)!=MainMenu::section(menu.items[i-1]))
             {
-                row+=i ? 16 : 8;
+                row+=i ? sectionHeight-14 : 8;
                 char head[16]{};
                 strcpy_s(head,MainMenu::sectionName(MainMenu::section(item)));
                 for (char& ch:head) if (ch>='a' && ch<='z') ch-=32;
-                label(row,head,0xFF6E808C);
+                label(row,head,0xFF93A9BA);
                 row+=14;
             }
-            row+=11;
+            row+=rowHeight/2;
             const bool focus=i==menu.focus;
-            spot(x+7,y+row-10,w-14,21,Hotspots::Row,i);
+            spot(x+7,y+row-rowHeight/2,w-14,rowHeight,Hotspots::Row,i,item);
             if (focus)
             {
-                rect(x+7,y+row-10,w-14,21,0xFF1E393F);
-                rect(x+7,y+row-10,2,21,mint);
+                rect(x+7,y+row-rowHeight/2,w-14,rowHeight,0xFF1E393F);
+                rect(x+7,y+row-rowHeight/2,2,rowHeight,mint);
             }
             const char* name{};
             char value[40]{};
             menu.describe(item,c,now,name,value);
             label(row,name,focus ? mint : white);
-            if (value[0]) right(row,value,muted);
-            row+=11;
+            if (value[0])
+            {
+                fit(normal,value,w-38-normal.width(name));
+                const bool error=item==MainMenu::Prepare && (c.prepareError || c.progress==-2);
+                right(row,value,error ? amber : muted);
+            }
+            row+=rowHeight/2;
         }
         rect(x+14,y+bottom+8,w-28,1,0xFF2D4351);
-        label(bottom+26,menu.hint(c),muted);
-        label(bottom+48,"Mouse or Up / Down + Enter     Backspace   Close",white);
-        label(bottom+68,c.host || c.link!=MenuContext::Online ? "Anytime:   F9   Ready     F10   Start countdown" :
-            "Anytime:   F9   Ready",muted);
+        const bool issue=menu.focused()==MainMenu::Prepare && (c.prepareError || c.progress==-2);
+        label(bottom+(compact ? 21 : 26),menu.hint(c),issue ? amber : muted);
+        label(bottom+(compact ? 40 : 48),"Mouse or Up / Down + Enter     Backspace   Close",white);
+        if (!compact) label(bottom+68,c.link!=MenuContext::Online ? "Choose a room to race with friends." :
+            c.running ? "Race in progress" : c.racing ? "F9   Cancel countdown" :
+            c.host ? "F9   Ready     F10   Start countdown" : "F9   Ready",muted);
     }
 
     // The menu's mouse pointer: an arrow with a dark outline.
@@ -460,7 +491,7 @@ public:
         if (width<640) width=640;
         if (height<480) height=480;
         const int center=width/2;
-        if (hud)
+        if (hud && !feed.shown)
         {
             int row=18;
             for (const auto& toast:feed.toasts)
@@ -472,7 +503,7 @@ public:
                 normal.draw(center-w/2+16,row+13,toast.text,white,rect);
                 row+=30;
             }
-            if (feed.bannerVisible(now) && !feed.shown)
+            if (feed.bannerVisible(now))
             {
                 const int w=420, h=118, top=height*22/100;
                 rect(center-w/2,top,w,h,0xEB0D1621);
@@ -512,7 +543,10 @@ public:
                 else strcpy_s(gap,"-");
             }
             char name[24]{};
-            sprintf_s(name,"%s%s",line.name,line.manual && !line.dnf ? "   manual" : "");
+            const char* suffix=line.manual && !line.dnf ? "   manual" : "";
+            strcpy_s(name,line.name);
+            fit(clock,name,w-272-clock.width(time)-clock.width(suffix));
+            strcat_s(name,suffix);
             clock.draw(left+24,y,place,ink,rect);
             clock.draw(left+92,y,name,ink,rect);
             if (!line.dnf)

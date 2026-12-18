@@ -5,6 +5,98 @@
 int main()
 {
     using namespace ghost;
+    {
+        TitleMenu t;
+        NativeMenuEntry slots[4]{};
+        assert(!freeTitleSlot(slots));
+        strcpy_s(slots[0].key,"FEP_STG");
+        strcpy_s(slots[1].key,"FEP_OPT");
+        strcpy_s(slots[2].key,"FEP_QUI");
+        assert(freeTitleSlot(slots));
+        slots[3]=ghostEntry;
+        assert(!freeTitleSlot(slots));
+        assert(!titleMouseColumn(320,640) && titleMouseColumn(548,640));
+        assert(!titleMouseColumn(960,1920) && titleMouseColumn(1644,1920));
+        t.open();
+        assert(t.page==TitleMenu::Home && t.activate(0)==TitleMenu::Create);
+        NativeScreen start{"FEH_LOA",42,1,{}};
+        start.items[0]={10,"FES_NGA",11,6,0,80,150,1,0};
+        const auto original=start;
+        {
+            ScopedTitleScreen layout(&start,t);
+            assert(start.parent==34 && start.items[0].action==1);
+            assert(start.items[1].action==5 && start.items[2].action==5);
+            assert(start.items[3].action==2 && !start.items[4].action);
+            start.items[1].y=30;
+        }
+        assert(!memcmp(&start,&original,sizeof(start)));
+        t.activate(1);
+        assert(t.page==TitleMenu::Join && t.activate(0)==TitleMenu::Paste);
+        t.code="secret";
+        assert(strstr(t.label(0),"****") && !strstr(t.prompt(),"secret"));
+        assert(t.activate(1)==TitleMenu::Connect);
+        t.back();
+        assert(t.page==TitleMenu::Home && t.code.empty() && t.row==1);
+        t.back();
+        assert(t.page==TitleMenu::Closed);
+        t.connected=true;
+        t.open();
+        assert(t.page==TitleMenu::Room && t.rows()==5);
+        assert(t.activate(2)==TitleMenu::None && t.activate(3)==TitleMenu::Leave);
+        t.canReady=true;
+        assert(t.activate(2)==TitleMenu::ToggleReady);
+        t.host=true;
+        assert(t.activate(0)==TitleMenu::Copy && t.activate(3)==TitleMenu::ToggleReady && t.activate(4)==TitleMenu::Leave);
+        assert(t.activate(2)==TitleMenu::Edit);
+        t.show(TitleMenu::Setup);
+        t.adjust(0,1,false);
+        t.adjust(2,1,true);
+        assert(t.dirty && t.editor.draft.source==1 && t.editor.draft.first==12);
+        t.activate(5);
+        t.adjust(2,1,false);
+        assert(t.editor.draft.settings.items==presets[1].items);
+        t.back();
+        t.describeSetup();
+        assert(strstr(t.label(0),"Slot 1") && t.activate(7)==TitleMenu::Publish);
+        t.back();
+        t.players=8;
+        strcpy_s(t.roster[7],"P8 Runner");
+        t.activate(1);
+        assert(t.page==TitleMenu::Players && !strcmp(t.label(7),"P8 Runner"));
+        {
+            ScopedTitleScreen layout(&start,t);
+            assert(start.items[9].action==2 && !start.items[10].action);
+            for (int i=1;i<=8;++i) assert(start.items[i].y+26<start.items[i+1].y);
+        }
+        t.back();
+        assert(t.page==TitleMenu::Room && t.row==1);
+        t.back();
+        assert(t.connected && t.page==TitleMenu::Closed);
+        puts("Native lobby navigation and Start Game restoration passed");
+        for (auto page:{TitleMenu::Home,TitleMenu::Join})
+        {
+            TitleMenu pending;
+            pending.show(page);
+            if (page==TitleMenu::Join) { pending.code="secret"; pending.row=1; }
+            const std::string first=pending.label(0),prompt=pending.prompt();
+            pending.beginConnection(1000);
+            pending.busy=true;
+            assert(pending.code.empty() && pending.deferLobby(1000) && pending.deferLobby(1299));
+            assert(pending.page==page && first==pending.label(0) && prompt==pending.prompt());
+            assert(pending.activate(pending.row)==TitleMenu::None);
+            assert(pending.activate(2)==TitleMenu::Leave);
+            pending.busy=false;
+            pending.connected=true;
+            assert(!pending.deferLobby(1299) && pending.page==TitleMenu::Room && !pending.waiting);
+        }
+        TitleMenu slow;
+        slow.show(TitleMenu::Home);
+        slow.beginConnection(0xFFFFFFF0u);
+        slow.busy=true;
+        assert(slow.deferLobby(283) && !slow.deferLobby(284));
+        assert(slow.page==TitleMenu::Room && slow.activate(0)==TitleMenu::Leave);
+        puts("Fast and slow lobby transitions passed");
+    }
     static constexpr int w=420,h=6000;
     static DWORD pixels[h][w];
     for (auto& row:pixels)
@@ -164,6 +256,11 @@ int main()
         assert(!mouse.update(0,0,1100,offline,menu,hover,&spots) && mouse.focus==2);
         auto click=centre(Hotspots::Row,1);
         click.click=true;
+        MenuContext connected{};
+        connected.link=MenuContext::Online;
+        connected.host=connected.roomCode=true;
+        // The row for Create became Leave just before a mouse click.
+        assert(!mouse.update(0,0,1150,connected,menu,click,&spots) && mouse.open());
         assert(mouse.update(0,0,1200,offline,menu,click,&spots)==CmdCreate && !mouse.open());
         // Setup page: a click on a row selects it; > changes the value.
         SegmentMenu setup;
@@ -216,6 +313,17 @@ int main()
         g.page=MainMenu::Main;
         SegmentMenu idle;
         assert(g.update(KeyEnter,KeyEnter,10,guestView,idle)==CmdPrepare && g.open());
+        guestView.progress=100;
+        guestView.prepareError="Slot 8 protected. No changes made.";
+        g.describe(MainMenu::Prepare,guestView,20,name,value);
+        assert(!strcmp(value,"Failed") && strstr(g.hint(guestView),"protected"));
+        guestView.racing=guestView.ready=true;
+        g.build(guestView);
+        g.describe(MainMenu::Ready,guestView,30,name,value);
+        assert(!strcmp(name,"Cancel countdown"));
+        guestView.running=true;
+        g.build(guestView);
+        assert(std::find(g.items,g.items+g.count,MainMenu::Ready)==g.items+g.count);
     }
     offset+=bottom;
     spans=ink=0;
@@ -337,17 +445,39 @@ int main()
             fclose(out);
             for (auto& row:shot) for (auto& p:row) p=0x6E8E5A;
         };
+        Hotspots compact;
+        compact.width=640;
+        compact.height=480;
+        hud.spots=&compact;
+        MenuContext full{};
+        full.link=MenuContext::Online;
+        full.host=full.roomCode=full.results=full.take=full.canPrepare=full.sharing=true;
+        full.prepareError="Slot 8 protected. No changes made.";
+        strcpy_s(full.segment,"Whirly Bird Waypoint (air)");
+        main.build(full);
+        for (int i=0;i<main.count;++i)
+            if (main.items[i]==MainMenu::Prepare) main.focus=i;
+        hud.drawMain(main,full,9999,"WWWWWWWWWWWW(8)   HOST   8 ONLINE   NO RELAY 089 SPLITS",
+            "F4 > Share my save + prepare slot 8",screen);
+        for (int i=0;i<compact.count;++i)
+        {
+            const auto& hit=compact.spots[i];
+            assert(hit.y>=0 && hit.y+hit.h<=480);
+        }
+        save("menu-compact.bmp");
+        hud.drawMenu(menu,screen);
+        save("order-compact.bmp");
+        hud.spots=nullptr;
         Board race;
         race.route=Route(Segment{2,5,0,0});
         race.local=1;
         strcpy_s(race.names[0].data(),13,"Jeff");
         strcpy_s(race.names[1].data(),13,"Kacper");
         const unsigned last=race.route.count;
-        auto standings=[&](DWORD a,DWORD b,bool aDone,bool bDone,bool bOut=false) {
+        auto standings=[&](DWORD a,DWORD b,bool aDone,bool bDone,bool bOut=false) -> Board& {
             race.count=0;
             race.add(0,{a,BYTE(aDone ? last : last-1)},false);
             race.add(1,bOut ? Progress{} : Progress{b,BYTE(bDone ? last : last-1)},bOut);
-            race.rank();
             return race;
         };
         FinishFeed feed;
@@ -368,13 +498,30 @@ int main()
         assert(screenInk>100 && !feed.shown);
         save("finish-preview.bmp");
         // The table stays after the clock reset, until the next race runs.
-        feed.update(4000,Board{},8);
+        Board empty;
+        feed.update(4000,empty,8);
         assert(feed.results);
         feed.update(5000,standings(1000,0,false,false),8);
         assert(!feed.results && !feed.banner);
         // A runner who left is DNF; the table appears once the rest finish.
         feed.update(6000,standings(70000,0,true,false,true),8);
         assert(feed.results && feed.lines[1].dnf && !feed.lines[0].dnf);
+        feed.toggle();
+        feed.update(6100,standings(70000,69500,true,true),8);
+        assert(!feed.shown && feed.lines[0].local && feed.lines[1].gap==500);
+        feed.update(6200,standings(100,0,true,false,true),8);
+        assert(race.rows[0].slot==1 && !race.rows[0].offline && race.rows[1].progress.split==70000);
+        // P1 finishes, then leaves while P2 is racing. A new P1 cannot
+        // inherit the place or erase the time already seen for this race.
+        feed.update(6300,standings(40000,0,true,false),10);
+        race.names[0]={};
+        standings(0,44000,false,true).rows[0].offline=true;
+        feed.update(6400,race,10);
+        assert(feed.results && !feed.lines[0].dnf && feed.lines[0].time==40000);
+        assert(!strcmp(feed.lines[0].name,"Jeff") && feed.lines[1].gap==4000);
+        assert(!strcmp(feed.bannerPlace,"2nd of 2"));
+        feed.begin(11);
+        assert(!feed.results);
         // Joining mid-race does not announce earlier finishes.
         FinishFeed late;
         late.update(7000,standings(61000,0,true,false),9);

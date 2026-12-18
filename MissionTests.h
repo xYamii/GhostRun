@@ -219,7 +219,7 @@ inline void testMissions()
     }
     // Dupes: strand counters pass steps without an attempt or pass key.
     {
-        auto strands=[](std::initializer_list<int> values) {
+        auto strandObservation=[](std::initializer_list<int> values) {
             Observation o{};
             o.strandsRead=true;
             unsigned i=0;
@@ -232,14 +232,14 @@ inline void testMissions()
         Route r(woozie);
         assert(r.count==4 && r.steps[3]->checkpoint==53 && strandOf(53)->value==3);
         t.begin(60,woozie,r);
-        t.ingest(r,strands({1,3,3,1}),10);
-        t.ingest(r,strands({1,3,3,1}),20);
+        t.ingest(r,strandObservation({1,3,3,1}),10);
+        t.ingest(r,strandObservation({1,3,3,1}),20);
         assert(!t.current().completed);
-        t.ingest(r,strands({3,3,3,3}),100);
+        t.ingest(r,strandObservation({3,3,3,3}),100);
         assert(t.current().completed==1 && t.current().split==100);
-        t.ingest(r,strands({3,4,4,3}),200);
+        t.ingest(r,strandObservation({3,4,4,3}),200);
         assert(t.current().completed==2);
-        t.ingest(r,strands({3,5,5,3}),300);
+        t.ingest(r,strandObservation({3,5,5,3}),300);
         assert(t.current().completed==4 && t.current().split==300 && !t.current().failures);
         // Verdant Meadows duped: Toreno 3 -> 5. Learning to Fly has its own
         // flag and must still be flown; its pass then also passes N.O.E.
@@ -247,33 +247,33 @@ inline void testMissions()
         Route d(desert);
         assert(d.count==3 && strandOf(71)->global==87);
         t.begin(61,desert,d);
-        t.ingest(d,strands({3,0,3}),10);
-        t.ingest(d,strands({5,0,5}),50);
+        t.ingest(d,strandObservation({3,0,3}),10);
+        t.ingest(d,strandObservation({5,0,5}),50);
         assert(t.current().completed==1);
-        t.ingest(d,strands({5,0,5}),70);
+        t.ingest(d,strandObservation({5,0,5}),70);
         assert(t.current().completed==1);
-        t.ingest(d,strands({6,1,6}),90);
+        t.ingest(d,strandObservation({6,1,6}),90);
         assert(t.current().completed==3 && t.current().split==90);
         // A save already past the counter never splits by it.
         t.begin(62,desert,d);
-        t.ingest(d,strands({5,0,5}),10);
-        t.ingest(d,strands({6,0,6}),20);
+        t.ingest(d,strandObservation({5,0,5}),10);
+        t.ingest(d,strandObservation({6,0,6}),20);
         assert(!t.current().completed);
         // Normal passes still split once, by key or counter, whichever is first.
         Segment one{3,4,0,0};
         Route o(one);
         t.begin(63,one,o);
-        auto first=strands({0,0});
+        auto first=strandObservation({0,0});
         t.ingest(o,first,10);
-        auto attempt=strands({0,0});
+        auto attempt=strandObservation({0,0});
         attempt.active=true;
         strcpy_s(attempt.thread,"SWEET1");
         t.ingest(o,attempt,20);
-        auto passed=strands({1,1});
+        auto passed=strandObservation({1,1});
         strcpy_s(passed.pass,"SWEET_1");
         t.ingest(o,passed,30);
         assert(t.current().completed==1 && t.current().split==30);
-        auto keyLater=strands({1,1});
+        auto keyLater=strandObservation({1,1});
         strcpy_s(keyLater.pass,"SWEET_1");
         t.ingest(o,keyLater,40);
         assert(t.current().completed==1);

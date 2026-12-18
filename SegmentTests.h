@@ -172,6 +172,11 @@ inline void testSegments()
     assert(fs::exists(stamp));
     prepare(43);
     assert(commit(slot.c_str(),*custom,&id)==Result::Loaded);
+    bool backedUp=false;
+    for (const auto& entry:fs::directory_iterator(root))
+        if (entry.path().extension()==".grbak")
+            backedUp=readSource(entry.path().c_str(),*buffer,read) && read==timed.hash;
+    assert(backedUp);
     assert(readSource(slot.c_str(),*buffer,read) && id==read);
     assert(readSource(source.c_str(),*buffer,read) && id!=read && (*buffer)[42]==42);
     fs::copy_file(source,slot,fs::copy_options::overwrite_existing);
@@ -253,5 +258,7 @@ inline void testSegments()
         fs::remove(slot);
         puts("Save pack and slot protection passed");
     }
+    for (const auto& entry:fs::directory_iterator(root))
+        if (entry.path().extension()==".grbak") fs::remove(entry.path());
     fs::remove(root);
 }

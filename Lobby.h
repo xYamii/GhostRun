@@ -10,6 +10,8 @@ class Lobby
 {
     static constexpr DWORD readyTimeout=500;
     DWORD epoch{}, start{};
+    DWORD revision{};
+    SetupId published{};
     BYTE runners{}, lastPresent{};
     bool ready{},running{},canStart{};
     char line[48]{};
@@ -42,13 +44,21 @@ public:
     const char* label() const { return line; }
     Control update(DWORD now, int slot, const Track (&tracks)[capacity],
                    bool toggleReady, bool startKey, bool resetKey, bool eligible=true,
-                   Segment selected={})
+                   Segment selected={},Presence presence=Presence::World,bool republish=false,share::Offer files={})
     {
         const auto& host=tracks[0];
         const auto setup=setupId(selected);
         const auto& clock=host.current.control;
+        const bool returning=!slot && resetKey && active();
+        if (presence==Presence::Loading || files.request) eligible=false;
         if (slot==0)
         {
+            if (!revision || published!=setup || republish)
+            {
+                if (revision) resetKey=true;
+                published=setup;
+                if (!++revision) ++revision;
+            }
             if (!epoch) reset(now);
             if (resetKey) reset(epoch+1);
         }
@@ -60,8 +70,12 @@ public:
                 strcpy_s(line,"WAITING FOR HOST");
                 return {};
             }
-            if (clock.epoch!=epoch) reset(clock.epoch);
-            if (clock.setup!=setup || !(clock.segment==selected)) eligible=false;
+            if (clock.epoch!=epoch || clock.revision!=revision)
+            {
+                reset(clock.epoch);
+                revision=clock.revision;
+            }
+            if (clock.setup!=setup || !(clock.segment==selected) || !files.same(clock.files)) eligible=false;
             if (clock.runners)
             {
                 // Keep the least delayed observation so jitter cannot rewind the timer.
@@ -81,19 +95,21 @@ public:
         int connected=1, confirmed=ready ? 1 : 0;
         BYTE present=BYTE(1<<slot);
         int mismatch=-1;
-        bool acknowledged=true;
+        bool acknowledged=true,allLoaded=presence==Presence::World;
         for (int i=0;i<capacity;++i)
         {
             if (i==slot || !tracks[i].active(now)) continue;
             present|=BYTE(1<<i);
             ++connected;
             auto& peer=tracks[i].current.control;
-            if (peer.epoch!=epoch) continue;
+            if (tracks[i].current.presence!=Presence::World) allLoaded=false;
+            if (peer.epoch!=epoch || peer.revision!=revision) continue;
+            if (!peer.files.same(files) || peer.files.request) continue;
             if (peer.setup!=setup) { mismatch=i; continue; }
             if (peer.ready && now-tracks[i].arrived<readyTimeout) ++confirmed;
             if (!peer.countdownAck) acknowledged=false;
         }
-        const bool all=connected>=2 && confirmed==connected;
+        const bool all=connected>=2 && confirmed==connected && allLoaded;
         const bool lostPeer=(lastPresent & ~present)!=0;
         lastPresent=present;
         // Check the final transition too, even if a slow frame crossed GO.
@@ -117,7 +133,7 @@ public:
             sprintf_s(line,"P%d setup mismatch. Check ASI and pack.",mismatch+1);
         else if (!runners)
             sprintf_s(line,"%d/%d READY%s",confirmed,connected,
-                !slot && confirmed==connected && connected>1 ? "  F10 START" : ready ? "  F9 UNREADY" : "  F9 READY");
+                !slot && all ? "  F10 START" : ready ? "  F9 UNREADY" : "  F9 READY");
         else if (!running && ms>=0)
             strcpy_s(line,"WAITING FOR GO");
         else if (ms<0)
@@ -128,8 +144,11 @@ public:
             sprintf_s(line,"%s  %02ld:%02ld.%03ld%s",spectator ? "WATCH" : ms<1000 ? "GO" : "RACE",
                 ms/60000,ms/1000%60,ms%1000,"");
         }
+        const Phase phase=slot ? Phase::Lobby : running ? Phase::Racing :
+            runners ? Phase::Countdown : returning ? Phase::Returning :
+            presence==Presence::Loading ? Phase::Loading : Phase::Lobby;
         return {epoch,slot ? 0 : ms,BYTE(ready),BYTE(slot ? 0 : runners),
-            BYTE(slot && runners && !running && ready),0,slot ? Segment{} : selected,setup};
+            BYTE(slot && runners && !running && ready),0,slot ? Segment{} : selected,setup,revision,phase,files};
     }
 };
 }

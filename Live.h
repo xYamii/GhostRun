@@ -86,9 +86,29 @@ struct ConfigJob
 // about GTA's own draw distance for cars. Radar arrows have no limit.
 constexpr float drawRange=300;
 
+struct LobbyStorage
+{
+    static bool currentReplay(share::Bytes& bytes)
+    {
+        wchar_t path[MAX_PATH]{};
+        return share::replayPath(path) && share::readNative(path,bytes);
+    }
+    static saves::Result prepare(HMODULE self,Segment& plan,saves::Transfer& snapshot)
+    {
+        return saves::stageLocal(self,plan,false,snapshot,true);
+    }
+    static saves::Result install(share::Publication& files,const Segment& plan)
+    {
+        wchar_t slot[MAX_PATH]{},path[MAX_PATH]{};
+        return saves::slotPath(slot) && share::replayPath(path) ?
+            files.install(slot,plan,path) : saves::Result::Failed;
+    }
+};
+
 class Live
 {
     Session net;
+    bool editingSetup{};
     Lobby lobby;
     MissionTracker tracker;
     Mirror mirror;
@@ -97,6 +117,8 @@ class Live
     bool haveState{}, failed{};
     DWORD scan{}, noticeAt{};
     const char* notice{};
+    const char* copyStatus{};
+    DWORD copyAt{};
     StartGrid grid;
     SplitLog splits;
     RunnerNames names{};
@@ -140,10 +162,10 @@ class Live
         noticeAt=now;
     }
     // Join: save the copied room code, then connect. Create: make a new
-    // room and copy its code. The menu asks before a new room replaces an
-    // old one. The host's own code on the clipboard never makes the host
+    // room and copy its code. The host's own code on the clipboard never makes the host
     // a guest of its own room.
-    bool rooms(HMODULE self,DWORD now,bool create)
+    template<class Clipboard>
+    bool rooms(HMODULE self,DWORD now,bool create,const std::string* pasted=nullptr)
     {
         if (net.online() || pending) { say(now,"Leave the room first."); return false; }
         wchar_t lanFile[MAX_PATH]{}, settingsFile[MAX_PATH]{}, codeFile[MAX_PATH]{};
@@ -154,7 +176,7 @@ class Live
         {
             std::string clip, own;
             invite::Invite code{}, mine{};
-            if (!invite::readClipboard(clip) || !invite::unpack(clip,code))
+            if ((!pasted && !Clipboard::read(clip)) || !invite::unpack(pasted ? *pasted : clip,code))
             {
                 say(now,"Copy a room code first, then choose Join.");
                 return false;
@@ -181,11 +203,12 @@ class Live
             say(now,"Could not write the room files.");
             return false;
         }
-        say(now,invite::writeClipboard(room.code) ? "Room code copied. Paste it to your friends." :
+        say(now,Clipboard::write(room.code) ? "Room code copied. Paste it to your friends." :
             "Room ready. Code in GhostRunRoomCode.txt");
         return true;
     }
-    void copyCode(HMODULE self,DWORD now)
+    template<class Clipboard>
+    bool copyCode(HMODULE self,DWORD now)
     {
         wchar_t codeFile[MAX_PATH]{};
         std::string text;
@@ -194,13 +217,15 @@ class Live
             !invite::unpack(text,code))
         {
             say(now,"No room code found.");
-            return;
+            return false;
         }
         std::string value=invite::pack(code);
         SecureZeroMemory(&code.secret,sizeof(code.secret));
-        say(now,invite::writeClipboard(value) ? "Room code copied." : "Could not copy the room code.");
+        const bool ok=Clipboard::write(value);
+        say(now,ok ? "Room code copied." : "Could not copy the room code.");
         SecureZeroMemory(value.data(),value.size());
         SecureZeroMemory(text.data(),text.size());
+        return ok;
     }
     void checkFiles(HMODULE self,DWORD now)
     {
@@ -226,6 +251,7 @@ class Live
     }
     void toggle(HMODULE self)
     {
+        editingSetup=false;
         if (pending)
         {
             // Cancel while connecting drops the lookup.
@@ -241,6 +267,7 @@ class Live
         net.transfer={};
         lobby={};
         tracker={};
+        if (!net.online()) { feed={}; splits={}; }
         gate={}; grid={}; notice=nullptr; loadingWeapons=false;
         names={};
         if (net.online())
@@ -361,12 +388,261 @@ class Live
             s.blend=fraction;
         }
     }
+    static void listReferences(HMODULE self,TitleMenu& t)
+    {
+        const auto previous=t.reference ? t.references[t.reference-1] : std::wstring{};
+        t.references.clear();
+        t.reference=0;
+        wchar_t pattern[MAX_PATH]{};
+        if (!beside(self,L"GhostRun-????????-??????.grr",pattern)) return;
+        WIN32_FIND_DATAW entry{};
+        HANDLE search=FindFirstFileW(pattern,&entry);
+        if (search==INVALID_HANDLE_VALUE) return;
+        do
+        {
+            const auto* name=entry.cFileName;
+            if (entry.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT) ||
+                wcslen(name)!=28 || wcsspn(name+9,L"0123456789")!=8 ||
+                wcsspn(name+18,L"0123456789")!=6) continue;
+            t.references.emplace_back(name);
+        } while (FindNextFileW(search,&entry));
+        FindClose(search);
+        std::sort(t.references.rbegin(),t.references.rend());
+        for (size_t i=0;i<t.references.size();++i) if (previous==t.references[i]) t.reference=int(i)+1;
+    }
+    template<class Storage>
+    bool publish(HMODULE self,TitleMenu& t)
+    {
+        share::Bytes reference,nativeReplay;
+        if (!Storage::currentReplay(nativeReplay))
+        {
+            strcpy_s(t.status,"Cannot read replay.rep. Check file and retry.");
+            return false;
+        }
+        wchar_t path[MAX_PATH]{};
+        if (t.reference && (!beside(self,t.references[t.reference-1].c_str(),path) || !share::read(path,reference)))
+        {
+            strcpy_s(t.status,"Replay unavailable or invalid");
+            return false;
+        }
+        auto& editor=t.editor;
+        saves::Transfer snapshot;
+        editor.result=Storage::prepare(self,editor.draft,snapshot);
+        if (editor.result!=saves::Result::Loaded)
+        {
+            strcpy_s(t.status,editor.message());
+            return false;
+        }
+        share::Publication next;
+        if (!snapshot.block || !next.publish(*snapshot.block,reference,nativeReplay))
+        {
+            strcpy_s(t.status,"Could not verify the shared files");
+            return false;
+        }
+        menu.draft=menu.selected=editor.draft;
+        menu.confirmed=true;
+        menu.result=saves::Result::Loaded;
+        net.transfer={};
+        net.publication=std::move(next);
+        dropped=editingSetup=t.dirty=false;
+        t.show(TitleMenu::Room);
+        return true;
+    }
+    template<class Storage>
+    void receive(const Control& clock,bool retry,bool defer)
+    {
+        auto& files=net.publication;
+        if (!clock.files.length)
+        {
+            if (files.offer.length) { files={}; menu.confirmed=false; }
+            return;
+        }
+        if (clock.revision!=files.revision || !files.offer.same(clock.files) || (retry && files.failed))
+        {
+            files.begin(clock.files,clock.revision);
+            menu.confirmed=false;
+            menu.autoApply=false;
+            menu.result=saves::Result::None;
+            net.transfer={};
+            grid={};
+        }
+        if (menu.mismatch || files.failed || !files.verified || defer) return;
+        if (!files.installed)
+        {
+            menu.result=Storage::install(files,clock.segment);
+            files.failed=menu.result!=saves::Result::Loaded;
+        }
+        menu.confirmed=files.installed;
+    }
 public:
     Board standings;
     SegmentMenu menu;
     FinishFeed feed;
     StartGate gate;
     bool hooksReady{},loadHook{};
+    template<class Clipboard=invite::Clipboard,class Storage=LobbyStorage>
+    void titleFrame(HMODULE self,DWORD now,TitleMenu& t,TitleMenu::Action action) noexcept
+    {
+        try
+        {
+            if (action==TitleMenu::Paste)
+            {
+                t.clearCode();
+                invite::Invite parsed{};
+                if (!Clipboard::read(t.code) || !invite::unpack(t.code,parsed))
+                {
+                    t.clearCode();
+                    strcpy_s(t.status,"Copy a valid room code first.");
+                }
+                else { t.status[0]=0; t.row=1; }
+                SecureZeroMemory(&parsed.secret,sizeof(parsed.secret));
+            }
+            if (action==TitleMenu::Create || action==TitleMenu::Connect)
+            {
+                const bool create=action==TitleMenu::Create;
+                if (rooms<Clipboard>(self,now,create,&t.code))
+                {
+                    t.beginConnection(now);
+                    toggle(self);
+                }
+                else if (notice) strcpy_s(t.status,notice);
+            }
+            if (action==TitleMenu::Leave)
+            {
+                if (pending || net.online()) toggle(self);
+                t.show(TitleMenu::Home);
+            }
+            if (pending && pending->finished()) finishConnect();
+            if (net.online()) net.poll(now);
+            const bool wasBusy=t.busy;
+            t.busy=bool(pending) || net.joining();
+            t.connected=net.online() && !t.busy;
+            const bool host=t.connected && net.slot==0;
+            if (!t.waiting && (host!=t.host || wasBusy!=t.busy)) t.row=0;
+            t.host=host;
+            t.players=0;
+            if (!net.joining()) joinStarted=0;
+            else if (!joinStarted) joinStarted=now;
+            if (t.deferLobby(now)) return;
+            if (t.busy)
+            {
+                strcpy_s(t.status,net.joining() && net.relayQuiet(now) ? "Relay not answering" :
+                    joinStarted && now-joinStarted>=10000 ? "No answer. Is the host online?" : "Connecting...");
+            }
+            else if (!t.connected && (t.page==TitleMenu::Room || t.page==TitleMenu::Players))
+            {
+                t.show(TitleMenu::Home);
+                strcpy_s(t.status,"Connection failed. Check room and relay.");
+            }
+            if (!t.connected) return;
+            if (action==TitleMenu::Copy && host)
+            {
+                copyCode<Clipboard>(self,now);
+                strcpy_s(t.status,notice);
+            }
+            else if (net.clockSkew(now)) strcpy_s(t.status,"Clocks differ. Sync Windows time.");
+            else if (net.relayQuiet(now)) strcpy_s(t.status,"Relay not answering");
+            else if (!host && !net.tracks[0].active(now) && now-t.requestedAt>=300)
+                strcpy_s(t.status,"Waiting for host...");
+            else if (t.page==TitleMenu::Room && (!host || now-noticeAt>=5000 || !notice || strcmp(t.status,notice))) t.status[0]=0;
+            const auto& leader=net.tracks[0];
+            const auto& clock=leader.current.control;
+            auto& files=net.publication;
+            if (!host && leader.active(now))
+            {
+                menu.update(0,net.slot,clock.runners!=0,clock.segment);
+                menu.mismatch=clock.setup!=setupId(clock.segment);
+                receive<Storage>(clock,action==TitleMenu::Retry,clock.runners!=0);
+                t.editor.draft=menu.selected;
+                t.editor.guest=true;
+                t.hasReference=clock.files.hasReference();
+            }
+            if (action==TitleMenu::Edit)
+            {
+                if (host)
+                {
+                    if (!t.dirty && menu.selected.first) t.editor.draft=menu.selected;
+                    listReferences(self,t);
+                }
+                if (host || menu.selected.first) t.show(TitleMenu::Setup);
+            }
+            bool republish=false;
+            if (host && t.edited)
+            {
+                t.edited=false;
+                editingSetup=true;
+                files={};
+                net.transfer={};
+                menu={};
+                republish=true;
+            }
+            if (host && action==TitleMenu::Publish && t.page==TitleMenu::Setup)
+                republish=publish<Storage>(self,t) || republish;
+            t.describeSetup();
+            t.retry=!host && files.failed;
+            t.progress[0]=0;
+            if (host && editingSetup) strcpy_s(t.progress,"Share your changes before readying up");
+            else if (!host && menu.mismatch) strcpy_s(t.progress,"Setup mismatch. Check your build");
+            else if (t.retry && files.nativeError) strcpy_s(t.progress,"Check replay.rep and retry download.");
+            else if (t.retry) strcpy_s(t.progress,menu.result==saves::Result::Protected ?
+                "Slot 8 protected. Back it up before retrying." : "Transfer failed. Choose Retry download.");
+            else if (files.offer.length && !files.installed)
+            {
+                if (files.verified) strcpy_s(t.progress,"Files verified. Waiting for the run to end.");
+                else sprintf_s(t.progress,"Receiving %s   %lu%%",files.offer.native || t.hasReference ? "save and replay" : "save",
+                    100*files.received/files.offer.count());
+            }
+            const bool synced=host || (leader.active(now) && clock.epoch && clock.phase==Phase::Lobby &&
+                clock.segment==menu.selected && clock.setup==setupId(menu.selected));
+            const bool eligible=synced && !editingSetup && (!menu.selected.first ||
+                (menu.confirmed && files.installed)) && !net.clockSkew(now);
+            State idle{};
+            idle.presence=Presence::Title;
+            idle.holding=1;
+            idle.name=me;
+            idle.control=lobby.update(now,net.slot,net.tracks,action==TitleMenu::ToggleReady,
+                false,host && lobby.active(),eligible,menu.selected,Presence::Title,republish,files.offer);
+            if (host && files.installed) files.revision=idle.control.revision;
+            t.canReady=eligible && !lobby.active();
+            t.ready=idle.control.ready!=0;
+            net.sendState(now,idle);
+            int votes=0,syncedPlayers=0;
+            RunnerNames roster=names;
+            for (int i=0;i<capacity;++i)
+            {
+                if (i!=net.slot && !net.tracks[i].active(now)) continue;
+                const auto& runner=i==net.slot ? me : net.tracks[i].current.name;
+                if (runner[0]) roster[i]=runner;
+            }
+            uniqueNames(roster);
+            for (int i=0;i<capacity;++i)
+            {
+                if (i!=net.slot && !net.tracks[i].active(now)) continue;
+                char label[16]{};
+                runnerLabel(roster,i,label);
+                // GTA interprets tildes as font commands, including in names.
+                for (auto& ch:label) if (ch=='~') ch='-';
+                const auto& vote=i==net.slot ? idle.control : net.tracks[i].current.control;
+                const bool current=vote.epoch==idle.control.epoch && !vote.files.request &&
+                    vote.files.same(files.offer) &&
+                    vote.revision==idle.control.revision && vote.setup==idle.control.setup &&
+                    (i==net.slot || now-net.tracks[i].arrived<500);
+                if (current) ++syncedPlayers;
+                const bool ready=current && vote.ready;
+                if (ready) ++votes;
+                sprintf_s(t.roster[t.players++],"%s%s%s%s",label,i ? "" : " (host)",i==net.slot ? " (you)" : "",
+                    ready ? " +" : "");
+            }
+            if (!host && clock.phase==Phase::Loading) strcpy_s(t.readiness,"Host is loading");
+            else if (!host && clock.runners) strcpy_s(t.readiness,"Run in progress");
+            else if (files.installed) sprintf_s(t.readiness,"%s   %d/%d synced   %d ready",
+                files.offer.native ? "Save + replay.rep" : "Save (no replay.rep)",syncedPlayers,t.players,votes);
+            else if (menu.selected.first || (!host && clock.segment.first))
+                strcpy_s(t.readiness,"Prepare the segment in game with F4");
+            else sprintf_s(t.readiness,"%d of %d ready",votes,t.players);
+        }
+        catch (...) { t.clearCode(); strcpy_s(t.status,"Room operation failed."); }
+    }
     bool blockingMovement() const { return net.online() && grid.pending(); }
     bool frozen(DWORD now)
     {
@@ -382,7 +658,7 @@ public:
         }
         return grid.held() || gate.frozen(now);
     }
-    void restarting()
+    void restarting(DWORD now=GetTickCount())
     {
         grid={};
         gate={};
@@ -392,6 +668,22 @@ public:
         haveState=false;
         tracker={};
         menu.visible=false;
+        // GenericLoad can block the main thread. Withdraw before the stall
+        // even when a regular snapshot was sent less than 50 ms ago.
+        if (net.online() && !net.joining() && !lobby.active())
+        {
+            try
+            {
+                State loading{};
+                loading.presence=Presence::Loading;
+                loading.holding=1;
+                loading.name=me;
+                loading.control=lobby.update(now,net.slot,net.tracks,false,false,false,
+                    false,menu.selected,Presence::Loading,false,net.publication.offer);
+                net.sendState(now,loading,true);
+            }
+            catch (...) { notice="Could not announce loading."; noticeAt=now; }
+        }
     }
     bool expectsLoad() const
     {
@@ -428,6 +720,11 @@ public:
         if (notice) return notice;
         if (grid.pending() && loadingWeapons) return "Loading starting weapons";
         if (!net.online()) return nullptr;
+        if (net.publication.nativeError) return "Check replay.rep and retry with F4.";
+        if (net.publication.failed) return menu.result==saves::Result::Protected ?
+            "Slot 8 protected. Back it up and retry." : "Transfer failed. Retry with F4 > Prepare.";
+        if (net.publication.offer.length && !net.publication.installed)
+            return net.publication.verified ? "Files verified. Waiting for the run to end." : "Receiving shared files...";
         if (!hooksReady) return "Countdown unavailable: hook conflict";
         if (dropped) return "Custom save cleared. Share it again in F4.";
         if (!lobby.active() && menu.autoApply && menu.downloaded>=0 && menu.downloaded<100)
@@ -459,21 +756,28 @@ public:
         c.host=net.slot==0;
         c.roomFile=roomFile;
         c.roomCode=roomCode;
+        c.copyStatus=copyStatus;
         c.racing=lobby.active();
+        c.running=lobby.inRace();
         c.ready=lobby.isReady();
-        c.canReady=hooksReady && !dropped && !menu.mismatch && !needsApproval() &&
+        c.canReady=hooksReady && !editingSetup && !dropped && !menu.mismatch && !needsApproval() &&
             (!menu.selected.first || grid.held());
         c.canStart=lobby.startable();
-        if (lobby.inRace() && menu.selected.first)
+        if (c.running && c.ready && !gate.failed && menu.selected.first)
         {
             const Route route(menu.selected);
-            c.finishable=!route.autoFinish || route.activity==RaceWin;
+            const auto p=tracker.current();
+            c.finishable=!p.manual && ((!route.autoFinish && p.completed==route.count) ||
+                (route.activity==RaceWin && !p.completed));
         }
         const auto& sel=menu.selected;
-        c.canPrepare=sel.first && !lobby.active() && !menu.mismatch;
+        c.canPrepare=sel.first && !lobby.active() && !menu.mismatch &&
+            (!net.publication.offer.length || net.publication.failed);
         c.download=net.online() && net.slot>0 && sel.source;
         c.sharing=net.online() && net.slot==0 && sel.source;
         c.prepared=menu.confirmed;
+        if (c.canPrepare && menu.result!=saves::Result::None && menu.result!=saves::Result::Loaded &&
+            menu.draft==sel) c.prepareError=menu.message();
         c.progress=menu.downloaded;
         c.results=feed.results;
         c.resultsShown=feed.results && feed.shown;
@@ -494,7 +798,12 @@ public:
         return c;
     }
     void drawRadar(DWORD now) const noexcept { radar::draw(markers,now); }
-    template<class Calls=WeaponCalls>
+    bool referencePose(DWORD now,BYTE area,Sample& pose) const
+    {
+        return net.online() && net.publication.installed && lobby.inRace() &&
+            net.publication.replay.pose(DWORD(lobby.elapsedAt(now)),area,pose);
+    }
+    template<class Calls=WeaponCalls,class Clipboard=invite::Clipboard>
     void frame(HMODULE self, DWORD now, unsigned pressed, const Sample& viewer, uintptr_t entity,
                Overlay& overlay, const Replay& replay, bool hud) noexcept
     {
@@ -502,6 +811,16 @@ public:
         {
             standings={};
             const bool native=!entity;
+            if (pressed&CmdExport)
+            {
+                SYSTEMTIME date{};
+                GetLocalTime(&date);
+                wchar_t name[48]{},path[MAX_PATH]{};
+                swprintf_s(name,L"GhostRun-%04u%02u%02u-%02u%02u%02u.grr",date.wYear,date.wMonth,date.wDay,
+                    date.wHour,date.wMinute,date.wSecond);
+                say(now,beside(self,name,path) && share::save(path,replay) ?
+                    "Reference saved for the title lobby." : "Could not save replay. Check the take and folder.");
+            }
             checkFiles(self,now);
             // Join and Create connect at once; keep their message on screen.
             auto connect=[&] {
@@ -509,10 +828,15 @@ public:
                 toggle(self);
                 if (keep) { notice=keep; noticeAt=now; }
             };
-            if (pressed & CmdJoin) { if (rooms(self,now,false)) connect(); }
-            else if (pressed & CmdCreate) { if (rooms(self,now,true)) connect(); }
+            if (pressed & CmdJoin) { if (rooms<Clipboard>(self,now,false)) connect(); }
+            else if (pressed & CmdCreate) { if (rooms<Clipboard>(self,now,true)) connect(); }
             else if (pressed & CmdConnect) toggle(self);
-            if (pressed & CmdCopyCode) copyCode(self,now);
+            if (pressed & CmdCopyCode)
+            {
+                copyStatus=copyCode<Clipboard>(self,now) ? "Copied" : "Copy failed";
+                copyAt=now;
+            }
+            if (now-copyAt>=2000 || !net.online()) copyStatus=nullptr;
             if (pressed & CmdResults) feed.toggle();
             if (pending && pending->finished()) finishConnect();
             if (net.online()) net.poll(now);
@@ -562,7 +886,42 @@ public:
             // the row's own label, as Enter on "Share my save" does.
             const bool prepareSlot=(pressed&CmdPrepare)!=0;
             if (prepareSlot && menu.selected.source && net.online() && net.slot==0) pressed|=SegmentMenu::Ctrl;
-            const bool changed=menu.apply(self,pressed,net.transfer,prepareSlot);
+            const bool shared=net.slot>0 && host.active(now) && host.current.control.files.length;
+            if (net.slot>0 && host.active(now))
+                receive<LobbyStorage>(host.current.control,prepareSlot || (pressed&SegmentMenu::Apply),
+                    host.current.control.runners!=0 || native);
+            const bool sharing=net.slot==0 && !mirror.active() && !lobby.active() &&
+                (pressed&SegmentMenu::Ctrl) && (prepareSlot ? menu.selected.source :
+                menu.visible && !menu.editingOrder && menu.draft.source && (pressed&SegmentMenu::Apply) &&
+                !(pressed&(SegmentMenu::Menu|SegmentMenu::Order|SegmentMenu::Left|SegmentMenu::Right)));
+            share::Bytes nativeReplay;
+            const bool readable=!sharing || LobbyStorage::currentReplay(nativeReplay);
+            if (!readable) say(now,"Cannot read replay.rep. Check file and retry.");
+            bool changed=!shared && readable && menu.apply(self,pressed,net.transfer,prepareSlot);
+            if (sharing && readable && menu.confirmed && net.transfer.verified && net.transfer.block)
+            {
+                // Re-share even if the save and segment are identical. The
+                // host can swap replay.rep between attempts.
+                share::Publication next;
+                if (next.publish(*net.transfer.block,{},nativeReplay))
+                {
+                    net.publication=std::move(next);
+                    editingSetup=false;
+                    changed=true;
+                }
+                else
+                {
+                    net.publication={};
+                    editingSetup=true;
+                    menu.confirmed=false;
+                    menu.result=saves::Result::Failed;
+                }
+            }
+            else if (!net.slot && (changed || (editingSetup && menu.confirmed && (prepareSlot || (pressed&SegmentMenu::Apply)))))
+            {
+                net.publication={};
+                editingSetup=false;
+            }
             if (menu.selected.first || net.slot>0) dropped=false;
             if (notice && (now-noticeAt>=5000 || changed)) notice=nullptr;
             loadingWeapons=false;
@@ -605,12 +964,14 @@ public:
             cache.beginLiveFrame();
             // Native replay frames keep the last live door, like the last live pose.
             if (!native) viewerDoor=viewer.area ? doorOf(entity) : 0;
-            const bool canReady=hooksReady && !native && !dropped && !menu.mismatch && !needsApproval() &&
+            const bool canReady=hooksReady && !editingSetup && !native && !dropped && !menu.mismatch && !needsApproval() &&
                 (!menu.selected.first || grid.held());
             const bool counting=lobby.active() && !lobby.inRace();
             const bool manual=(pressed&CmdFinish)!=0;
+            const auto presence=grid.pending() && !lobby.active() ? Presence::Loading : Presence::World;
             auto control=lobby.update(now,net.slot,net.tracks,canReady && (pressed&CmdReady)!=0,
-                canReady && (pressed&CmdStart)!=0,(pressed&CmdReset)!=0 || changed,canReady,menu.selected);
+                canReady && (pressed&CmdStart)!=0,(pressed&CmdReset)!=0 || changed,canReady,menu.selected,presence,changed,
+                net.publication.offer);
             if (counting && !lobby.active() && !notice)
             {
                 notice="Start cancelled. Check roster and ready up.";
@@ -626,6 +987,7 @@ public:
                 control.ready!=0,!needsApproval(),menu.selected,!native,applyConditions<Calls>);
             const auto local=tracker.tick(now,control.epoch,menu.selected,route,elapsed,
                 participating && !gate.failed,native,manual);
+            if (mask && elapsed>=0) feed.begin(control.epoch);
             if (mask && elapsed>=0 && menu.selected.first)
             {
                 standings.route=route;
@@ -651,14 +1013,19 @@ public:
                         standings.add(i,missing ? Progress{} : track.current.progress,missing);
                     }
                 }
-                standings.rank();
+                feed.update(now,standings,control.epoch);
                 standings.compare(splits,control.epoch);
                 tracker.trace(standings.diagnostic);
-                feed.update(now,standings,control.epoch);
             }
-            if (net.due(now))
+            if (net.due(now) || control.phase==Phase::Returning)
             {
-                if (!native) capture(entity,viewer);
+                if (presence==Presence::Loading)
+                {
+                    outgoing={};
+                    outgoing.presence=presence;
+                    haveState=true;
+                }
+                else if (!native) capture(entity,viewer);
                 if (haveState)
                 {
                     outgoing.control=control;
@@ -668,8 +1035,8 @@ public:
                     if (gate.failed) outgoing.control.ready=0;
                     outgoing.progress=local;
                     outgoing.name=me;
-                    outgoing.holding=BYTE(native);
-                    net.sendState(now,outgoing);
+                    outgoing.holding=BYTE(native || presence==Presence::Loading);
+                    net.sendState(now,outgoing,control.phase==Phase::Returning);
                 }
             }
             if (haveState) mirror.frame(now,outgoing);
@@ -681,6 +1048,7 @@ public:
                 auto& peer=net.tracks[i];
                 if (!peer.active(now)) continue;
                 ++online;
+                if (peer.current.presence!=Presence::World) continue;
                 // Hiding the HUD hides tags too; the radar arrows go with them.
                 const bool here=sameRoom(viewer.area,viewerDoor,peer.current.actor.area,peer.current.door);
                 if (hud && here) markers.add(peer.pose(now),i);

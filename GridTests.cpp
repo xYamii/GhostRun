@@ -1,5 +1,6 @@
 #include "Live.h"
 #include <cassert>
+#include <filesystem>
 using namespace ghost;
 // Standalone x86 test only. Place the game's data addresses in our own
 // zero-filled storage. Never call GTA functions or attach to a running game.
@@ -85,15 +86,15 @@ static void testActivityReads()
     assert(tracker.tick(150,1,goal,route,150,true,false).completed==12);
 }
 
-// F8's room file load runs on a worker thread; cancelling drops the job.
+// The room file loads on a worker thread. Cancelling drops the job.
 static void testConfigJob()
 {
     wchar_t dir[MAX_PATH]{};
     GetTempPathW(MAX_PATH,dir);
-    const std::wstring file=std::wstring(dir)+L"GhostRunJobTest.ini";
+    const std::wstring file=std::wstring(dir)+L"GhostRunJobTest-"+std::to_wstring(GetCurrentProcessId())+L".ini";
     const char text[]="[LAN]\r\nHost=127.0.0.1\r\nPort=29570\r\nSlot=1\r\n"
         "Key1=00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\r\n";
-    HANDLE h=CreateFileW(file.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr);
+    HANDLE h=CreateFileW(file.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,0,nullptr);
     DWORD written{};
     assert(h!=INVALID_HANDLE_VALUE && WriteFile(h,text,DWORD(sizeof(text)-1),&written,nullptr));
     CloseHandle(h);
@@ -117,6 +118,36 @@ static void testConfigJob()
 // The real in-game path through the F4 menu commands: Create makes a LAN
 // room and hosts it; a second Live joins with the copied code. Both run frame().
 static lan::Live hostGame, guestGame;
+struct TestClipboard
+{
+    inline static std::string contents;
+    inline static bool busy{};
+    static bool read(std::string& text) { text=contents; return !text.empty(); }
+    static bool write(const std::string& text) { if (busy) return false; contents=text; return true; }
+};
+struct TestLobbyStorage
+{
+    inline static std::wstring slot;
+    static bool currentReplay(share::Bytes& bytes)
+    {
+        return share::readNative((slot+L".host.rep").c_str(),bytes);
+    }
+    static saves::Result prepare(HMODULE,Segment& plan,saves::Transfer& snapshot)
+    {
+        assert(plan.source==1);
+        snapshot.block=std::make_unique<saves::Block>();
+        auto& bytes=*snapshot.block;
+        memcpy(bytes.data(),"BLOCK",5);
+        DWORD sum='B'+'L'+'O'+'C'+'K';
+        memcpy(bytes.data()+saves::size-4,&sum,4);
+        assert(saves::digest(bytes,plan.hash));
+        return saves::Result::Loaded;
+    }
+    static saves::Result install(share::Publication& files,const Segment& plan)
+    {
+        return files.install(slot.c_str(),plan,(slot+L".guest.rep").c_str());
+    }
+};
 static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
 {
     wchar_t dir[MAX_PATH]{};
@@ -124,8 +155,8 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     *(wcsrchr(dir,L'\\')+1)=0;
     const std::wstring lan=std::wstring(dir)+L"GhostRunLAN.ini", settings=std::wstring(dir)+L"GhostRunSA.ini",
         codeFile=std::wstring(dir)+L"GhostRunRoomCode.txt";
-    std::string saved;
-    const bool hadClip=lan::invite::readClipboard(saved);
+    for (const auto& file:{lan,settings,codeFile})
+        assert(GetFileAttributesW(file.c_str())==INVALID_FILE_ATTRIBUTES && GetLastError()==ERROR_FILE_NOT_FOUND);
     auto write=[](const std::wstring& path,const std::string& text) { assert(lan::invite::writeFile(path.c_str(),text)); };
     const int port=40000+int(GetCurrentProcessId()%9000);
     write(settings,"[Player]\r\nName=Jeff\r\n[Host]\r\nAddress=127.0.0.1\r\nPort="+std::to_string(port)+"\r\n");
@@ -136,10 +167,10 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         old.address=L"127.0.0.1";
         lan::invite::Room previous;
         const char* error="";
-        assert(lan::invite::create(old,previous,error) && lan::invite::writeClipboard(previous.code));
+        assert(lan::invite::create(old,previous,error) && TestClipboard::write(previous.code));
     }
     auto step=[&](lan::Live& g,DWORD t,unsigned keys) {
-        g.frame<TestWeapons>(nullptr,t,keys,viewer,ped,overlay,replay,true);
+        g.frame<TestWeapons,TestClipboard>(nullptr,t,keys,viewer,ped,overlay,replay,true);
     };
     auto hosting=[&](DWORD& t) {
         for (const DWORD end=t+5000;t<end && !strstr(hostGame.label(),"HOST");t+=50) { step(hostGame,t,0); Sleep(5); }
@@ -150,6 +181,12 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     assert(strstr(hostGame.raceLabel(),"Room code copied"));
     DWORD t=20050;
     hosting(t);
+    TestClipboard::busy=true;
+    step(hostGame,t,CmdCopyCode);
+    assert(!strcmp(hostGame.context(replay,true,false).copyStatus,"Copy failed"));
+    TestClipboard::busy=false;
+    step(hostGame,t,CmdCopyCode);
+    assert(!strcmp(hostGame.context(replay,true,false).copyStatus,"Copied"));
     // Join on the host with its own fresh code copied: refused.
     step(hostGame,t,join);
     assert(strstr(hostGame.raceLabel(),"Leave the room first"));
@@ -165,7 +202,7 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     DWORD got{};
     assert(h!=INVALID_HANDLE_VALUE && ReadFile(h,text,sizeof(text)-1,&got,nullptr));
     CloseHandle(h);
-    assert(lan::invite::writeClipboard(text));
+    assert(TestClipboard::write(text));
     // The guest's PC has its own folder: no host code file, its own name.
     DeleteFileW(codeFile.c_str());
     write(settings,"[Player]\r\nName=Kacper\r\n");
@@ -180,7 +217,162 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     assert(strstr(guestGame.label(),"Kacper") && strstr(hostGame.label(),"Jeff"));
     step(hostGame,t,f8);
     step(guestGame,t,f8);
-    if (hadClip) lan::invite::writeClipboard(saved);
+    // Both clients connect before either has a player. Use the pasted
+    // snapshot even if another application changes the clipboard.
+    TitleMenu host,guest;
+    host.show(TitleMenu::Home);
+    guest.show(TitleMenu::Join);
+    write(settings,"[Player]\r\nName=Jeff\r\n[Host]\r\nAddress=127.0.0.1\r\nPort="+std::to_string(port)+"\r\n");
+    auto menuStep=[&](lan::Live& g,TitleMenu& m,TitleMenu::Action action=TitleMenu::None) {
+        g.titleFrame<TestClipboard,TestLobbyStorage>(nullptr,t,m,action);
+    };
+    t+=100;
+    menuStep(hostGame,host,TitleMenu::Create);
+    for (int n=0;n<100 && !host.host;++n) { Sleep(5); t+=50; menuStep(hostGame,host); }
+    assert(host.host && host.players==1);
+    TestClipboard::contents.clear();
+    menuStep(hostGame,host,TitleMenu::Copy);
+    assert(DeleteFileW(codeFile.c_str()));
+    write(settings,"[Player]\r\nName=Kacper\r\n");
+    menuStep(guestGame,guest,TitleMenu::Paste);
+    assert(!guest.code.empty());
+    const auto inviteAgain=guest.code;
+    TestClipboard::contents.clear();
+    menuStep(guestGame,guest,TitleMenu::Connect);
+    assert(guest.code.empty());
+    for (int n=0;n<150 && (host.players!=2 || guest.players!=2);++n)
+    {
+        Sleep(5); t+=50;
+        menuStep(hostGame,host);
+        menuStep(guestGame,guest);
+    }
+    assert(host.players==2 && guest.players==2 && !guest.host);
+    assert(strstr(host.roster[1],"Kacper") && strstr(guest.roster[0],"Jeff"));
+    assert(host.canReady && guest.canReady);
+    t+=50;
+    menuStep(hostGame,host,TitleMenu::ToggleReady);
+    menuStep(guestGame,guest,TitleMenu::ToggleReady);
+    for (int n=0;n<10;++n)
+    {
+        t+=50;
+        menuStep(hostGame,host);
+        menuStep(guestGame,guest);
+    }
+    assert(host.ready && guest.ready && !strcmp(host.readiness,"2 of 2 ready"));
+    assert(strstr(guest.roster[0]," +") && strstr(host.roster[1]," +"));
+    t+=50;
+    menuStep(guestGame,guest,TitleMenu::ToggleReady);
+    assert(!guest.ready);
+    t+=50;
+    menuStep(hostGame,host);
+    assert(host.ready);
+    hostGame.restarting(t+1);
+    assert(!hostGame.context(replay,true,false).ready);
+    Sleep(5);
+    t+=20;
+    menuStep(guestGame,guest);
+    assert(guest.players==2 && !strstr(guest.roster[0]," +"));
+    assert(!guest.canReady && !strcmp(guest.readiness,"Host is loading"));
+    host.show(TitleMenu::Closed);
+    for (int n=0;n<30;++n)
+    {
+        t+=50;
+        step(hostGame,t,0);
+        if (n<15) assert(!hostGame.context(replay,true,false).canStart);
+        if (n<15) menuStep(guestGame,guest);
+        else step(guestGame,t,0);
+    }
+    assert(strstr(guestGame.label(),"JOINED") && strstr(hostGame.label(),"2 ONLINE"));
+    // Publish before the guest returns. All writes use isolated fixture paths.
+    menuStep(guestGame,guest,TitleMenu::Leave);
+    auto take=std::make_unique<Replay>();
+    Sample pose{};
+    pose.right.x=pose.forward.y=pose.up.z=1;
+    take->record(1000,pose);
+    pose.position.y=1;
+    take->capture(1050,pose);
+    take->mode=Replay::Idle;
+    const std::wstring name=L"GhostRun-20000101-000001.grr",file=std::wstring(dir)+name;
+    assert(share::save(file.c_str(),*take) && !share::save(file.c_str(),*take));
+    host.open();
+    menuStep(hostGame,host,TitleMenu::Edit);
+    assert(host.page==TitleMenu::Setup);
+    auto selected=std::find(host.references.begin(),host.references.end(),name);
+    assert(selected!=host.references.end());
+    host.reference=1+int(selected-host.references.begin());
+    host.adjust(0,1,false);
+    t+=50;
+    menuStep(hostGame,host);
+    assert(!host.canReady);
+    auto& testSlot=TestLobbyStorage::slot;
+    namespace fs=std::filesystem;
+    auto scratch=fs::temp_directory_path()/("GhostRunReplay-"+std::to_string(GetCurrentProcessId()));
+    assert(fs::create_directory(scratch));
+    testSlot=(scratch/L"GhostRunFixture8.b").wstring();
+    const auto hostPath=testSlot+L".host.rep",guestPath=testSlot+L".guest.rep";
+    share::Bytes native(100008),check;
+    assert(TestLobbyStorage::currentReplay(check) && check.empty());
+    assert(share::writeNew(hostPath.c_str(),native.data(),DWORD(native.size())));
+    assert(!TestLobbyStorage::currentReplay(check));
+    assert(DeleteFileW(hostPath.c_str()));
+    memcpy(native.data(),"GtaSA29",8);
+    native[8]=5;
+    assert(share::writeNew(hostPath.c_str(),native.data(),DWORD(native.size())));
+    assert(GetFileAttributesW(testSlot.c_str())==INVALID_FILE_ATTRIBUTES);
+    assert(GetFileAttributesW((testSlot+L".grstamp").c_str())==INVALID_FILE_ATTRIBUTES);
+    menuStep(hostGame,host,TitleMenu::Publish);
+    assert(hostGame.menu.confirmed && host.canReady);
+    auto replacement=native;
+    replacement[9]=42;
+    assert(DeleteFileW(hostPath.c_str()));
+    assert(share::writeNew(hostPath.c_str(),replacement.data(),DWORD(replacement.size())));
+    assert(DeleteFileW(file.c_str())); // The published bytes must be independent of the source.
+    TestClipboard::write(inviteAgain);
+    guest.show(TitleMenu::Join);
+    menuStep(guestGame,guest,TitleMenu::Paste);
+    menuStep(guestGame,guest,TitleMenu::Connect);
+    for (int n=0;n<200 && !guestGame.menu.confirmed;++n)
+    {
+        Sleep(5); t+=50;
+        menuStep(hostGame,host);
+        menuStep(guestGame,guest);
+    }
+    assert(guestGame.menu.confirmed && guest.canReady && hostGame.menu.selected==guestGame.menu.selected);
+    assert(guest.hasReference && strstr(guest.readiness,"Save + replay"));
+    assert(share::readNative(guestPath.c_str(),check) && check==native);
+    assert(GetFileAttributesW(testSlot.c_str())!=INVALID_FILE_ATTRIBUTES);
+    t+=50;
+    menuStep(guestGame,guest,TitleMenu::ToggleReady);
+    assert(guest.ready);
+    menuStep(hostGame,host,TitleMenu::Edit);
+    assert(!host.reference);
+    menuStep(hostGame,host,TitleMenu::Publish);
+    for (int n=0;n<150 && (guest.hasReference || !guestGame.menu.confirmed);++n)
+    {
+        Sleep(3); t+=50;
+        menuStep(hostGame,host);
+        menuStep(guestGame,guest);
+    }
+    assert(!guest.ready && !guest.hasReference && guestGame.menu.confirmed);
+    assert(share::readNative(guestPath.c_str(),check) && check==replacement);
+    int backups=0;
+    for (const auto& entry:fs::directory_iterator(scratch))
+        if (entry.path().extension()==".grbak")
+        {
+            assert(share::readNative(entry.path().c_str(),check) && check==native);
+            assert(fs::remove(entry.path()));
+            ++backups;
+        }
+    assert(backups==1);
+    assert(DeleteFileW(hostPath.c_str()) && DeleteFileW(guestPath.c_str()));
+    menuStep(guestGame,guest,TitleMenu::Leave);
+    menuStep(hostGame,host,TitleMenu::Leave);
+    assert(DeleteFileW(testSlot.c_str()));
+    assert(DeleteFileW((testSlot+L".grstamp").c_str()));
+    assert(fs::remove(scratch));
+    puts("Native replay snapshot, replacement and guest backup passed");
+    puts("Late join automatically installed the published save");
+    puts("Title lobby to gameplay passed");
     for (const auto& f:{lan,settings,codeFile}) DeleteFileW(f.c_str());
     puts("Room code in game: create and host, own code refused, join passed");
 }
@@ -362,7 +554,7 @@ int main()
     assert(strstr(game.raceLabel(),"WATCH"));
     frame(12150,8);
     assert(!game.frozen(12200));
-    // F8 drops a custom save. F9 must not silently start a free-roam race.
+    // Connecting drops a custom save. F9 must not silently start a free-roam race.
     game.menu={};
     game.menu.confirmed=true;
     game.menu.selected={51,51,0,0};

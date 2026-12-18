@@ -73,28 +73,37 @@ INSTALL_PS1 = r"""# Install GhostRunSA from this folder. Close GTA first.
 param([Parameter(Mandatory=$true)][string]$GameDir)
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$GameDir = (Get-Item -LiteralPath $GameDir).FullName
 if (Get-Process gta_sa -ErrorAction SilentlyContinue) { throw 'Close GTA San Andreas first.' }
 $exe = Join-Path $GameDir 'gta_sa.exe'
-if (-not (Test-Path $exe)) { throw "gta_sa.exe not found in $GameDir" }
-foreach ($line in Get-Content (Join-Path $here 'SHA256SUMS.txt')) {
+if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "gta_sa.exe not found in $GameDir" }
+$payload = @(@PAYLOAD@)
+$verified = @{}
+foreach ($line in Get-Content -LiteralPath (Join-Path $here 'SHA256SUMS.txt')) {
     $hash, $name = $line -split '\s+\*?', 2
-    if ((Get-FileHash (Join-Path $here $name)).Hash -ne $hash) { throw "Package file $name is corrupt." }
+    if ($name -notmatch '^[A-Za-z0-9._-]+$' -or $hash -notmatch '^[a-f0-9]{64}$' -or $verified.ContainsKey($name)) {
+        throw 'Invalid checksum list.'
+    }
+    if ((Get-FileHash -LiteralPath (Join-Path $here $name)).Hash -ne $hash) { throw "Package file $name is corrupt." }
+    $verified[$name] = $hash
 }
-if ((Get-FileHash $exe).Hash -ne '@EXE@') {
+foreach ($name in $payload) {
+    if (-not $verified.ContainsKey($name)) { throw "Missing checksum for $name." }
+}
+if ((Get-FileHash -LiteralPath $exe).Hash -ne '@EXE@') {
     Write-Warning 'gta_sa.exe differs from the tested US 1.0 copy. The plugin disables itself if its checks fail.'
 }
-$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-foreach ($name in 'GhostRunSA.asi', 'GhostRunSA.v1') {
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fffffff'
+foreach ($name in $payload) {
     $source = Join-Path $here $name
-    if (-not (Test-Path $source)) { continue }
     $target = Join-Path $GameDir $name
-    if (Test-Path $target) {
-        if ((Get-FileHash $target).Hash -eq (Get-FileHash $source).Hash) { "$name already installed"; continue }
-        Copy-Item $target "$target.before-$stamp.bak"
+    if (Test-Path -LiteralPath $target) {
+        if ((Get-FileHash -LiteralPath $target).Hash -eq $verified[$name]) { "$name already installed"; continue }
+        [IO.File]::Copy($target,"$target.before-$stamp.bak",$false)
         "Backed up $name to $name.before-$stamp.bak"
     }
-    Copy-Item $source $target -Force
-    if ((Get-FileHash $target).Hash -ne (Get-FileHash $source).Hash) { throw "Copy of $name failed verification." }
+    Copy-Item -LiteralPath $source -Destination $target -Force
+    if ((Get-FileHash -LiteralPath $target).Hash -ne $verified[$name]) { throw "Copy of $name failed verification." }
     "Installed $name"
 }
 'Done. Saves, SilentPatch and GhostRunLAN.ini were not touched.'
@@ -104,19 +113,27 @@ ROLLBACK_PS1 = r"""# Restore the newest GhostRunSA backup made by install.ps1. C
 param([Parameter(Mandatory=$true)][string]$GameDir)
 $ErrorActionPreference = 'Stop'
 if (Get-Process gta_sa -ErrorAction SilentlyContinue) { throw 'Close GTA San Andreas first.' }
-foreach ($name in 'GhostRunSA.asi', 'GhostRunSA.v1') {
-    $backup = Get-ChildItem $GameDir -Filter "$name.before-*.bak" | Sort-Object Name | Select-Object -Last 1
-    if (-not $backup) { "No backup for $name"; continue }
-    Copy-Item $backup.FullName (Join-Path $GameDir $name) -Force
+$backups = Get-ChildItem -LiteralPath $GameDir -File -Filter 'GhostRunSA.*.before-*.bak' |
+    Where-Object { $_.Name -match '^GhostRunSA\.(asi|v1)\.before-\d{8}-\d{6}(-\d{7})?\.bak$' }
+$latest = $backups | ForEach-Object { ($_.Name -split '\.before-')[1] } | Sort-Object | Select-Object -Last 1
+if (-not $latest) { 'No previous files to restore.'; return }
+foreach ($backup in $backups) {
+    if (-not $backup.Name.EndsWith(".before-$latest")) { continue }
+    $name = ($backup.Name -split '\.before-')[0]
+    $target = Join-Path $GameDir $name
+    Copy-Item -LiteralPath $backup.FullName -Destination $target -Force
+    if ((Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $backup.FullName).Hash) {
+        throw "Restore of $name failed verification."
+    }
     "Restored $name from $($backup.Name)"
 }
 """
 
 
 def install_text(proto, asi_hash, with_pack):
-    pack_line = ("GhostRunSA.v1   131 verified V1 checkpoints (needed for V1 segments)\n"
+    pack_line = ("Copy GhostRunSA.v1 too for the 131 included V1 checkpoints."
                  if with_pack else
-                 "GhostRunSA.v1   not included. Build it with catalogue.py --pack or use custom saves.\n")
+                 "This ZIP omits the V1 pack. Use custom saves or add GhostRunSA.v1 separately.")
     return f"""GhostRunSA protocol {proto}
 ==========================
 
@@ -129,14 +146,11 @@ Install by hand
    You need an ASI loader there. If you already use SilentPatch or other
    .asi mods, you have one. If not, install "Ultimate ASI Loader" first
    (its readme says which file name to use).
-3. Copy these two files from this zip into the GTA folder:
-     GhostRunSA.asi
-     GhostRunSA.v1
-   If Windows asks to replace older copies, say yes (or keep a copy of
-   the old GhostRunSA.asi somewhere first if you want to go back).
-4. Copy GhostRunSA.example.ini into the GTA folder too and rename it to
-   GhostRunSA.ini. Open it in Notepad and change the name after Name=
-   (1-12 letters/digits, no brackets). That name is what others see.
+3. Back up older copies before replacing them. Copy GhostRunSA.asi
+   into the GTA folder. {pack_line}
+4. Keep your existing GhostRunSA.ini. On a first install, copy
+   GhostRunSA.example.ini into the GTA folder as GhostRunSA.ini.
+   Edit Name= in Notepad (1-12 ASCII characters, no parentheses).
 5. Start the game as usual and load a save. You are done.
 
 Your saves and other mods are not touched. To uninstall, close GTA and
@@ -144,6 +158,19 @@ delete GhostRunSA.asi (and GhostRunSA.v1, GhostRunSA.ini) from the folder.
 Quick test without anyone else: press F4 in gameplay and choose
 "Demo room (solo test)". A second runner P2 appears next to you.
 Choose "Leave room" in F4 to stop.
+
+Main menu lobby
+Choose GhostRun at the bottom right to create or join a room before loading.
+Only join trusted rooms. Published files download automatically.
+Host: choose Segment setup, select a save and route, then Share save.
+Each share reads replay.rep from GTA San Andreas User Files if present.
+Guests receive it in that same folder. An existing replay is backed up
+as replay.rep.<hash>.grbak. Only play files from trusted hosts.
+The optional Ghost row is for exported F4 reference recordings.
+Guests: wait for sync. A protected slot 8 must be backed up and freed
+before Retry download. Use Players to see the roster and ready marks.
+Back to main menu keeps the room connected. Load a save manually for now.
+Loading clears your vote. Use F4 for segment setup and F9 to ready in game.
 
 Join a friend's room
 1. Copy the room code your friend sent you (it starts with GR2-).
@@ -159,8 +186,10 @@ Host a room yourself (in gameplay, disconnected):
          F4 copies it again). Share it privately; it works like a password.
   Guest: copy the room code, then F4 > "Join copied room code".
 
-Optional scripts (PowerShell, same result as the steps above, plus
-file checks and an automatic backup):
+Optional PowerShell scripts for step 3
+Extract the ZIP first. The installer verifies checksums and backs up
+changed files. Rollback restores files backed up together on the latest
+upgrade. It leaves newly added files in place. Configure step 4 by hand.
   powershell -ExecutionPolicy Bypass -File .\\install.ps1 -GameDir "C:\\path\\to\\gta"
   powershell -ExecutionPolicy Bypass -File .\\rollback.ps1 -GameDir "C:\\path\\to\\gta"
 
@@ -173,10 +202,14 @@ Backspace back, Shift + Left / Right steps of ten.
 Mission order (F4 > Segment setup > Order): Enter picks up a mission
 to move it, Insert adds, Delete removes.
 
-Race: the host picks the segment in F4 > Segment setup. Everyone then
-chooses F4 > Prepare slot 8 (or "Download host's save" when the host
-shares their own save), loads slot 8 through GTA's Load Game menu, and
-presses F9.
+Alternative race setup during gameplay
+1. The host chooses F4 > Segment setup and applies a segment. A host
+   sharing a personal save selects My slot 1-7 and Share my save.
+2. Guests choose Prepare slot 8 for local checkpoints. Personal save
+   shares download automatically and include replay.rep when present.
+   An unrelated or edited save in slot 8 is protected.
+3. Everyone loads slot 8 through GTA and presses F9. The host presses
+   F10 to start the countdown. Enter the first mission normally at GO.
 When you finish you see your time and place; when everyone is done a
 results table appears (F4 closes it).
 Internet rooms go through the host's relay: no router port forwarding.
@@ -191,6 +224,9 @@ If joining fails
   UDP 29570 on a Private network.
 Never port-forward a direct LAN room to the Internet.
 See README.md in the repository for the full guide.
+
+GhostRunSA.asi SHA-256
+{asi_hash}
 """
 
 
@@ -204,13 +240,16 @@ def build(output, include_pack):
         pack = (HERE / "build" / "GhostRunSA.v1").read_bytes()
         verify_pack(pack)
         files["GhostRunSA.v1"] = pack
-    files["install.ps1"] = INSTALL_PS1.replace("@EXE@", TESTED_EXE).encode()
+    payload = ", ".join(f"'{name}'" for name in files)
+    files["install.ps1"] = INSTALL_PS1.replace("@EXE@", TESTED_EXE).replace("@PAYLOAD@", payload).encode()
     files["rollback.ps1"] = ROLLBACK_PS1.encode()
     files["GhostRunLAN.example.ini"] = EXAMPLE_INI.encode()
     files["GhostRunSA.example.ini"] = SETTINGS_INI.encode()
     files["INSTALL.txt"] = install_text(proto, sha256(asi), include_pack).encode()
 
     name = f"GhostRunSA-p{proto}-{sha256(asi)[:8]}"
+    if not include_pack:
+        name += "-no-pack"
     folder = Path(output) / name
     folder.mkdir(parents=True, exist_ok=False)
     for file, data in files.items():
@@ -221,8 +260,8 @@ def build(output, include_pack):
     (folder / "SHA256SUMS.txt").write_bytes(sums.encode())
     archive = folder.with_suffix(".zip")
     with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED) as z:
-        for file in sorted(folder.iterdir()):
-            z.write(file, f"{name}/{file.name}")
+        for file in sorted([*files, "SHA256SUMS.txt"]):
+            z.write(folder / file, f"{name}/{file}")
     print(f"Packaged {folder}\nArchive  {archive}\nASI      {sha256(asi)}")
     return folder
 

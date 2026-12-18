@@ -39,8 +39,10 @@
     <ClInclude Include="Race.h" />
     <ClInclude Include="Telemetry.h" />
     <ClInclude Include="Replay.h" />
+    <ClInclude Include="Publication.h" />
     <ClInclude Include="ReplayClothes.h" />
     <ClInclude Include="Hud.h" />
+    <ClInclude Include="TitleMenu.h" />
     <ClInclude Include="Overlay.h" />
     <ClInclude Include="Lan.h" />
     <ClInclude Include="Lobby.h" />

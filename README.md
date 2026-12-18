@@ -1,10 +1,74 @@
 # GhostRunSA
 
-Win32 local replay and LAN preview for GTA San Andreas 1.0 US. Copy the Release
-ASI next to gta_sa.exe while the game is closed. Launch through DxWnd
-as usual. The plugin checks the US signature and expected Render2dStuff
-call before installing its game-thread callback. A conflicting hook at
-that call site disables this preview. Networking starts only from the F4 menu.
+Race with up to eight players in GTA San Andreas 1.0 US. Each runner plays
+their own game and sees the others as collisionless ghosts. Record runs
+offline, race on a LAN or use a relay to play with friends over the Internet.
+
+## Main-menu lobby preview
+
+On the GTA title screen, select **GhostRun** in the bottom-right corner
+or press F4. GTA draws the entry and the GhostRun submenus. F4 also works
+when another mod occupies the fourth slot but the submenu hooks are available.
+Choose **Create room** and use **Copy room code** to invite friends. Guests
+choose **Join room**, paste the code with Ctrl+V or the Paste button, then
+select **Join room** again. The field masks the code. Choose **Players**
+in the lobby to see who is connected. Use **Ready** or **Unready** to
+change your vote. A plus sign marks ready players in the list. The lobby
+shows the total and resets votes when the host changes the setup.
+
+**Only join trusted rooms.** Joining allows automatic download of files
+published through the title lobby. A checksum checks the transfer. It
+cannot establish that a stranger's save is safe to load.
+
+1. As host, open **Segment setup**. Choose a checkpoint from the V1 pack
+   or a personal save in slots 1–7. Choose the route, start and goal.
+   Left and Right change values. Hold Shift for larger steps. Use
+   **Story splits** for individual missions and **Starting conditions**
+   for health, armour and weapons. On weapon rows Ctrl adjusts ammo by
+   one, Shift by ten and both by a hundred.
+2. Put the GTA replay you want in `Documents\GTA San Andreas User Files\replay.rep`.
+   **Share save** reads that file on every click, including when the save
+   and route are unchanged. Replace the file and share again for another
+   attempt. A missing file allows save-only sharing. A locked or invalid
+   replay stops publication. The optional **Ghost** row selects an extra
+   GhostRun recording and can stay at None.
+3. Everyone, including late arrivals, receives the same snapshot automatically.
+   Guests can check **View segment**. If the transfer fails, correct the
+   issue and choose **Retry download**. During a run, late arrivals download
+   immediately and wait for the run to reset before activating the save.
+4. The plugin verifies the files before preparing slot 8. It protects
+   unrelated saves and keeps a copy of each replaced practice save beside
+   slot 8 as `GTASAsf8.b.<hash>.grbak`. The guest's GTA replay is backed
+   up as `replay.rep.<hash>.grbak` before replacement. If the host has no
+   replay, the guest's existing file stays in place. Use GTA's F3 to play
+   the native replay. Only use files from hosts you trust. Header, size
+   and transfer checks cannot guarantee a replay is safe to play.
+5. Once synced, choose **Back to main menu** to stay connected. Everyone
+   still loads slot 8 manually in GTA. Loading clears the lobby vote.
+   Press F9 in the world and have the host press F10. The shared reference
+   follows the race clock from GO. **Leave room** disconnects.
+
+## Quick start
+
+1. Use the same **Protocol 19** build on every PC. Close GTA, extract the
+   ZIP and follow `INSTALL.txt`. You need an ASI loader. The full ZIP includes
+   131 V1 checkpoints. The smaller `-no-pack` ZIP works with personal saves.
+2. Set your name in `GhostRunSA.ini`. Start GTA as usual and load a save.
+   Open **F4** in gameplay. Try **Demo room** on a fresh install, or have
+   one player choose **Create new room** and share the copied code privately.
+   Guests copy it and choose **Join copied room code**. Internet hosts
+   [configure a relay](#rooms-from-inside-the-game-no-python) first.
+3. The host chooses **Segment setup** and applies a route. Guests choose
+   **Prepare slot 8** for a local checkpoint. Shared personal saves and
+   the host's current replay.rep download automatically. Only accept saves from
+   trusted hosts. If slot 8 is protected, back up your own save before
+   making that slot available.
+4. Everyone loads slot 8 in GTA and presses **F9**. The host presses
+   **F10** for the countdown. At GO, enter the first mission normally.
+
+The Win32 plugin checks the US signature and expected Render2dStuff call
+before installing its game-thread callback. A conflicting hook at that
+call site disables the plugin. Networking starts from the F4 menu.
 
 ## Controls
 
@@ -35,10 +99,12 @@ explains the selected row.
 When you finish a race a banner shows your time and place. Other
 runners' finishes appear as short notices at the top. When every
 runner has finished or dropped out, a results table shows place, time
-and gap to the winner (DNF for runners who left). F4 closes it; F4 >
-Show results opens it again until the next race starts.
+and gap to the winner. A finish your PC received stays on the board if
+the runner leaves. A runner who drops out before finishing appears as DNF.
+A late finish can correct a DNF without reopening a dismissed table.
+F4 closes the table. Use **Show results** until the next GO or a new connection.
 
-## LAN preview
+## Ghosts and rooms
 
 With no GhostRunLAN.ini beside the ASI, F4 > Demo room starts a private
 one-PC test on 127.0.0.1. Walk or drive and
@@ -82,7 +148,7 @@ Relay=relay.example.com:29571
 ```
 
 Names are 1 to 12 ASCII characters without parentheses. Everyone sees
-the name each player chose. Equal names get a number in join order,
+the name each player chose. Equal names get a number in slot order,
 for example Jeff and Jeff(2). Names only label the HUD.
 
 1. **Host:** in gameplay, while disconnected, open F4 and choose **Create
@@ -129,7 +195,7 @@ roster, shown on the standings, status line and ghost tags. A name a
 player sets in GhostRunSA.ini takes priority. Without either, players
 show as P1 to P8.
 
-1. Install the same **protocol 16** GhostRunSA.asi on every PC. Older
+1. Install the same **protocol 19** GhostRunSA.asi on every PC. Older
    builds will not appear in the room. Existing room INIs still work.
    The generator prints a fresh folder inside rooms. Keep the host
    folder private. Copy its GhostRunLAN.ini beside the host ASI.
@@ -150,7 +216,7 @@ Each guest has a distinct AES-256-GCM key shared with the host. The host
 validates and relays snapshots. Participants can misrepresent their own
 state and the host controls relayed data. Freshness uses timestamps with
 a ten-second window and a per-runner high-water mark that survives
-reconnects until GTA closes, so captured packets cannot be replayed.
+reconnects until GTA closes. Restarting GTA clears that history.
 This prototype has no anti-cheat or matchmaking. Never port-forward the
 host's UDP port. For players on different networks use the relay below.
 
@@ -216,7 +282,8 @@ prototype: the relay is not hardened against large floods. Run
 test that routes plugin sessions through a real relay.
 
 Position, orientation, area, vehicle entry and compressed CJ transforms
-are sent at up to 20 Hz. Custom saves are shared only by explicit request.
+are sent at up to 20 Hz. Title lobby publications download automatically.
+F4 personal save sharing also includes the current replay.rep automatically.
 Geometry stays local. A matching
 local vehicle or CJ mesh must be available, otherwise an outline is used.
 The LAN renderer keeps its own mesh cache, separate from ghost recordings.
@@ -279,10 +346,8 @@ The plugin leaves the source alone and uses slot 8 for practice.
    a room the HUD shows **Custom save cleared** and F9 stays blocked until
    you share it again, then reload slot 8. Leave and rejoin to race
    without a checkpoint instead.
-3. Each guest opens F4 and chooses **Download host's save**. The row
-   shows the progress; the verified copy is written to slot 8 as soon as
-   it arrives ("Done: load slot 8"). Guests can skip the download or
-   leave the room. The one-PC demo mirrors P1 and skips the download.
+3. Each guest receives the save and any included replay.rep automatically.
+   The one-PC demo mirrors P1 and skips the download.
 4. Compare the eight digits beside the save on each PC. Close F4, load
    slot 8 through GTA, then ready with F9. P1 presses F10 for the countdown.
    Enter the mission or start the activity after GO.
@@ -472,6 +537,13 @@ game may temporarily disappear from other players' screens.
 
 ## Local recording
 
+To share a reference, stop recording and select **F4 > Save reference
+replay**. This creates a timestamped `GhostRun-YYYYMMDD-HHMMSS.grr` beside
+the ASI. Select it in the title lobby on a later launch. Exported takes
+retain movement, orientation, vehicle and timing data. Shared playback uses
+an outline because meshes and animation caches remain local. Export never
+overwrites another take. Start recording at your intended GO point.
+
 During gameplay use F4 > Record ghost to begin or stop a recording,
 Play last take to play from the beginning or stop playback, and HUD to
 toggle the HUD. Recording again
@@ -516,6 +588,8 @@ Recordings filter interiors by area code only, so reused interiors can overlap.
 Each recording supports 24 mesh entries and up to 48 MiB of bone transforms.
 If the limits are reached, remaining uncached poses use outlines.
 
+## Build and test
+
 Run from the repository root in an x86 Native Tools Command Prompt for VS 2022.
 
 ```bat
@@ -527,6 +601,7 @@ cl /nologo /std:c++17 /EHsc /W4 /utf-8 ..\GridTests.cpp /link /BASE:0x400000 /DY
 cl /nologo /std:c++17 /EHsc /W4 /utf-8 ..\RelayTests.cpp
 popd
 python test_relay.py && python relay_e2e.py
+python test_package.py
 ```
 
 `Tests.exe` runs eight independent loopback sessions with simulated race times
@@ -536,8 +611,9 @@ transfers a synthetic save over loopback and tests protected temporary slots.
 Measure actual start skew on
 separate PCs in gameplay.
 
-GridTests uses simulated game memory, mock inventory calls and a loopback
-mirror. Run it without a GhostRunLAN.ini in build. Its fixed base applies
+GridTests uses simulated game memory, a test clipboard, mock inventory calls
+and a loopback mirror. Keep GhostRunLAN.ini, GhostRunSA.ini and
+GhostRunRoomCode.txt out of build. Its fixed base applies
 only to the test executable. Check real model loading and weapon switching
 in DxWnd after changing the game integration.
 
@@ -549,7 +625,11 @@ example INI, INSTALL.txt with controls, and install.ps1/rollback.ps1.
 The installer refuses to run while GTA is open, rejects a modified
 bundle, warns about an untested gta_sa.exe, backs up any existing ASI
 or pack with a timestamp and verifies each copy. It never touches saves
-or GhostRunLAN.ini. Use `--no-pack` to leave the V1 pack out.
+or GhostRunLAN.ini. Rollback restores only files backed up together on
+the latest upgrade. Use `--no-pack` to leave the V1 pack out.
+`test_package.py` needs the Release ASI and V1 pack. It extracts both ZIP
+variants and tests installation, checksum failures and rollback in temporary
+folders with a placeholder executable. Close GTA before running it.
 
 Run `python catalogue.py` to verify local saves. It defaults to
 `../SpeedrunSilentPatch/SilentPatchSA/2025/V1`. Use `--saves PATH` for
