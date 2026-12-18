@@ -57,8 +57,11 @@ void recordFrame(DWORD now, uintptr_t entity, ghost::Sample& s, bool first)
 void drawPlayback(DWORD now, const ghost::Sample& viewer, bool hud)
 {
     ghost::Sample pose{}, target{};
-    const bool visible = replay.pose(now,viewer.area,pose,&target);
+    ghost::Sample shared{};
     IDirect3DDevice9* device{};
+    if (lanGame.referencePose(now,viewer.area,shared) && ghost::readAt(0xC97C28,0,device) && device)
+        overlay.draw(device,replay,now,viewer,&shared,false,models);
+    const bool visible = replay.pose(now,viewer.area,pose,&target);
     const ghost::MenuView view{&ui,&uiContext,&lanGame.menu,&lanGame.feed,&hotspots,&pointer};
     const bool shown=ui.open() || (lanGame.feed.results && lanGame.feed.shown);
     if ((!hud && !visible && !shown) || !ghost::readAt(0xC97C28,0,device) || !device)
@@ -389,6 +392,7 @@ void __fastcall titleProcess(BYTE* manager,void*)
     GetWindowThreadProcessId(GetForegroundWindow(),&pid);
     const bool focus=pid==GetCurrentProcessId() && manager[0x5C];
     const unsigned keys=focus ? (GetAsyncKeyState(VK_F4)<0 ? KeyMenu : 0) |
+        (GetAsyncKeyState(VK_LEFT)<0 ? KeyLeft : 0) | (GetAsyncKeyState(VK_RIGHT)<0 ? KeyRight : 0) |
         (GetAsyncKeyState(VK_CONTROL)<0 && GetAsyncKeyState('V')<0 ? KeyInsert : 0) : ~0u;
     const unsigned pressed=focus ? keys & ~previous : 0;
     previous=keys;
@@ -408,7 +412,10 @@ void __fastcall titleProcess(BYTE* manager,void*)
         else
         {
             titleMenu.row=selected-1;
-            if (activated>=0) action=titleMenu.activate(activated);
+            if ((pressed&(KeyLeft|KeyRight)) && before>=TitleMenu::Setup)
+                titleMenu.adjust(titleMenu.row,(pressed&KeyRight) ? 1 : -1,
+                    GetAsyncKeyState(VK_SHIFT)<0,GetAsyncKeyState(VK_CONTROL)<0);
+            else if (activated>=0) action=titleMenu.activate(activated);
             else if (!titleMenu.waiting && before==TitleMenu::Join && (pressed&KeyInsert)) action=TitleMenu::Paste;
         }
     }

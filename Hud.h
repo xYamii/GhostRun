@@ -403,7 +403,7 @@ public:
         const bool status=(network && *network) || (race && *race);
         const int normalHeight=(status ? 92 : 56)+menu.count*22+sections*30-6+82;
         const bool compact=spots && y+normalHeight>spots->height;
-        const int rowHeight=compact ? 20 : 22;
+        const int rowHeight=compact ? 18 : 22;
         const int sectionHeight=compact ? 23 : 30;
         const int top=compact ? (status ? 76 : 40) : (status ? 92 : 56);
         const int bottom=top+menu.count*rowHeight+sections*sectionHeight-6;

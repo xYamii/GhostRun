@@ -159,6 +159,19 @@ Quick test without anyone else: press F4 in gameplay and choose
 "Demo room (solo test)". A second runner P2 appears next to you.
 Choose "Leave room" in F4 to stop.
 
+Main menu lobby
+Choose GhostRun at the bottom right to create or join a room before loading.
+Only join trusted rooms. Published files download automatically.
+Host: choose Segment setup, select a save and route, then Share save.
+Each share reads replay.rep from GTA San Andreas User Files if present.
+Guests receive it in that same folder. An existing replay is backed up
+as replay.rep.<hash>.grbak. Only play files from trusted hosts.
+The optional Ghost row is for exported F4 reference recordings.
+Guests: wait for sync. A protected slot 8 must be backed up and freed
+before Retry download. Use Players to see the roster and ready marks.
+Back to main menu keeps the room connected. Load a save manually for now.
+Loading clears your vote. Use F4 for segment setup and F9 to ready in game.
+
 Join a friend's room
 1. Copy the room code your friend sent you (it starts with GR2-).
 2. In GTA, during gameplay (not in the pause menu), press F4 and
@@ -189,11 +202,11 @@ Backspace back, Shift + Left / Right steps of ten.
 Mission order (F4 > Segment setup > Order): Enter picks up a mission
 to move it, Insert adds, Delete removes.
 
-Race setup
+Alternative race setup during gameplay
 1. The host chooses F4 > Segment setup and applies a segment. A host
    sharing a personal save selects My slot 1-7 and Share my save.
-2. Guests choose Prepare slot 8 or Download host's save. Only accept
-   saves from trusted hosts. Download writes the verified copy to slot 8.
+2. Guests choose Prepare slot 8 for local checkpoints. Personal save
+   shares download automatically and include replay.rep when present.
    An unrelated or edited save in slot 8 is protected.
 3. Everyone loads slot 8 through GTA and presses F9. The host presses
    F10 to start the countdown. Enter the first mission normally at GO.

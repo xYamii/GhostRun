@@ -8,6 +8,7 @@
 #include "Models.h"
 #include "Missions.h"
 #include "Start.h"
+#include "Publication.h"
 #pragma comment(lib,"ws2_32.lib")
 #pragma comment(lib,"bcrypt.lib")
 
@@ -16,7 +17,7 @@ namespace ghost::lan
 constexpr int capacity=8;
 constexpr int maxBones=42;
 constexpr DWORD timeout=2000;
-constexpr BYTE protocol=16;
+constexpr BYTE protocol=19;
 using Secret=std::array<BYTE,32>;
 
 // FNV-1a identifies accidental setup differences. The local SHA-256 checks
@@ -56,7 +57,7 @@ inline SetupId setupId(const Segment& plan)
     return {DWORD(hash),DWORD(hash>>32)};
 }
 
-// Protocol 12 is little endian, IEEE binary32. State carries no pointers,
+// The wire format is little endian, IEEE binary32. State carries no pointers,
 // paths, cache indices or geometry. Custom saves use a separate packet kind.
 struct Pose
 {
@@ -65,6 +66,10 @@ struct Pose
     BYTE area, vehicle;
 };
 struct Bone { int16_t v[12]; };
+// Only the host publishes a phase. A runner's location in GTA is separate
+// from the shared race clock (late arrivals can be in menus during a race).
+enum class Phase : DWORD { Lobby, Loading, Countdown, Racing, Returning };
+enum class Presence : BYTE { World, Title, Loading };
 struct Control
 {
     DWORD epoch;
@@ -73,6 +78,9 @@ struct Control
     BYTE countdownAck, request;
     Segment segment{};
     SetupId setup{};
+    DWORD revision{};
+    Phase phase{};
+    share::Offer files{};
 };
 // The game allocates 400 entry/exit slots; allow headroom for limit mods.
 constexpr WORD maxDoor=1024;
@@ -103,7 +111,8 @@ inline bool sameRoom(BYTE area,WORD door,BYTE peerArea,WORD peerDoor)
 struct State
 {
     Pose actor, target;
-    BYTE entering, count, holding, reserved;
+    BYTE entering, count, holding;
+    Presence presence;
     Bone bones[maxBones];
     Control control;
     Progress progress;
@@ -133,8 +142,16 @@ struct SaveChunk
     BYTE bytes[saves::chunkSize];
     BYTE padding[sizeof(State)-sizeof(hash)-sizeof(index)-sizeof(bytes)];
 };
-static_assert(sizeof(Header)==16 && sizeof(Pose)==52 && sizeof(State)==1328);
-static_assert(sizeof(Datagram)==1372 && sizeof(SaveChunk)==sizeof(State));
+struct SharedChunk
+{
+    SaveHash hash;
+    DWORD revision,index;
+    BYTE bytes[share::chunk];
+    BYTE padding[sizeof(State)-sizeof(hash)-8-sizeof(bytes)];
+};
+static_assert(sizeof(Header)==16 && sizeof(Pose)==52 && sizeof(State)==1356);
+static_assert(sizeof(Datagram)==1400 && sizeof(SaveChunk)==sizeof(State));
+static_assert(sizeof(SharedChunk)==sizeof(State));
 
 inline Pose encode(const Sample& s)
 {
@@ -164,6 +181,15 @@ inline bool validPose(const Pose& p)
 inline bool valid(const State& s)
 {
     const auto& c=s.control;
+    if (!c.files.valid() || (c.files.length && (!c.revision || !c.epoch || c.request ||
+        (c.ready && c.files.request)))) return false;
+    if (s.presence>Presence::Loading || c.phase>Phase::Returning) return false;
+    if (c.runners)
+    {
+        if (c.phase!=(c.elapsed<0 ? Phase::Countdown : Phase::Racing)) return false;
+    }
+    else if (c.phase==Phase::Countdown || c.phase==Phase::Racing) return false;
+    if ((c.phase==Phase::Loading || c.phase==Phase::Returning) && c.ready) return false;
     if (s.retired[0] || s.retired[1] || s.door>maxDoor || (s.door && !s.actor.area) || !s.progress.valid() || !c.segment.valid() || c.ready>1 ||
         c.countdownAck>1 || (c.countdownAck && (!c.ready || !c.epoch || c.runners)) ||
         c.request>saves::chunks || (c.request && (c.ready || c.runners || !c.epoch)) ||
@@ -177,7 +203,14 @@ inline bool valid(const State& s)
     if (nameEnd==s.name.size() || (nameEnd && !cleanName(s.name.data(),nameEnd,clean)))
         return false;
     for (size_t k=nameEnd;k<s.name.size();++k) if (s.name[k]) return false;
-    if (!validPose(s.actor) || s.reserved || s.holding>1 || s.entering>1 ||
+    if (s.presence!=Presence::World)
+    {
+        const Pose empty{};
+        return s.holding==1 && !s.entering && !s.count && !s.door && !c.countdownAck &&
+            !c.runners && (!c.ready || s.presence==Presence::Title) &&
+            !memcmp(&s.actor,&empty,sizeof(Pose)) && !memcmp(&s.target,&empty,sizeof(Pose));
+    }
+    if (!validPose(s.actor) || s.holding>1 || s.entering>1 ||
         s.count>maxBones || (s.actor.vehicle && (s.count || s.entering)))
         return false;
     if (s.entering && (!validPose(s.target) || !s.target.vehicle || s.actor.area!=s.target.area ||
@@ -271,7 +304,8 @@ struct Track
     void update(const State& s, uint64_t time, DWORD now)
     {
         const auto dt=now-arrived;
-        span=active(now) && dt<=200 && !current.holding && !s.holding ? dt : 0;
+        span=active(now) && dt<=200 && !current.holding && !s.holding &&
+            current.presence==Presence::World && s.presence==Presence::World ? dt : 0;
         previous=current;
         current=s;
         stamp=time;
@@ -570,12 +604,14 @@ class Session
     // process so a captured datagram cannot be replayed into a new session
     // during the freshness window.
     uint64_t floor[capacity]{};
+    DWORD lastForward[capacity]{};
     bool hasSent{};
     RelayConfig relay{};
     DWORD lastHello{};
     bool helloSent{};
     static constexpr DWORD magic=0x314E5247;
     static constexpr DWORD saveMagic=0x31535247;
+    static constexpr DWORD sharedMagic=0x31425247;
     static constexpr uint64_t skew=100000000; // ten seconds in FILETIME units
 
     // Relay link: UDP by default, TCP as fallback or when configured.
@@ -862,6 +898,7 @@ public:
     int slot=-1;
     Track tracks[capacity]{};
     saves::Transfer transfer;
+    share::Publication publication;
     int localPort() const
     {
         sockaddr_in bound{};
@@ -894,7 +931,9 @@ public:
         for (auto& c:channels) c.close();
         for (int i=0;i<capacity;++i) floor[i]=(std::max)(floor[i],tracks[i].stamp);
         for (auto& t:tracks) t={};
+        for (auto& tick:lastForward) tick=0;
         transfer={};
+        publication={};
         SecureZeroMemory(&relay,sizeof(relay));
         if (started) WSACleanup();
         started=hasSent=helloSent=joinSent=false;
@@ -980,10 +1019,10 @@ public:
         return true;
     }
     bool due(DWORD now) const { return online() && !joining() && (!hasSent || now-sent>=50); }
-    void sendState(DWORD now, State& local)
+    void sendState(DWORD now, State& local,bool transition=false)
     {
-        if (!due(now) || !valid(local)) return;
-        sent=hasSent && now-sent<100 ? sent+50 : now;
+        if (!online() || joining() || (!transition && !due(now)) || !valid(local)) return;
+        sent=!transition && hasSent && now-sent<100 ? sent+50 : now;
         hasSent=true;
         if (slot) transmit(0,slot,local);
         else for (int i=1;i<capacity;++i)
@@ -992,8 +1031,27 @@ public:
             transmit(i,0,local);
             const auto& guest=tracks[i].current.control;
             const auto& host=local.control;
+            if (host.files.length)
+            {
+                if (!publication.installed || !host.files.same(publication.offer) ||
+                    !guest.files.same(host.files) || guest.revision!=host.revision ||
+                    guest.setup!=host.setup || guest.epoch!=host.epoch || !guest.files.request ||
+                    guest.files.request>host.files.count()) continue;
+                SharedChunk part{};
+                part.hash=publication.hash;
+                part.revision=host.revision;
+                const DWORD first=guest.files.request-1;
+                for (DWORD k=first;k<first+4 && k<host.files.count();++k)
+                {
+                    part.index=k;
+                    const DWORD offset=k*share::chunk;
+                    memcpy(part.bytes,publication.data.data()+offset,(std::min)(share::chunk,host.files.length-offset));
+                    transmit(i,0,part,sharedMagic);
+                }
+                continue;
+            }
             if (!guest.request || !host.segment.source || host.runners ||
-                guest.epoch!=host.epoch || guest.setup!=host.setup || !transfer.block ||
+                guest.epoch!=host.epoch || guest.revision!=host.revision || guest.setup!=host.setup || !transfer.block ||
                 !transfer.verified || transfer.hash!=host.segment.hash) continue;
             // At most four 1 KiB chunks per guest per state interval. A
             // dropped chunk is requested again by the next guest snapshot.
@@ -1074,7 +1132,7 @@ public:
             }
             if (joining()) continue;
             if (size!=sizeof(d) || (!relay.enabled && !privateAddress(source.sin_addr)) ||
-                (h.magic!=magic && h.magic!=saveMagic) ||
+                (h.magic!=magic && h.magic!=saveMagic && h.magic!=sharedMagic) ||
                 h.version!=protocol || h.to!=slot || h.runner>=capacity || h.runner==slot)
                 continue;
             if (slot)
@@ -1091,6 +1149,14 @@ public:
                 if (h.magic==magic) noteSkew<State>(d,channels[slot ? slot : h.runner],clock,now);
                 continue;
             }
+            if (h.magic==sharedMagic)
+            {
+                if (!slot || h.runner || !publication.offer.request || publication.failed) continue;
+                SharedChunk part{};
+                if (channels[slot].crypt(d,part,false))
+                    publication.accept(part.hash,part.revision,part.index,part.bytes);
+                continue;
+            }
             if (h.magic==saveMagic)
             {
                 if (!slot || h.runner || !transfer.request()) continue;
@@ -1104,13 +1170,20 @@ public:
                 continue;
             State state{};
             if (!channels[slot ? slot : h.runner].crypt(d,state,false) || !valid(state) ||
-                (!h.runner && (state.control.countdownAck || state.control.request)) ||
-                (h.runner!=0 && (state.control.runners || state.control.segment.first)))
+                (!h.runner && (state.control.countdownAck || state.control.request || state.control.files.request ||
+                    (state.control.files.length && !state.control.segment.first))) ||
+                (h.runner!=0 && (state.control.phase!=Phase::Lobby || state.control.runners || state.control.segment.first)))
                 continue;
             track.update(state,h.stamp,now);
             if (!slot)
             {
                 endpoints[h.runner]=source;
+                // In an eight-player relay room the host normally forwards
+                // 7*6*20 snapshots/s. While a guest is fetching, its requests
+                // need full rate only at the host. Leave capacity for chunks.
+                if (relay.enabled && state.control.files.request && lastForward[h.runner] &&
+                    now-lastForward[h.runner]<250) continue;
+                lastForward[h.runner]=now;
                 for (int i=1;i<capacity;++i)
                     if (i!=h.runner && tracks[i].active(now))
                         transmit(i,h.runner,state);
@@ -1155,8 +1228,9 @@ public:
         State reply=host.active(now) ? host.current : initial;
         reply.name={};
         const auto clock=reply.control;
-        reply.control={clock.epoch,0,1,0,BYTE(clock.runners && clock.elapsed<0),0,{},clock.setup};
-        reply.actor.position.x+=4;
+        const bool world=reply.presence==Presence::World;
+        reply.control={clock.epoch,0,BYTE(world),0,BYTE(world && clock.runners && clock.elapsed<0),0,{},clock.setup,clock.revision};
+        if (world) reply.actor.position.x+=4;
         if (reply.entering) reply.target.position.x+=4;
         client.sendState(now,reply);
     }

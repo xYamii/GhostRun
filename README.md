@@ -12,16 +12,45 @@ when another mod occupies the fourth slot but the submenu hooks are available.
 Choose **Create room** and use **Copy room code** to invite friends. Guests
 choose **Join room**, paste the code with Ctrl+V or the Paste button, then
 select **Join room** again. The field masks the code. Choose **Players**
-in the lobby to see who is connected. Use GTA's usual menu controls.
+in the lobby to see who is connected. Use **Ready** or **Unready** to
+change your vote. A plus sign marks ready players in the list. The lobby
+shows the total and resets votes when the host changes the setup.
 
-**Back to main menu** keeps the connection. **Leave room** disconnects.
-For this preview, load your game through GTA and continue with F4 in the
-world. Segment setup, save downloads and ready checks still happen there.
-The lobby does not yet share replays or load saves automatically.
+**Only join trusted rooms.** Joining allows automatic download of files
+published through the title lobby. A checksum checks the transfer. It
+cannot establish that a stranger's save is safe to load.
+
+1. As host, open **Segment setup**. Choose a checkpoint from the V1 pack
+   or a personal save in slots 1–7. Choose the route, start and goal.
+   Left and Right change values. Hold Shift for larger steps. Use
+   **Story splits** for individual missions and **Starting conditions**
+   for health, armour and weapons. On weapon rows Ctrl adjusts ammo by
+   one, Shift by ten and both by a hundred.
+2. Put the GTA replay you want in `Documents\GTA San Andreas User Files\replay.rep`.
+   **Share save** reads that file on every click, including when the save
+   and route are unchanged. Replace the file and share again for another
+   attempt. A missing file allows save-only sharing. A locked or invalid
+   replay stops publication. The optional **Ghost** row selects an extra
+   GhostRun recording and can stay at None.
+3. Everyone, including late arrivals, receives the same snapshot automatically.
+   Guests can check **View segment**. If the transfer fails, correct the
+   issue and choose **Retry download**. During a run, late arrivals download
+   immediately and wait for the run to reset before activating the save.
+4. The plugin verifies the files before preparing slot 8. It protects
+   unrelated saves and keeps a copy of each replaced practice save beside
+   slot 8 as `GTASAsf8.b.<hash>.grbak`. The guest's GTA replay is backed
+   up as `replay.rep.<hash>.grbak` before replacement. If the host has no
+   replay, the guest's existing file stays in place. Use GTA's F3 to play
+   the native replay. Only use files from hosts you trust. Header, size
+   and transfer checks cannot guarantee a replay is safe to play.
+5. Once synced, choose **Back to main menu** to stay connected. Everyone
+   still loads slot 8 manually in GTA. Loading clears the lobby vote.
+   Press F9 in the world and have the host press F10. The shared reference
+   follows the race clock from GO. **Leave room** disconnects.
 
 ## Quick start
 
-1. Use the same **Protocol 16** build on every PC. Close GTA, extract the
+1. Use the same **Protocol 19** build on every PC. Close GTA, extract the
    ZIP and follow `INSTALL.txt`. You need an ASI loader. The full ZIP includes
    131 V1 checkpoints. The smaller `-no-pack` ZIP works with personal saves.
 2. Set your name in `GhostRunSA.ini`. Start GTA as usual and load a save.
@@ -30,7 +59,8 @@ The lobby does not yet share replays or load saves automatically.
    Guests copy it and choose **Join copied room code**. Internet hosts
    [configure a relay](#rooms-from-inside-the-game-no-python) first.
 3. The host chooses **Segment setup** and applies a route. Guests choose
-   **Prepare slot 8** or **Download host's save**. Only accept saves from
+   **Prepare slot 8** for a local checkpoint. Shared personal saves and
+   the host's current replay.rep download automatically. Only accept saves from
    trusted hosts. If slot 8 is protected, back up your own save before
    making that slot available.
 4. Everyone loads slot 8 in GTA and presses **F9**. The host presses
@@ -165,7 +195,7 @@ roster, shown on the standings, status line and ghost tags. A name a
 player sets in GhostRunSA.ini takes priority. Without either, players
 show as P1 to P8.
 
-1. Install the same **protocol 16** GhostRunSA.asi on every PC. Older
+1. Install the same **protocol 19** GhostRunSA.asi on every PC. Older
    builds will not appear in the room. Existing room INIs still work.
    The generator prints a fresh folder inside rooms. Keep the host
    folder private. Copy its GhostRunLAN.ini beside the host ASI.
@@ -252,7 +282,8 @@ prototype: the relay is not hardened against large floods. Run
 test that routes plugin sessions through a real relay.
 
 Position, orientation, area, vehicle entry and compressed CJ transforms
-are sent at up to 20 Hz. Custom saves are shared only by explicit request.
+are sent at up to 20 Hz. Title lobby publications download automatically.
+F4 personal save sharing also includes the current replay.rep automatically.
 Geometry stays local. A matching
 local vehicle or CJ mesh must be available, otherwise an outline is used.
 The LAN renderer keeps its own mesh cache, separate from ghost recordings.
@@ -315,10 +346,8 @@ The plugin leaves the source alone and uses slot 8 for practice.
    a room the HUD shows **Custom save cleared** and F9 stays blocked until
    you share it again, then reload slot 8. Leave and rejoin to race
    without a checkpoint instead.
-3. Each guest opens F4 and chooses **Download host's save**. The row
-   shows the progress; the verified copy is written to slot 8 as soon as
-   it arrives ("Done: load slot 8"). Guests can skip the download or
-   leave the room. The one-PC demo mirrors P1 and skips the download.
+3. Each guest receives the save and any included replay.rep automatically.
+   The one-PC demo mirrors P1 and skips the download.
 4. Compare the eight digits beside the save on each PC. Close F4, load
    slot 8 through GTA, then ready with F9. P1 presses F10 for the countdown.
    Enter the mission or start the activity after GO.
@@ -507,6 +536,13 @@ still counts against race time, including on guests. A paused or stalled
 game may temporarily disappear from other players' screens.
 
 ## Local recording
+
+To share a reference, stop recording and select **F4 > Save reference
+replay**. This creates a timestamped `GhostRun-YYYYMMDD-HHMMSS.grr` beside
+the ASI. Select it in the title lobby on a later launch. Exported takes
+retain movement, orientation, vehicle and timing data. Shared playback uses
+an outline because meshes and animation caches remain local. Export never
+overwrites another take. Start recording at your intended GO point.
 
 During gameplay use F4 > Record ghost to begin or stop a recording,
 Play last take to play from the beginning or stop playback, and HUD to

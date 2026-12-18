@@ -179,19 +179,20 @@ public:
     }
 };
 
-inline bool digest(const Block& block,SaveHash& result)
+inline bool digestBytes(const BYTE* data,DWORD length,SaveHash& result)
 {
     BCRYPT_ALG_HANDLE alg{};
     BCRYPT_HASH_HANDLE hash{};
     bool ok=BCryptOpenAlgorithmProvider(&alg,BCRYPT_SHA256_ALGORITHM,nullptr,0)>=0 &&
         BCryptCreateHash(alg,&hash,nullptr,0,nullptr,0,0)>=0 &&
-        BCryptHashData(hash,const_cast<BYTE*>(block.data()),size,0)>=0 &&
+        BCryptHashData(hash,const_cast<BYTE*>(data),length,0)>=0 &&
         BCryptFinishHash(hash,result.data(),sizeof(result),0)>=0;
     if (hash) BCryptDestroyHash(hash);
     if (alg) BCryptCloseAlgorithmProvider(alg,0);
     return ok;
 }
 
+inline bool digest(const Block& block,SaveHash& result) { return digestBytes(block.data(),size,result); }
 inline bool digest(const Block& block, char (&text)[65])
 {
     SaveHash result{};
@@ -291,6 +292,25 @@ inline Result commit(const wchar_t* slot,const Block& data,const SaveHash* custo
         if (!known && (!receipt.open(slot,false) || receipt.previous!=oldHash))
             return Result::Protected;
         if (custom && known && !receipt.open(slot,true)) return Result::Protected;
+        // Keep one recoverable copy per distinct managed save.
+        wchar_t backup[MAX_PATH]{};
+        if (wcslen(slot)+24>=MAX_PATH) return Result::Failed;
+        swprintf_s(backup,L"%ls.%.16hs.grbak",slot,hex);
+        File copy;
+        copy.h=CreateFileW(backup,GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if (copy.h==INVALID_HANDLE_VALUE)
+        {
+            if (GetLastError()!=ERROR_FILE_EXISTS) return Result::Failed;
+            auto check=std::make_unique<Block>();
+            SaveHash saved{};
+            if (!readSource(backup,*check,saved) || saved!=oldHash) return Result::Protected;
+        }
+        else
+        {
+            DWORD n{};
+            if (!WriteFile(copy.h,old->data(),size,&n,nullptr) || n!=size || !FlushFileBuffers(copy.h))
+                return Result::Failed;
+        }
         auto write=[&](const Block& block) {
             DWORD n{};
             return SetFilePointerEx(existing.h,{},nullptr,FILE_BEGIN) &&
@@ -320,7 +340,7 @@ inline Result commit(const wchar_t* slot,const Block& data,const SaveHash* custo
     return Result::Failed;
 }
 
-inline Result stage(const wchar_t* pack, const wchar_t* slot, Segment segment)
+inline Result stage(const wchar_t* pack, const wchar_t* slot, Segment segment,std::unique_ptr<Block>* snapshot=nullptr)
 {
     if (!segment.valid() || !segment.first || segment.source) return Result::Unavailable;
     const auto* cp=lookup(segment.satchel!=0,segment.first);
@@ -343,7 +363,9 @@ inline Result stage(const wchar_t* pack, const wchar_t* slot, Segment segment)
         if (!src.read(block) || !digest(block,hex) || strcmp(hex,entry.sha256))
             return Result::Corrupt;
     }
-    return commit(slot,*data,nullptr);
+    auto result=commit(slot,*data,nullptr);
+    if (snapshot && result==Result::Loaded) *snapshot=std::move(data);
+    return result;
 }
 
 inline bool practiceSlot(const char* path)
@@ -469,21 +491,26 @@ inline Result stageCustom(const wchar_t* slot,Segment& plan,bool guest,Transfer&
     return result;
 }
 
-inline Result stageLocal(HMODULE module,Segment& plan,bool guest,Transfer& transfer)
+inline bool slotPath(wchar_t (&slot)[MAX_PATH])
+{
+    constexpr wchar_t suffix[]=L"\\GTA San Andreas User Files\\GTASAsf8.b";
+    if (FAILED(SHGetFolderPathW(nullptr,CSIDL_PERSONAL,nullptr,SHGFP_TYPE_CURRENT,slot)) ||
+        wcslen(slot)+std::size(suffix)>MAX_PATH) return false;
+    wcscat_s(slot,suffix);
+    return true;
+}
+inline Result stageLocal(HMODULE module,Segment& plan,bool guest,Transfer& transfer,bool snapshot=false)
 {
     if (!plan.valid() || !plan.first) return Result::Unavailable;
     wchar_t pack[MAX_PATH]{},slot[MAX_PATH]{};
-    constexpr wchar_t suffix[]=L"\\GTA San Andreas User Files\\GTASAsf8.b";
-    if (FAILED(SHGetFolderPathW(nullptr,CSIDL_PERSONAL,nullptr,SHGFP_TYPE_CURRENT,slot)) ||
-        wcslen(slot)+std::size(suffix)>MAX_PATH) return Result::Failed;
-    wcscat_s(slot,suffix);
+    if (!slotPath(slot)) return Result::Failed;
     if (plan.source) return stageCustom(slot,plan,guest,transfer);
     auto n=GetModuleFileNameW(module,pack,MAX_PATH);
     if (!n || n>=MAX_PATH) return Result::Missing;
     auto slash=wcsrchr(pack,L'\\');
     if (!slash || (slash-pack)+20>=MAX_PATH) return Result::Missing;
     wcscpy_s(slash+1,MAX_PATH-(slash+1-pack),L"GhostRunSA.v1");
-    return stage(pack,slot,plan);
+    return stage(pack,slot,plan,snapshot ? &transfer.block : nullptr);
 }
 }
 

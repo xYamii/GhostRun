@@ -20,7 +20,7 @@ enum Command : unsigned
 {
     CmdRecord=1, CmdPlay=2, CmdHud=4, CmdConnect=8, CmdReady=16, CmdStart=32,
     CmdJoin=1u<<17, CmdCreate=1u<<18, CmdReset=1u<<19, CmdFinish=1u<<20,
-    CmdDetails=1u<<21, CmdCopyCode=1u<<22, CmdResults=1u<<23, CmdPrepare=1u<<24
+    CmdDetails=1u<<21, CmdCopyCode=1u<<22, CmdResults=1u<<23, CmdPrepare=1u<<24, CmdExport=1u<<25
 };
 
 // The state the menu shows. Live and the plugin fill it every frame.
@@ -82,7 +82,7 @@ public:
     {
         Join, Create, Reconnect, Demo, Cancel, CopyCode, Leave,
         SetupItem, Prepare, Ready, Start, Finish, Reset, Results,
-        Record, Play, Hud, Details, itemCount
+        Record, Export, Play, Hud, Details, itemCount
     };
     enum Section : BYTE { RoomSection, RaceSection, GhostSection, ViewSection };
     Page page=Closed;
@@ -134,6 +134,7 @@ public:
         }
         if (c.results) add(Results);
         add(Record);
+        if (c.take && !c.recording) add(Export);
         if (c.take || c.playing) add(Play);
         add(Hud);
         add(Details);
@@ -150,7 +151,7 @@ public:
             "Join copied room code","Create new room","Reconnect to last room","Demo room (solo test)",
             "Cancel connecting","Copy room code","Leave room",
             "Segment setup","Prepare slot 8","Ready","Start countdown","Finish now","Reset race","Show results",
-            "Record ghost","Play last take","HUD","Details"
+            "Record ghost","Save reference replay","Play last take","HUD","Details"
         };
         static_assert(std::size(names)==itemCount);
         name=names[item];
@@ -207,6 +208,7 @@ public:
         case Record: return c.recording ? "Stop and keep this take until you record again." :
             "Record your own run as a ghost to race offline.";
         case Play: return c.playing ? "Stop the current ghost playback." : "Replay your last recorded run.";
+        case Export: return "Save this take for sharing in the title lobby.";
         case Results: return "View the last race times and gaps to the winner.";
         case Hud: return "Toggle the timer, standings, ghost tags and radar.";
         case Details: return "Show health, armour, ammo and split diagnostics.";
@@ -235,6 +237,7 @@ public:
         case Results: out=CmdResults; break;
         case Record: out=CmdRecord; break;
         case Play: out=CmdPlay; break;
+        case Export: out=CmdExport; break;
         case Hud: out=CmdHud; done=false; break;
         case Details: out=CmdDetails; done=false; break;
         default: break;

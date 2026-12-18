@@ -34,7 +34,7 @@ inline void testStartRecovery()
     assert(!host.active()); // Connected, but the ready packet is stale.
     respond(650);
     publish(660,false,true);
-    assert(host.active());
+    assert(host.active() && h.control.phase==Phase::Countdown);
     const auto epoch=h.control.epoch;
     // A guest that never saw the countdown keeps sending the old ready flag.
     tracks[1].update(g,3100,3100);
@@ -66,7 +66,7 @@ inline void testStartRecovery()
         respond(now+10);
     }
     publish(9230);
-    assert(host.inRace());
+    assert(host.inRace() && h.control.phase==Phase::Racing);
     respond(9240);
     assert(guest.inRace() && g.control.ready);
     // A fresh instance using the same slot cannot inherit a running entry.
@@ -105,14 +105,41 @@ inline void testStartRecovery()
     held.update(15020,plan,true,true);
     assert(held.held());
     const auto previous=h.control.epoch;
+    const auto revision=h.control.revision;
     std::swap(plan.order.ids[1],plan.order.ids[2]);
     h.control=host.update(15030,0,tracks,false,true,true,true,plan);
     assert(!h.control.ready && h.control.epoch!=previous && !host.active());
+    assert(h.control.revision!=revision);
     tracks[0].update(h,15030,15030);
     respond(15040);
     assert(!g.control.ready);
     held.update(15040,plan,true,true);
     assert(!held.held());
+    const auto next=h.control.revision;
+    h.control=host.update(15050,0,tracks,false,false,true,true,plan);
+    assert(h.control.revision==next);
+    h.control=host.update(15060,0,tracks,true,false,false,true,plan);
+    g.control.ready=1;
+    g.control.epoch=h.control.epoch;
+    g.control.revision=revision;
+    tracks[1].update(g,15065,15065);
+    publish(15070,false,true);
+    assert(!host.active() && !host.startable());
+    g.control.revision=next;
+    g.presence=Presence::Title;
+    tracks[1].update(g,15075,15075);
+    publish(15080,false,true);
+    assert(!host.active() && !host.startable());
+    g.presence=Presence::World;
+    tracks[1].update(g,15085,15085);
+    publish(15090,false,true);
+    assert(host.active());
+    h.control=host.update(15100,0,tracks,false,false,true,true,plan);
+    assert(h.control.phase==Phase::Returning && !h.control.ready && !h.control.runners);
+    h.control=host.update(15110,0,tracks,true,true,false,true,plan,Presence::Loading);
+    assert(h.control.phase==Phase::Loading && !h.control.ready);
+    publish(15120);
+    assert(h.control.phase==Phase::Lobby);
 }
 
 // Exercise the real relay with independent clocks and split trackers.
@@ -256,9 +283,11 @@ inline void testSnapshot(ghost::lan::Session& host,ghost::lan::Session& guest)
     assert(!download.count);
     g.control.setup=h.control.setup;
     h.control.runners=3;
+    h.control.phase=Phase::Racing;
     exchange();
     assert(!download.count);
     h.control.runners=0;
+    h.control.phase=Phase::Lobby;
     for (int i=0;i<80 && !download.verified;++i)
     {
         g.control.request=download.request();
@@ -281,6 +310,47 @@ inline void testSnapshot(ghost::lan::Session& host,ghost::lan::Session& guest)
     // Swapped chunks preserve the additive checksum, but not the advertised SHA-256.
     assert(saves::validSave(*download.block) && !download.verified && download.failed && !download.request());
     puts("Opt-in loopback save transfer and corruption checks passed");
+    auto recording=std::make_unique<Replay>();
+    auto actor=decode(h.actor);
+    recording->record(200,actor);
+    actor.position.x=2;
+    recording->capture(250,actor);
+    share::Bytes clip;
+    assert(!share::encode(*recording,clip));
+    recording->mode=Replay::Idle;
+    assert(share::encode(*recording,clip));
+    auto& sender=host.publication;
+    auto& receiver=guest.publication;
+    share::Bytes gta(100008);
+    assert(!sender.publish(data,clip,gta));
+    memcpy(gta.data(),"GtaSA29",8);
+    assert(sender.publish(data,clip,gta));
+    assert(sender.offer.native==gta.size() && sender.offer.hasReference());
+    h.control.files=sender.offer;
+    h.control.revision=g.control.revision=7;
+    g.control.request=0;
+    receiver.begin(sender.offer,7);
+    for (int i=0;i<200 && !receiver.verified;++i)
+    {
+        g.control.files=receiver.offer;
+        exchange();
+    }
+    assert(receiver.verified && !receiver.installed && receiver.data==sender.data);
+    Sample pose{};
+    assert(receiver.replay.pose(25,0,pose) && pose.position.x==1 && !pose.mesh);
+    assert(!receiver.replay.pose(51,0,pose));
+    receiver.begin(sender.offer,8);
+    receiver.accept(sender.hash,7,0,sender.data.data());
+    assert(!receiver.received);
+    for (DWORD i=0;i<sender.offer.count();++i)
+        receiver.accept(sender.hash,8,i,sender.data.data()+(i==1 ? 0 : i)*share::chunk);
+    assert(receiver.failed && !receiver.installed && receiver.offer.request==share::blocked);
+    clip[7]=255;
+    share::Reference malformed;
+    assert(!malformed.decode(clip.data(),DWORD(clip.size())));
+    assert(sender.publish(data,{}) && sender.replay.frames.empty());
+    receiver={}; sender={};
+    puts("Save and replay delivery, interpolation, stale revision and corruption passed");
 }
 
 // Garbage and near-valid datagrams at a room-code host: no crash, no runner,
@@ -475,9 +545,9 @@ inline void testReplayAndReset()
     assert(valid(s));
     Cipher key;
     assert(key.open(cfg.keys[1]));
-    auto seal=[&](uint64_t stamp) {
+    auto seal=[&](uint64_t stamp,BYTE version=protocol) {
         Datagram d{};
-        d.header={stamp,0x314E5247,1,0,1,protocol};
+        d.header={stamp,0x314E5247,1,0,1,version};
         State copy=s;
         assert(key.crypt(d,copy,true));
         return d;
@@ -488,6 +558,14 @@ inline void testReplayAndReset()
         Sleep(15);
     };
     SOCKET guest=guestSocket();
+    deliver(guest,seal(wallTime(),16));
+    host.poll(900);
+    assert(!host.tracks[1].active(900));
+    s.control.phase=Phase::Returning;
+    deliver(guest,seal(wallTime()));
+    host.poll(950);
+    assert(!host.tracks[1].active(950));
+    s.control.phase=Phase::Lobby;
     const auto captured=seal(wallTime());
     deliver(guest,captured);
     host.poll(1000);
@@ -556,6 +634,19 @@ inline void testLan()
     sample.actor.right.x=sample.actor.forward.y=sample.actor.up.z=1;
     sample.actor.area=6;
     assert(valid(sample));
+    State title{};
+    title.presence=Presence::Title;
+    title.holding=1;
+    assert(valid(title));
+    title.actor.position.z=19000.f;
+    assert(!valid(title));
+    title.actor={};
+    title.presence=Presence::Loading;
+    title.control.ready=1;
+    assert(!valid(title));
+    title.control.ready=0;
+    title.control.phase=Phase::Countdown;
+    assert(!valid(title));
     const Segment selected{42,64,1,0};
     auto other=selected;
     other.settings.health=31;

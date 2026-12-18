@@ -16,6 +16,14 @@ class Replay
 public:
     enum Mode { Idle, Recording, Playing };
     Mode mode = Idle;
+    template<class Write>
+    bool exportFrames(Write write) const
+    {
+        if (mode==Recording || count<2 || !duration()) return false;
+        for (size_t i=0;i<count;++i)
+            if (!write(frames[i].time,frames[i].pose,frames[i].hold)) return false;
+        return true;
+    }
     DWORD duration() const { return count ? frames[count-1].time : 0; }
     DWORD elapsed(DWORD now) const { return mode == Idle ? duration() : now - start; }
     bool due(DWORD now) const { return mode == Recording && elapsed(now) >= nextCapture; }

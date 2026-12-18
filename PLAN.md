@@ -30,7 +30,7 @@ Keep the normal GTA menu usable. Support mouse and keyboard throughout.
 
 ## Implementation order and exit checks
 
-Progress 2026-12-18. First protocol 16 prototype built. TitleMenu.h handles
+Progress 2026-12-18. Native title menus committed in 64aab6a. TitleMenu.h handles
 the entry, masked join and lobby. Plugin.cpp wraps the title loop only
 (0x53E7A5 and 0x53E82D, page 34). GTA draws the fourth entry at (548,384)
 in its 640 x 448 coordinate system. Check bottom-right placement, mouse
@@ -40,10 +40,23 @@ during input and drawing only. Verify Escape from Join and Players, then
 check the original Start Game page after leaving GhostRun. The gameplay
 F4 menu remains separate. Live::titleFrame polls without a world.
 GridTests exercises two clients going from the title lobby to gameplay
-at different times. Protocol 16 uses a held pose at Z=19000 for title
-presence. Replace that with explicit phases in the next protocol.
-Still verify input, real loading stalls and return in GTA through DxWnd.
-The prototype uses manual loading and the in-world setup and ready flow.
+at different times. Still verify real loading stalls and return through DxWnd.
+
+Phase 2 preview uses protocol 17 on every PC. State is 1336 bytes and the
+datagram is 1380. Presence distinguishes title, loading and world. The
+room's existing keys identify the session. Control.revision tracks setup
+changes, epoch identifies a race attempt and phase reports host transitions.
+The native lobby offers Ready and Unready before segment setup. Manual
+loads withdraw the vote. The host still needs all players ready in-world
+to start. Loading and Returning currently report local load and race reset
+events. Coordinated reload, return and acknowledgments remain in steps 4–5.
+
+Phase 3 uses protocol 19 with 1356-byte state and 1400-byte datagrams.
+Share save snapshots the host's current GTA replay.rep each time, plus
+an optional GRR1 ghost. F4 personal save sharing includes replay.rep too.
+The title lobby and gameplay receive publications automatically. Test the
+new screens and replay playback in GTA. Next implement the load barrier and coordinated starts
+in step 4, including verification through DxWnd before enabling auto-load.
 
 ### 1. Prove the GTA lifecycle first
 
