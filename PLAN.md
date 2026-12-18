@@ -32,7 +32,13 @@ Keep the normal GTA menu usable. Support mouse and keyboard throughout.
 
 Progress 2026-12-18. First protocol 16 prototype built. TitleMenu.h handles
 the entry, masked join and lobby. Plugin.cpp wraps the title loop only
-(0x53E7A5 and 0x53E82D, page 34). Live::titleFrame polls without a world.
+(0x53E7A5 and 0x53E82D, page 34). GTA draws the fourth entry at (548,384)
+in its 640 x 448 coordinate system. Check bottom-right placement, mouse
+hover and keyboard selection after Quit. F4 remains available if another
+mod owns the slot. The title lobby borrows GTA's native Start Game page
+during input and drawing only. Verify Escape from Join and Players, then
+check the original Start Game page after leaving GhostRun. The gameplay
+F4 menu remains separate. Live::titleFrame polls without a world.
 GridTests exercises two clients going from the title lobby to gameplay
 at different times. Protocol 16 uses a held pose at Z=19000 for title
 presence. Replace that with explicit phases in the next protocol.
@@ -118,6 +124,19 @@ Proposed defaults for edge cases follow.
   twice without recreating the room. Check save recovery and normal GTA input.
 - Update README, controls, protocol and distribution notes to match tested
   behavior. Document any remaining manual loading or return limitations.
+
+## Later feature | Host moderation
+
+After the lobby and race refactor, add host-only actions to the Players page.
+
+- Kick disconnects a guest immediately. They can rejoin with a valid code.
+- Ban disconnects a guest and blocks rejoining this room until the host
+  unbans them or closes the room. Enforce bans at admission. Resolve how
+  to identify returning guests even if they change names or seats.
+- If a code leaks, let the host replace it and invalidate the old code
+  while keeping the remaining players connected.
+- Test unauthorized guest actions, reconnects and roster changes during
+  loading, countdown and racing.
 
 ## Project constraints and historical baseline
 Work in C:\Users\jeff\git\ghostrunsa. Jeff handles pushes; commit only when

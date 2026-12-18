@@ -23,7 +23,7 @@ ghost::lan::Live lanGame;
 // F4 menu. F9 and F10 work with or without it.
 ghost::MainMenu ui;
 ghost::TitleMenu titleMenu;
-bool titleActive{},titleHooks{};
+bool titleHooks{};
 ghost::MenuContext uiContext;
 ghost::Hotspots hotspots;
 ghost::Pointer pointer;
@@ -135,7 +135,7 @@ constexpr uintptr_t updateMouse = 0x53F3C0;
 void __fastcall menuMouse(void* pad, void*)
 {
     reinterpret_cast<void(__thiscall*)(void*)>(updateMouse)(pad);
-    if (!titleActive && (!ui.open() || *reinterpret_cast<volatile BYTE*>(0xBA67A4)))
+    if (!ui.open() || *reinterpret_cast<volatile BYTE*>(0xBA67A4))
         return;
     // CMouseControllerState: seven buttons, then Z (wheel), X and Y.
     auto* state = reinterpret_cast<BYTE*>(0xB73418);
@@ -143,7 +143,6 @@ void __fastcall menuMouse(void* pad, void*)
     // Undo GTA's own invert options to get the raw direction.
     mouseX += *reinterpret_cast<volatile BYTE*>(0xBA6744) ? -axis[1] : axis[1];
     mouseY += *reinterpret_cast<volatile BYTE*>(0xBA6745) ? -axis[2] : axis[2];
-    if (titleActive) return;
     if (state[3]) ++mouseWheel;
     if (state[4]) --mouseWheel;
     memset(state, 0, 7);
@@ -198,7 +197,6 @@ void updatePointer(HWND window, bool opening)
 
 void __cdecl drawFrame()
 {
-    titleActive=false;
     reinterpret_cast<void(__cdecl*)()>(render2D)();
     static bool hud = true;
     static unsigned previous = 0;
@@ -312,59 +310,126 @@ void __cdecl radarBlips(DWORD argument)
 
 // Only the title loop calls these sites. Leave the pause menu untouched.
 using NativeMenu=void(__thiscall*)(void*);
-void __fastcall titleProcess(void* manager,void*)
+constexpr uintptr_t titleEntries=0x8CE008 + 34*226 + 10;
+bool nativeEntry{},nativePages{};
+auto startScreen=reinterpret_cast<ghost::NativeScreen*>(0x8CE008 + 226);
+int activated=-1;
+using SwitchScreen=void(__thiscall*)(void*,int);
+const auto switchScreen=reinterpret_cast<SwitchScreen>(0x573680);
+
+// The draw and mouse measurement paths both ask CText for the row label.
+const char* __fastcall menuText(void* text,void*,const char* key)
 {
-    using namespace ghost;
-    static unsigned previous=~0u;
-    static bool drain{};
-    const bool active=titleHooks && static_cast<BYTE*>(manager)[0x5C] &&
-        static_cast<BYTE*>(manager)[0x15D]==34;
-    DWORD pid{};
-    HWND window=GetForegroundWindow();
-    GetWindowThreadProcessId(window,&pid);
-    const bool focus=pid==GetCurrentProcessId();
-    bool consume=false;
-    TitleMenu::Action action=TitleMenu::None;
-    if (active && focus)
+    if (nativeEntry && key==reinterpret_cast<const ghost::NativeMenuEntry*>(titleEntries)[3].key)
+        return "GhostRun";
+    if (nativePages && titleMenu.page!=ghost::TitleMenu::Closed)
     {
-        hotspots.width=titleMenu.width;
-        hotspots.height=titleMenu.height;
-        updatePointer(window,!titleActive);
-        auto down=[](int key){return GetAsyncKeyState(key)<0;};
-        const unsigned keys=(down(VK_F4)?KeyMenu:0)|(down(VK_UP)?KeyUp:0)|
-            (down(VK_DOWN)?KeyDown:0)|(down(VK_RETURN)?KeyEnter:0)|
-            (down(VK_ESCAPE)||down(VK_BACK)?KeyBack:0)|(down(VK_CONTROL)&&down('V')?KeyInsert:0);
-        const unsigned pressed=keys & ~previous;
-        previous=keys;
-        const bool open=titleMenu.page!=TitleMenu::Closed;
-        action=titleMenu.input(pointer,pressed,(pressed&KeyInsert)!=0);
-        consume=open || titleMenu.page!=TitleMenu::Closed || drain;
-        drain=consume && (keys || down(VK_LBUTTON));
+        if (key==startScreen->heading) return titleMenu.heading();
+        if (key==startScreen->items[0].key) return titleMenu.prompt();
+        for (int i=0;i<titleMenu.rows();++i)
+            if (key==startScreen->items[i+1].key) return titleMenu.label(i);
     }
-    else
-    {
-        previous=~0u;
-        consume=active && titleMenu.page!=TitleMenu::Closed;
-        if (!active && titleMenu.page!=TitleMenu::Closed) titleMenu.show(TitleMenu::Closed);
-    }
-    titleActive=active && focus;
-    if (titleHooks) lanGame.titleFrame(moduleHandle,GetTickCount(),titleMenu,action);
-    if (!consume) reinterpret_cast<NativeMenu>(0x57B440)(manager);
+    return reinterpret_cast<const char*(__thiscall*)(void*,const char*)>(0x6A0050)(text,key);
 }
 
-void __fastcall titleDraw(void* manager,void*)
+float __fastcall menuRowTop(BYTE* manager,void*,float y)
 {
+    // The stock mouse loop checks only Y. Move the top beyond the bottom
+    // for the fourth row when the cursor is outside the right column.
+    if (nativeEntry && manager[0x15D]==34 && y==ghost::ghostEntry.y &&
+        !ghost::titleMouseColumn(*reinterpret_cast<int*>(manager+0xBC),*reinterpret_cast<int*>(0xC17044)))
+        y=449.f;
+    return reinterpret_cast<float(__thiscall*)(void*,float)>(0x573410)(manager,y);
+}
+
+void __fastcall menuSwitch(BYTE* manager,void*,int target)
+{
+    const int selected=*reinterpret_cast<int*>(manager+0x54);
+    if (nativeEntry && manager[0x15D]==34 && target==34 && selected==3)
+    {
+        titleMenu.open();
+        switchScreen(manager,1);
+        *reinterpret_cast<int*>(manager+0x54)=1;
+        return;
+    }
+    if (titleMenu.page!=ghost::TitleMenu::Closed && manager[0x15D]==1 && target==1)
+    {
+        // Defer changes until GTA finishes iterating over this page.
+        activated=selected-1;
+        return;
+    }
+    switchScreen(manager,target);
+}
+
+void installTitleEntry()
+{
+    ghost::NativeScreen start{};
+    if (!ghost::readAt(uintptr_t(startScreen),0,start) || memcmp(start.heading,"FEH_LOA",8) ||
+        !replaceCall(0x579688,0x6A0050,uintptr_t(&menuText)) ||
+        !replaceCall(0x579824,0x6A0050,uintptr_t(&menuText)) ||
+        !replaceCall(0x579D73,0x6A0050,uintptr_t(&menuText)) ||
+        !replaceCall(0x57FE2F,0x6A0050,uintptr_t(&menuText)) ||
+        !replaceCall(0x577244,0x573680,uintptr_t(&menuSwitch))) return;
+    nativePages=true;
+    auto entries=reinterpret_cast<ghost::NativeMenuEntry*>(titleEntries);
+    ghost::NativeMenuEntry original[4]{};
+    if (!ghost::readAt(titleEntries,0,original) || !ghost::freeTitleSlot(original)) return;
+    if (!replaceCall(0x57FE6B,0x573410,uintptr_t(&menuRowTop))) return;
+    entries[3]=ghost::ghostEntry;
+    nativeEntry=true;
+}
+
+void __fastcall titleProcess(BYTE* manager,void*)
+{
+    using namespace ghost;
+    auto& screen=manager[0x15D];
+    auto& selected=*reinterpret_cast<int*>(manager+0x54);
+    static unsigned previous=~0u;
+    DWORD pid{};
+    GetWindowThreadProcessId(GetForegroundWindow(),&pid);
+    const bool focus=pid==GetCurrentProcessId() && manager[0x5C];
+    const unsigned keys=focus ? (GetAsyncKeyState(VK_F4)<0 ? KeyMenu : 0) |
+        (GetAsyncKeyState(VK_CONTROL)<0 && GetAsyncKeyState('V')<0 ? KeyInsert : 0) : ~0u;
+    const unsigned pressed=focus ? keys & ~previous : 0;
+    previous=keys;
+    if (screen!=1 && titleMenu.page!=TitleMenu::Closed) titleMenu.show(TitleMenu::Closed);
+    const auto before=titleMenu.page;
+    activated=-1;
+    {
+        ScopedTitleScreen layout(before!=TitleMenu::Closed ? startScreen : nullptr,titleMenu);
+        reinterpret_cast<NativeMenu>(0x57B440)(manager);
+    }
+    auto action=TitleMenu::None;
+    if (before!=TitleMenu::Closed)
+    {
+        if (screen==34 && titleMenu.waiting) action=TitleMenu::Leave;
+        else if (screen==34) titleMenu.back(); // Native Back row or Escape.
+        else if (screen!=1) titleMenu.show(TitleMenu::Closed);
+        else
+        {
+            titleMenu.row=selected-1;
+            if (activated>=0) action=titleMenu.activate(activated);
+            else if (!titleMenu.waiting && before==TitleMenu::Join && (pressed&KeyInsert)) action=TitleMenu::Paste;
+        }
+    }
+    else if (nativePages && screen==34 && (pressed&KeyMenu)) titleMenu.open();
+    lanGame.titleFrame(moduleHandle,GetTickCount(),titleMenu,action);
+    if (titleMenu.page!=TitleMenu::Closed)
+    {
+        // All GhostRun pages share GTA's screen 1. Re-entering it resets
+        // native selection and transition state for no visible page change.
+        if (screen!=1) switchScreen(manager,1);
+        if (titleMenu.row<0 || titleMenu.row>=titleMenu.rows()) titleMenu.row=0;
+        selected=titleMenu.row+1; // Item zero is the non-selectable prompt.
+    }
+    else if (before!=TitleMenu::Closed && screen==34 && nativeEntry) selected=3;
+}
+
+void __fastcall titleDraw(BYTE* manager,void*)
+{
+    const bool open=manager[0x15D]==1 && titleMenu.page!=ghost::TitleMenu::Closed;
+    ghost::ScopedTitleScreen layout(open ? startScreen : nullptr,titleMenu);
     reinterpret_cast<NativeMenu>(0x57C290)(manager);
-    if (!titleActive || static_cast<BYTE*>(manager)[0x15D]!=34) return;
-    IDirect3DDevice9* device{};
-    D3DVIEWPORT9 port{};
-    if (!ghost::readAt(0xC97C28,0,device) || !device || FAILED(device->GetViewport(&port))) return;
-    titleMenu.width=int(port.Width);
-    titleMenu.height=int(port.Height);
-    ghost::MenuView view{};
-    view.title=&titleMenu;
-    view.pointer=&pointer;
-    overlay.draw(device,replay,GetTickCount(),{},nullptr,false,models,nullptr,0,nullptr,&view);
 }
 
 void install(HMODULE self)
@@ -392,6 +457,7 @@ void install(HMODULE self)
     mouseHooked=replaceCall(0x541DD7, updateMouse, uintptr_t(&menuMouse));
     titleHooks=replaceCall(0x53E82D,0x57C290,uintptr_t(&titleDraw)) &&
         replaceCall(0x53E7A5,0x57B440,uintptr_t(&titleProcess));
+    if (titleHooks) installTitleEntry();
     // Player arrows: optional. Another mod owning these sites only loses them.
     replaceCall(0x58AA2D, drawBlips, uintptr_t(&radarBlips), 0xE9);
     replaceCall(0x575B44, drawBlips, uintptr_t(&radarBlips));

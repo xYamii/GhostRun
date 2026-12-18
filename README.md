@@ -6,13 +6,15 @@ offline, race on a LAN or use a relay to play with friends over the Internet.
 
 ## Main-menu lobby preview
 
-On the GTA title screen, click **GhostRun** in the upper left or press F4.
+On the GTA title screen, select **GhostRun** in the bottom-right corner
+or press F4. GTA draws the entry and the GhostRun submenus. F4 also works
+when another mod occupies the fourth slot but the submenu hooks are available.
 Choose **Create room** and use **Copy room code** to invite friends. Guests
 choose **Join room**, paste the code with Ctrl+V or the Paste button, then
-select **Join room** again. The field masks the code. The roster shows who
-is connected. Use the arrow keys and Enter or click a row.
+select **Join room** again. The field masks the code. Choose **Players**
+in the lobby to see who is connected. Use GTA's usual menu controls.
 
-**Back to GTA menu** keeps the connection. **Leave room** disconnects.
+**Back to main menu** keeps the connection. **Leave room** disconnects.
 For this preview, load your game through GTA and continue with F4 in the
 world. Segment setup, save downloads and ready checks still happen there.
 The lobby does not yet share replays or load saves automatically.

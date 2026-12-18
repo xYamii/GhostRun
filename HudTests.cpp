@@ -7,35 +7,81 @@ int main()
     using namespace ghost;
     {
         TitleMenu t;
-        Pointer p{};
-        p.x=35; p.y=32; p.click=true;
-        t.input(p,0,false);
-        assert(t.page==TitleMenu::Home);
-        p.click=false;
-        assert(t.input(p,KeyEnter,false)==TitleMenu::Create);
-        t.input(p,KeyDown,false);
-        t.input(p,KeyEnter,false);
-        assert(t.page==TitleMenu::Join && t.input(p,0,true)==TitleMenu::Paste);
+        NativeMenuEntry slots[4]{};
+        assert(!freeTitleSlot(slots));
+        strcpy_s(slots[0].key,"FEP_STG");
+        strcpy_s(slots[1].key,"FEP_OPT");
+        strcpy_s(slots[2].key,"FEP_QUI");
+        assert(freeTitleSlot(slots));
+        slots[3]=ghostEntry;
+        assert(!freeTitleSlot(slots));
+        assert(!titleMouseColumn(320,640) && titleMouseColumn(548,640));
+        assert(!titleMouseColumn(960,1920) && titleMouseColumn(1644,1920));
+        t.open();
+        assert(t.page==TitleMenu::Home && t.activate(0)==TitleMenu::Create);
+        NativeScreen start{"FEH_LOA",42,1,{}};
+        start.items[0]={10,"FES_NGA",11,6,0,80,150,1,0};
+        const auto original=start;
+        {
+            ScopedTitleScreen layout(&start,t);
+            assert(start.parent==34 && start.items[0].action==1);
+            assert(start.items[1].action==5 && start.items[2].action==5);
+            assert(start.items[3].action==2 && !start.items[4].action);
+            start.items[1].y=30;
+        }
+        assert(!memcmp(&start,&original,sizeof(start)));
+        t.activate(1);
+        assert(t.page==TitleMenu::Join && t.activate(0)==TitleMenu::Paste);
         t.code="secret";
-        assert(strstr(t.label(0),"****") && !strstr(t.label(0),"secret"));
-        t.input(p,KeyDown,false);
-        assert(t.input(p,KeyEnter,false)==TitleMenu::Connect);
-        t.input(p,KeyBack,false);
-        assert(t.page==TitleMenu::Home && t.code.empty());
-        t.show(TitleMenu::Closed);
+        assert(strstr(t.label(0),"****") && !strstr(t.prompt(),"secret"));
+        assert(t.activate(1)==TitleMenu::Connect);
+        t.back();
+        assert(t.page==TitleMenu::Home && t.code.empty() && t.row==1);
+        t.back();
+        assert(t.page==TitleMenu::Closed);
         t.connected=true;
-        t.input(p,KeyMenu,false);
-        assert(t.page==TitleMenu::Room && t.rows()==2);
+        t.open();
+        assert(t.page==TitleMenu::Room && t.rows()==3);
+        assert(t.activate(1)==TitleMenu::Leave);
         t.host=true;
-        assert(t.input(p,KeyEnter,false)==TitleMenu::Copy);
-        t.input(p,KeyUp,false);
-        assert(t.input(p,KeyEnter,false)==TitleMenu::Leave);
-        Hud panel;
+        assert(t.activate(0)==TitleMenu::Copy && t.activate(2)==TitleMenu::Leave);
         t.players=8;
         strcpy_s(t.roster[7],"P8 Runner");
-        panel.drawTitle(t,[&](int x,int y,int width,int height,DWORD){
-            assert(x>=0 && y>=0 && x+width<=t.width && y+height<=t.height);
-        });
+        t.activate(1);
+        assert(t.page==TitleMenu::Players && !strcmp(t.label(7),"P8 Runner"));
+        {
+            ScopedTitleScreen layout(&start,t);
+            assert(start.items[9].action==2 && !start.items[10].action);
+            for (int i=1;i<=8;++i) assert(start.items[i].y+26<start.items[i+1].y);
+        }
+        t.back();
+        assert(t.page==TitleMenu::Room && t.row==1);
+        t.back();
+        assert(t.connected && t.page==TitleMenu::Closed);
+        puts("Native lobby navigation and Start Game restoration passed");
+        for (auto page:{TitleMenu::Home,TitleMenu::Join})
+        {
+            TitleMenu pending;
+            pending.show(page);
+            if (page==TitleMenu::Join) { pending.code="secret"; pending.row=1; }
+            const std::string first=pending.label(0),prompt=pending.prompt();
+            pending.beginConnection(1000);
+            pending.busy=true;
+            assert(pending.code.empty() && pending.deferLobby(1000) && pending.deferLobby(1299));
+            assert(pending.page==page && first==pending.label(0) && prompt==pending.prompt());
+            assert(pending.activate(pending.row)==TitleMenu::None);
+            assert(pending.activate(2)==TitleMenu::Leave);
+            pending.busy=false;
+            pending.connected=true;
+            assert(!pending.deferLobby(1299) && pending.page==TitleMenu::Room && !pending.waiting);
+        }
+        TitleMenu slow;
+        slow.show(TitleMenu::Home);
+        slow.beginConnection(0xFFFFFFF0u);
+        slow.busy=true;
+        assert(slow.deferLobby(283) && !slow.deferLobby(284));
+        assert(slow.page==TitleMenu::Room && slow.activate(0)==TitleMenu::Leave);
+        puts("Fast and slow lobby transitions passed");
     }
     static constexpr int w=420,h=6000;
     static DWORD pixels[h][w];

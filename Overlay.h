@@ -173,12 +173,7 @@ public:
             view->spots->width=int(port.Width);
             view->spots->height=int(port.Height);
         }
-        if (view && view->title)
-        {
-            panel.drawTitle(*view->title,fill);
-            if (view->pointer) panel.drawPointer(*view->pointer,fill);
-        }
-        else if (main && main->page==MainMenu::Setup && view->segment && view->segment->visible)
+if (main && main->page==MainMenu::Setup && view->segment && view->segment->visible)
             panel.drawMenu(*view->segment,fill,main->grabbed);
         else if (main && main->page==MainMenu::Main && view->context)
             panel.drawMain(*main,*view->context,now,network,race,fill);

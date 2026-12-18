@@ -395,7 +395,7 @@ public:
                 const bool create=action==TitleMenu::Create;
                 if (rooms<Clipboard>(self,now,create,&t.code))
                 {
-                    t.show(TitleMenu::Room);
+                    t.beginConnection(now);
                     toggle(self);
                 }
                 else if (notice) strcpy_s(t.status,notice);
@@ -407,20 +407,22 @@ public:
             }
             if (pending && pending->finished()) finishConnect();
             if (net.online()) net.poll(now);
+            const bool wasBusy=t.busy;
             t.busy=bool(pending) || net.joining();
             t.connected=net.online() && !t.busy;
             const bool host=t.connected && net.slot==0;
-            if (host!=t.host) t.row=0;
+            if (!t.waiting && (host!=t.host || wasBusy!=t.busy)) t.row=0;
             t.host=host;
             t.players=0;
             if (!net.joining()) joinStarted=0;
+            else if (!joinStarted) joinStarted=now;
+            if (t.deferLobby(now)) return;
             if (t.busy)
             {
-                if (net.joining() && !joinStarted) joinStarted=now;
                 strcpy_s(t.status,net.joining() && net.relayQuiet(now) ? "Relay not answering" :
                     joinStarted && now-joinStarted>=10000 ? "No answer. Is the host online?" : "Connecting...");
             }
-            else if (!t.connected && t.page==TitleMenu::Room)
+            else if (!t.connected && (t.page==TitleMenu::Room || t.page==TitleMenu::Players))
             {
                 t.show(TitleMenu::Home);
                 strcpy_s(t.status,"Connection failed. Check room and relay.");
@@ -433,7 +435,8 @@ public:
             }
             else if (net.clockSkew(now)) strcpy_s(t.status,"Clocks differ. Sync Windows time.");
             else if (net.relayQuiet(now)) strcpy_s(t.status,"Relay not answering");
-            else if (!host && !net.tracks[0].active(now)) strcpy_s(t.status,"Waiting for host...");
+            else if (!host && !net.tracks[0].active(now) && now-t.requestedAt>=300)
+                strcpy_s(t.status,"Waiting for host...");
             else if (!host || now-noticeAt>=5000 || !notice || strcmp(t.status,notice)) t.status[0]=0;
             // Protocol 16 requires a valid pose even before a world exists.
             // Keep it outside the playable map and never advertise readiness.
@@ -456,6 +459,8 @@ public:
                 if (i!=net.slot && !net.tracks[i].active(now)) continue;
                 char label[16]{};
                 runnerLabel(roster,i,label);
+                // GTA interprets tildes as font commands, including in names.
+                for (auto& ch:label) if (ch=='~') ch='-';
                 sprintf_s(t.roster[t.players++],"%s%s%s",label,i ? "" : " (host)",i==net.slot ? " (you)" : "");
             }
         }

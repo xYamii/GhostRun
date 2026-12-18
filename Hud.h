@@ -106,7 +106,7 @@ struct MenuView
     const FinishFeed* feed{};
     Hotspots* spots{};
     const Pointer* pointer{};
-    const TitleMenu* title{};
+
 };
 
 class Hud
@@ -145,32 +145,6 @@ public:
     bool details{};
     // Set by the overlay while a menu is open; tests leave it empty.
     Hotspots* spots{};
-    template<class Rect>
-    void drawTitle(const TitleMenu& t,Rect rect)
-    {
-        if (!normal.init(14)) return;
-        const int x=t.x(), y=t.y();
-        if (t.page!=TitleMenu::Closed)
-        {
-            rect(0,0,t.width,t.height,0xEA09141E);
-            rect(x-12,y-48,384,324,0xFF142632);
-            normal.draw(x,y-24,t.page==TitleMenu::Room ? "GHOSTRUN   /   LOBBY" :
-                t.page==TitleMenu::Join ? "GHOSTRUN   /   JOIN" : "GHOSTRUN",mint,rect);
-            char msg[96]{};
-            strcpy_s(msg,t.status);
-            fit(normal,msg,350);
-            normal.draw(x,y+119,msg,amber,rect);
-            for (int i=0;i<t.players;++i)
-                normal.draw(x,y+140+i*17,t.roster[i],white,rect);
-        }
-        for (int i=0;i<t.rows();++i)
-        {
-            const int top=y+i*36;
-            rect(x,top,t.w(),32,i==t.row ? 0xFF245456 : 0xFF203746);
-            if (i==t.row) rect(x,top,3,32,mint);
-            normal.draw(x+14,top+16,t.label(i),white,rect);
-        }
-    }
     template<class Rect>
     void drawMenu(const SegmentMenu& menu,Rect rect,bool grabbed=false)
     {
