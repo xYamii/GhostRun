@@ -146,6 +146,21 @@ public:
     // Set by the overlay while a menu is open; tests leave it empty.
     Hotspots* spots{};
     template<class Rect>
+    void drawVersion(int width,int height,const char* text,Rect rect)
+    {
+        // SpeedrunSilentPatch starts at (10, 448-18) in GTA menu coordinates.
+        const int x=width*10/640, middle=height-height*32/448;
+        const int scale=1+height/1440;
+        const bool large=height/scale>=900;
+        Font& font=large ? clock : normal;
+        if (!font.init(large ? 17 : 14) || x+scale*(font.width(text)+1)>width) return;
+        auto span=[&](int left,int top,int w,int h,DWORD color) {
+            rect(x+scale*left,middle+scale*top,w*scale,h*scale,color);
+        };
+        font.draw(1,1,text,0xCC000000,span);
+        font.draw(0,0,text,0xDCDCDCDC,span);
+    }
+    template<class Rect>
     void drawMenu(const SegmentMenu& menu,Rect rect,bool grabbed=false)
     {
         if (!normal.init(14) || !clock.init(17)) return;

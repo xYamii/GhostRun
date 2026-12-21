@@ -48,7 +48,11 @@ class PackageTests(unittest.TestCase):
                 guide = (folder / "INSTALL.txt").read_text(encoding="utf-8")
                 self.assertNotRegex(guide.lower(), r"powershell|\.ps1")
                 self.assertIn("GhostRunPack.exe", guide)
-                self.assertIn(package.sha256((folder / "GhostRunSA.asi").read_bytes()), guide)
+                digest = package.sha256((folder / "GhostRunSA.asi").read_bytes())
+                self.assertIn(digest, guide)
+                build = f"p{package.protocol()}-{digest[:8]}"
+                self.assertIn(build, folder.name)
+                self.assertEqual(guide.splitlines()[0], f"GhostRunSA {package.version()}  {build}")
 
 
 if __name__ == "__main__":

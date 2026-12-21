@@ -1,5 +1,6 @@
 #include "Hud.h"
 #include "PauseMenu.h"
+#include "Version.h"
 #include <cassert>
 
 static void testPauseMenu()
@@ -300,6 +301,23 @@ int main()
         if (height==1) ++ink;
     };
     static Hud hud;
+    const BuildLabel fallback(nullptr,24),build(GetModuleHandleW(nullptr),24);
+    assert(strstr(fallback.text,modVersion) && strstr(fallback.text,"  p24"));
+    const size_t prefix=strlen(fallback.text);
+    assert(!strncmp(fallback.text,build.text,prefix) && build.text[prefix]=='-');
+    assert(strlen(build.text)==prefix+9 && strspn(build.text+prefix+1,"0123456789ABCDEF")==8);
+    puts(build.text);
+    for (const auto size : {SIZE{640,448},SIZE{800,600},SIZE{1280,720},SIZE{1920,1080},
+                            SIZE{2560,1440},SIZE{3840,2160}})
+    {
+        int lines=0;
+        hud.drawVersion(size.cx,size.cy,build.text,[&](int x,int y,int w,int h,DWORD) {
+            assert(x>=size.cx*10/640 && x+w<=size.cx);
+            assert(y>=size.cy*9/10 && y+h<=size.cy-size.cy*18/448);
+            ++lines;
+        });
+        assert(lines>100 && lines<131064/6);
+    }
     static Replay replay;
     Sample s{};
     s.health=100;

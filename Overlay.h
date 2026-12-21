@@ -143,6 +143,16 @@ public:
     RunnerNames names{};
     void toggleDetails() { panel.details=!panel.details; }
     bool detailsOn() const { return panel.details; }
+    void drawVersion(IDirect3DDevice9* dev,const char* text)
+    {
+        D3DVIEWPORT9 port{};
+        if (FAILED(dev->GetViewport(&port)) || port.Width<320 || port.Height<400) return;
+        count=0;
+        panel.drawVersion(int(port.Width),int(port.Height),text,[&](int x,int y,int w,int h,DWORD c) {
+            rect(int(port.X)+x,int(port.Y)+y,w,h,c);
+        });
+        submit(dev,0,false);
+    }
     void draw(IDirect3DDevice9* dev, const Replay& replay, DWORD now,
               const Sample& player, const Sample* ghost, bool hud, const Models& models,
               const char* network=nullptr, int runner=0, const char* race=nullptr,
@@ -200,6 +210,11 @@ if (main && main->page==MainMenu::Setup && view->segment && view->segment->visib
                 panel.tag(int(std::round(screen.x)),int(std::round(screen.y)),label,fill);
             }
         }
+        submit(dev,vertices,depth);
+    }
+private:
+    void submit(IDirect3DDevice9* dev,unsigned vertices,bool depth)
+    {
         if (!count && !vertices)
             return;
         IDirect3DStateBlock9* state{};

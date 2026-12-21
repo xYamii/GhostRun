@@ -4,6 +4,10 @@ Race with up to eight players in GTA San Andreas 1.0 US. Each runner plays
 their own game and sees the others as collisionless ghosts. Record runs
 offline, race on a LAN or use a relay to play with friends over the Internet.
 
+The lower left of the main menu, pause menu and GhostRun pages shows the
+release version and build ID. Compare the ID with the ZIP name or the first
+line of `INSTALL.txt` to check that everyone has the same build.
+
 ## Main-menu lobby preview
 
 On the GTA title screen, select **GhostRun** in the bottom-right corner

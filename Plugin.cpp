@@ -5,6 +5,7 @@
 #include "Overlay.h"
 #include "ReplayClothes.h"
 #include "PauseMenu.h"
+#include "Version.h"
 
 static_assert(sizeof(void*) == 4);
 
@@ -476,11 +477,20 @@ void __fastcall titleProcess(BYTE* manager,void*)
     else if (before!=TitleMenu::Closed && screen==34 && nativeEntry) selected=3;
 }
 
+void drawMenuVersion()
+{
+    IDirect3DDevice9* device{};
+    if (!ghost::readAt(0xC97C28,0,device) || !device) return;
+    static const ghost::BuildLabel build(moduleHandle,ghost::lan::protocol);
+    overlay.drawVersion(device,build.text);
+}
+
 void __fastcall titleDraw(BYTE* manager,void*)
 {
     const bool open=manager[0x15D]==1 && titleMenu.page!=ghost::TitleMenu::Closed;
     ghost::ScopedTitleScreen layout(open ? startScreen : nullptr,titleMenu);
     reinterpret_cast<NativeMenu>(0x57C290)(manager);
+    if (manager[0x5C] && (open || manager[0x15D]==34)) drawMenuVersion();
 }
 
 void __fastcall pauseProcess(BYTE* manager,void*)
@@ -554,6 +564,7 @@ void __fastcall pauseDraw(BYTE* manager,void*)
     const bool open=manager[0x15D]==1 && pauseMenu.open();
     ghost::ScopedTitleScreen layout(open ? startScreen : nullptr,pauseMenu.rows(),ghost::pauseScreen,ghost::pauseSlot);
     reinterpret_cast<NativeMenu>(0x57C290)(manager);
+    if (manager[0x5C] && (open || manager[0x15D]==ghost::pauseScreen)) drawMenuVersion();
 }
 
 void installPauseEntry()

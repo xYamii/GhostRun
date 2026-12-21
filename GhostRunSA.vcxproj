@@ -35,6 +35,7 @@
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
     </ProjectReference>
     <ClCompile Include="Plugin.cpp" />
+    <ClInclude Include="Version.h" />
     <ClInclude Include="Missions.h" />
     <ClInclude Include="Story.h" />
     <ClInclude Include="Start.h" />

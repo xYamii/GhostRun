@@ -22,6 +22,14 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest().upper()
 
 
+def version():
+    match = re.search(r'constexpr char modVersion\[\]="([\w.-]+)";',
+                      (HERE / "Version.h").read_text(encoding="utf-8"))
+    if not match:
+        raise ValueError("Release version not found in Version.h")
+    return match.group(1)
+
+
 def protocol():
     match = re.search(r"constexpr BYTE protocol=(\d+);", (HERE / "Lan.h").read_text(encoding="utf-8"))
     if not match:
@@ -88,12 +96,13 @@ Slot=1
 """
 
 
-def install_text(proto, asi_hash, with_pack):
+def install_text(release, proto, asi_hash, with_pack):
     pack_line = ("Copy V1.grpack too for all 131 checkpoints and 5 F3 replays."
                  if with_pack else
                  "This ZIP omits V1.grpack. Only the host or offline player needs it for V1 starts.")
-    return f"""GhostRunSA protocol {proto}
-==========================
+    return f"""GhostRunSA {release}  p{proto}-{asi_hash[:8]}
+
+Check this line in the lower left of the main menu or pause menu.
 
 For GTA San Andreas 1.0 US (the original, not the Definitive Edition or
 the Steam/Rockstar Launcher versions). Every player needs this same build.
@@ -216,9 +225,13 @@ GhostRunSA.asi SHA-256
 
 def build(output, include_pack):
     proto = protocol()
+    release = version()
     asi = (HERE / "build" / "Release" / "GhostRunSA.asi").read_bytes()
     if asi[:2] != b"MZ":
         raise ValueError("build/Release/GhostRunSA.asi is not a PE file")
+    if release.encode() + b"\0" not in asi:
+        raise ValueError("Rebuild GhostRunSA.asi with the current Version.h")
+    asi_hash = sha256(asi)
     files = {"GhostRunSA.asi": asi}
     if include_pack:
         pack = (HERE / "build" / "V1.grpack").read_bytes()
@@ -230,9 +243,9 @@ def build(output, include_pack):
     files["GhostRunPack.exe"] = tool
     files["GhostRunLAN.example.ini"] = EXAMPLE_INI.encode()
     files["GhostRunSA.example.ini"] = SETTINGS_INI.encode()
-    files["INSTALL.txt"] = install_text(proto, sha256(asi), include_pack).encode()
+    files["INSTALL.txt"] = install_text(release, proto, asi_hash, include_pack).encode()
 
-    name = f"GhostRunSA-p{proto}-{sha256(asi)[:8]}"
+    name = f"GhostRunSA-p{proto}-{asi_hash[:8]}"
     if not include_pack:
         name += "-no-pack"
     folder = Path(output) / name
@@ -247,7 +260,7 @@ def build(output, include_pack):
     with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED) as z:
         for file in sorted([*files, "SHA256SUMS.txt"]):
             z.write(folder / file, f"{name}/{file}")
-    print(f"Packaged {folder}\nArchive  {archive}\nASI      {sha256(asi)}")
+    print(f"Packaged {folder}\nArchive  {archive}\nASI      {asi_hash}")
     return folder
 
 

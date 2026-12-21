@@ -1,4 +1,4 @@
-# GhostRunSA · Custom packs, Host only and the GTA pause menu
+# GhostRunSA 0.0.3-alfa · Custom packs, Host only and the GTA pause menu
 
 **Protocol 24 · GTA San Andreas 1.0 US · Win32**
 
@@ -7,6 +7,12 @@ During gameplay, press **Esc** and choose **GhostRun** between **Options**
 and **Quit Game** to set up a room or change the segment.
 **F6** opens quick actions while you play. Pressing F4 alongside
 GTA's F3 replay key no longer opens a GhostRun menu during gameplay.
+
+## Checking your version
+
+The main menu, pause menu and GhostRun pages show the version and build ID
+in the lower left, above SpeedrunSilentPatch. The ID matches the ZIP name
+and the first line of `INSTALL.txt`. It stays hidden during gameplay.
 
 ## Solo runs and activity setup
 
