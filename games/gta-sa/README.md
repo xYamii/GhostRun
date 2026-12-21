@@ -13,7 +13,7 @@ line of `INSTALL.txt` to check that everyone has the same build.
 On the GTA title screen, select **GhostRun** in the bottom-right corner
 or press F4. GTA draws the entry and the GhostRun submenus. F4 also works
 when another mod occupies the fourth slot but the submenu hooks are available.
-The same actions are available from **Esc > GhostRun > Room** in gameplay.
+The same actions are available from **Esc > GhostRun** in gameplay.
 
 1. Choose **Create lobby**. Select **Name**, type a name such as
    **ALL MISSIONS RUN**, and press Enter. Ctrl+V pastes and Esc cancels an
@@ -34,7 +34,7 @@ The same actions are available from **Esc > GhostRun > Room** in gameplay.
 
 Listed sessions keep their credentials in memory. Joining a listed lobby
 does not overwrite a saved private room. To return to a listed lobby,
-browse again. Use **Create private room** and **Join with code** to keep a
+browse again. Open **Private rooms** for **Create private room** and **Join with code** to keep a
 room out of the list. Never share a room code publicly.
 
 Choose **Players**
@@ -45,7 +45,7 @@ shows the total and resets votes when the host changes the setup.
 ### Starting solo
 
 Create a room and keep **Role → Host and runner**. With no guests, the
-title lobby shows **Start solo** in the Ready row. Choose a segment, share
+title lobby shows **Start solo** as the first action. Choose a segment, share
 its save, then select **Start solo** or press **F10**. GTA loads slot 8
 automatically. After GhostRun verifies the save and the fade clears, the
 three-second countdown starts. A changed or protected slot blocks the start.
@@ -59,7 +59,7 @@ requires at least one guest.
 ### Hosting without racing
 
 After creating a room, select **Role** to switch from **Host and runner**
-to **Host only**. During gameplay use **Esc > GhostRun > Room > Role**. The host
+to **Host only**. During gameplay use **Esc > GhostRun > Lobby options > Role**. The host
 keeps P1 and can start one to seven guests. Only runners count toward
 readiness and results. The host sends no ghost or radar marker.
 
@@ -84,7 +84,7 @@ The following steps cover the built-in checkpoints and personal slots.
 1. As host, open **Segment setup**. Choose a checkpoint from the V1 pack
    or a personal save in slots 1–7. Choose the route, start and goal.
    Left and Right change values. Hold Shift for larger steps. Use
-   **Story splits** for individual missions and **Starting conditions**
+   **More settings > Story splits** for individual missions and **Starting conditions**
    for health, armour and weapons. On weapon rows Ctrl adjusts ammo by
    one, Shift by ten and both by a hundred.
 2. Select **Share save**. For **V1**, the Start checkpoint determines
@@ -108,7 +108,7 @@ The following steps cover the built-in checkpoints and personal slots.
    segment. The host chooses **Start race** or presses **F10**. Runners
    load slot 8 automatically and wait for each other. The shared reference
    follows the clock from GO. **Back to main menu** keeps the room connected.
-   **Leave room** disconnects.
+   **Leave lobby** disconnects.
 
 ### Restarting, stopping and finishing
 
@@ -129,7 +129,7 @@ The following steps cover the built-in checkpoints and personal slots.
    `V1.grpack` with 131 checkpoints and five F3 replays. The smaller
    `-no-pack` ZIP works for guests, personal saves and custom packs.
 2. Set your name in `GhostRunSA.ini`. Start GTA as usual and load a save.
-   Open **Esc > GhostRun > Room** in gameplay. Try **Demo room** on a fresh install, or have
+   Open **Esc > GhostRun** in gameplay. Try **Demo room** on a fresh install, or have
    one player choose **Create lobby**. Guests choose **Browse lobbies**.
    For Internet browsing, everyone should
    [configure the same relay](#rooms-from-inside-the-game-no-python) first.
@@ -148,10 +148,24 @@ call site disables the plugin. Networking starts from the title lobby or pause m
 ## Controls
 
 During gameplay press **Esc** and choose **GhostRun** just above **Quit Game**.
-**Room** contains Create, Join,
-Reconnect, Demo, Copy room code, Players, Role and Leave. The main GhostRun page
-has Segment setup, save preparation, results, replay export, HUD and Details.
-Hosts can start, reset and stop races here. Rows appear when available.
+The first page shows the race controls for your role. Hosts can start,
+reset or stop a race. Guests can ready up once synced and review the
+segment. Select **Players** for the full roster. **Lobby options** has
+role, private invitations and Leave lobby. **Ghost and display** has
+replay export, HUD and Details.
+
+### Finding a mission
+
+In **Segment setup** or **Practice segment**, choose **Start** or
+**Finish**. Select **Search**, type a mission name or number, then
+press Enter to browse matches. Select a result with Enter. Left and
+Right change pages. Esc cancels an edit or goes back. Choosing a start
+after the finish also moves the finish forward and vice versa.
+
+**More settings** groups split order, starting conditions and the
+title menu's reference ghost. If custom splits control the finish,
+choose **Story splits > Use story order** to restore range selection.
+Side activities keep their **Save** and **Goal** controls.
 
 **F6** opens a quick menu during gameplay. Use it for ready and start,
 manual finish, reset, stop, results, recording, playback and HUD visibility.
@@ -185,10 +199,10 @@ F6 closes the table. Use **Show results** until the next GO or a new connection.
 
 ## Ghosts and rooms
 
-With no GhostRunLAN.ini beside the ASI, Esc > GhostRun > Room > Demo room starts a private
+With no GhostRunLAN.ini beside the ASI, Esc > GhostRun > Private rooms > Demo room starts a private
 one-PC test on 127.0.0.1. Walk or drive and
 look four world units east for P2. Both players use real encrypted UDP
-sockets. Esc > GhostRun > Room > Leave room disconnects. F6 > HUD hides tags and the HUD;
+sockets. Esc > GhostRun > Lobby options > Leave lobby disconnects. F6 > HUD hides tags and the HUD;
 Details toggles debug details.
 
 Other players in the same interior show as small coloured arrows on the
@@ -238,14 +252,14 @@ listed on the relay for up to 12 seconds. Refresh to see the current list.
 
 ### Private rooms with codes
 
-1. In gameplay the host chooses **Esc > GhostRun > Room > Create private room**. A new room replaces your previous one. The plugin
+1. In gameplay the host chooses **Esc > GhostRun > Private rooms > Create private room**. A new room replaces your previous one. The plugin
    creates a new room, saves your GhostRunLAN.ini and
    GhostRunRoomCode.txt, copies the room code (`GR2-…`) to the clipboard
    and starts hosting. **Copy room code** copies it again later.
 2. Paste the room code to your friends, for example in a private group
    chat. Everyone with the code can join, so treat it like a password.
 3. **Guest:** copy the room code, go into gameplay while disconnected,
-   open **Esc > GhostRun > Room** and choose **Join with code**. The host (or the
+   open **Esc > GhostRun > Private rooms** and choose **Join with code**. The host (or the
    relay) gives you the next free seat; the HUD shows JOINING ROOM until
    then. Up to seven guests.
 
@@ -254,7 +268,7 @@ outgoing connections to the relay. Creating a new room replaces your
 GhostRunLAN.ini, and the old code stops working. room.py still makes
 per-seat INIs when you want each guest to hold only their own key.
 Relay names are looked up in the background while connecting; the HUD
-shows CONNECTING... and Esc > GhostRun > Room > Cancel connecting stops a slow lookup.
+shows CONNECTING... and Esc > GhostRun > Cancel connecting stops a slow lookup.
 **Reconnect to last room** uses the room you last created or joined.
 
 Packets older or newer than 10 s are refused, so all PCs need roughly
@@ -288,14 +302,14 @@ show as P1 to P8.
 2. Give each guest only their own guest-N/GhostRunLAN.ini in private.
    Each guest puts that file beside their ASI. Slot 0 displays as P1,
    guest-1 as P2 and so on. Never share the whole room folder.
-3. Load into gameplay, then choose Esc > GhostRun > Room > Reconnect to last room on each PC. The host listens on
+3. Load into gameplay, then choose Esc > GhostRun > Private rooms > Reconnect to last room on each PC. The host listens on
    the chosen address at UDP 29570 by default. Change it with --port.
    Keep the PCs' clocks within ten seconds of one another. The host
    must keep GTA running. Leaving or losing focus
    for two seconds can cause a runner to disappear until updates resume.
 4. Check the online count. Runners appear within 300 m in the
    same area. Try vehicle entry, F1 playback, leaving and rejoining.
-   Esc > GhostRun > Room > Leave room leaves. Rename or move the INI while disconnected to use the demo.
+   Esc > GhostRun > Lobby options > Leave lobby leaves. Rename or move the INI while disconnected to use the demo.
 
 Use a fresh room for each group. Configuration files contain bearer keys.
 Each guest has a distinct AES-256-GCM key shared with the host. The host
@@ -346,7 +360,7 @@ guest credentials separately. Game traffic uses AES-256-GCM.
    whatever they have, and one room can mix both, because the relay
    routes by token, not address.
 
-3. Hand out the INIs exactly as for LAN rooms and choose Esc > GhostRun > Room > Reconnect to last room in gameplay.
+3. Hand out the INIs exactly as for LAN rooms and choose Esc > GhostRun > Private rooms > Reconnect to last room in gameplay.
    The host announces the room to the relay about once a second.
 
 Relay access uses separate 128-bit tokens in the INIs. The room ID commits
@@ -399,11 +413,10 @@ The replay is installed when preparing the start. Reaching a later split
 does not switch the file. Other starts leave the current local F3 file
 in place and never attach it to the shared save.
 
-1. Open **Esc > GhostRun > Segment setup**. Offline players and hosts
+1. Open **Esc > GhostRun > Segment setup** or **Practice segment** offline. Offline players and hosts
    can edit the route, first checkpoint and finish. Up/Down selects a row,
    Left/Right changes it and Shift jumps ten entries.
-2. Select **Share V1 and prepare slot 8** as host or **Apply and prepare
-   slot 8** offline. Guests automatically receive the selected save and
+2. Select **Share segment** as host or **Prepare slot 8** offline. Guests automatically receive the selected save and
    any included replay. Sharing clears readiness. Back discards unapplied changes.
 3. GhostRunSA creates slot 8 if empty. It replaces only a known V1
    checkpoint or an unchanged custom copy it previously prepared.
@@ -475,7 +488,7 @@ The plugin leaves the source alone and uses slot 8 for practice.
    Segment setup**. On the **Save** row, choose a slot number. Choose a Route and Goal
    or the first and last story missions. These mission numbers tell the
    timer what to expect. They do not unlock missions or change the spawn.
-2. The host presses Enter on **Share my save and prepare slot 8** to
+2. The host presses Enter on **Share segment** to
    prepare slot 8 and offer a snapshot to the room. Offline practice
    prepares slot 8 without sharing. A new connection clears custom
    selections. Reapply to share a newer version. After joining or leaving
@@ -500,7 +513,7 @@ Replacing slot 8 yourself can cause the next preparation to be blocked.
 ## Pick individual story splits
 
 Open **Esc > GhostRun > Segment setup**, choose Main or Satchel and
-pick the starting save. Open **Story splits** to see the timed missions
+pick the starting save. Open **More settings > Story splits** to see the timed missions
 in the current range. Guests can browse the host's list. The host or
 an offline player can edit it before a race.
 
@@ -564,7 +577,7 @@ independently for each runner. The demo P2 repeats P1's progress.
 An amber **+s.mmm** beside a split is that runner's gap to the fastest
 time seen at the same split this race. Each PC builds this from the
 updates it receives, so a split missed during a network gap shows none.
-The host can reset with F6 > Reset race. Esc > GhostRun > Details shows the observed mission
+The host can reset with F6 > Reset race. Esc > GhostRun > Ghost and display > Details shows the observed mission
 script and last pass key while tracking a route.
 
 The 84 entries in Story.h pair mission threads with GTA's latest
@@ -598,10 +611,10 @@ the steps in order. Skipping one can leave the tracker waiting.
 
 ## Starting conditions
 
-Choose **Starting conditions** in Segment setup. Return to setup to apply the checkpoint. **Offline**, custom settings apply once
+Choose **More settings > Starting conditions** in Segment setup. Return to setup to apply the checkpoint. **Offline**, custom settings apply once
 when the slot 8 fade clears. **Online**, including the one-PC demo,
 settings apply once at GO. Press F9 to ready and F10 to start as host.
-Esc > GhostRun > Details shows live HP, armour and total ammo when holding a supported
+Esc > GhostRun > Ghost and display > Details shows live HP, armour and total ammo when holding a supported
 firearm.
 
 Original preserves the current game value. Left and Right cycle values.
@@ -671,7 +684,7 @@ game may temporarily disappear from other players' screens.
 
 ## Local recording
 
-To share a reference, stop recording and select **Esc > GhostRun > Save reference
+To share a reference, stop recording and select **Esc > GhostRun > Ghost and display > Save reference
 replay**. This creates a timestamped `GhostRun-YYYYMMDD-HHMMSS.grr` beside
 the ASI. Select it in the title lobby on a later launch. Exported takes
 retain movement, orientation, vehicle and timing data. Shared playback uses
@@ -703,7 +716,7 @@ The guard now runs silently. Check repeated F1
 entry and exit, CJ's appearance, and control after returning to play.
 Removing the ASI with the game closed disables the workaround.
 
-Walk away from the starting point before playback. Turn on Esc > GhostRun > Details and watch the diagnostic HUD
+Walk away from the starting point before playback. Turn on Esc > GhostRun > Ghost and display > Details and watch the diagnostic HUD
 line while the recorded runner is on screen.
 
 - MESH means the preview submitted translucent geometry with depth testing.

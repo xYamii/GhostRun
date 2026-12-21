@@ -251,7 +251,7 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         fill(host,1,"friends only");
         host.activate(3);
         for (int n=0;n<1000 && !host.host;++n) { Sleep(5); t+=10; menuStep(hostGame,host); }
-        assert(host.host && !strcmp(host.label(0),"ALL MISSIONS RUN") && host.activate(0)==TitleMenu::None);
+        assert(host.host && strstr(host.roomSummary,"ALL MISSIONS RUN") && !strstr(host.label(0),"code"));
         guest.show(TitleMenu::Home);
         guest.activate(1);
         auto pump=[&] {
@@ -456,7 +456,7 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     }
     assert(hostGame.feed.results && hostGame.feed.lineCount==1 && hostGame.feed.lines[0].slot==runner);
     assert(strstr(host.roster[1],"00:00.") && strstr(host.readiness,"Race over"));
-    assert(!host.racing && !host.running && host.activate(2)==TitleMenu::Edit);
+    assert(!host.racing && !host.running && host.activate(1)==TitleMenu::Edit);
     assert(!guestGame.context(replay,true,false).racing && !guestGame.frozen(t));
     t+=50;
     menuStep(hostGame,host,TitleMenu::Edit);
@@ -541,7 +541,7 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         menuStep(hostGame,host);
         menuStep(guestGame,guest,n==3 ? TitleMenu::ToggleReady : TitleMenu::None);
     }
-    assert(host.canStart && guest.ready && host.activate(4)==TitleMenu::Start);
+    assert(host.canStart && guest.ready && host.activate(0)==TitleMenu::Start);
     t+=50;
     menuStep(hostGame,host,TitleMenu::Start);
     menuStep(guestGame,guest);
@@ -720,7 +720,7 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     auto solo=[&](bool cancel,bool match) {
         host.show(TitleMenu::Room);
         title();
-        assert(host.activate(4)==TitleMenu::Solo);
+        assert(host.activate(0)==TitleMenu::Solo);
         title(TitleMenu::Solo);
         assert(host.page==TitleMenu::Closed && !host.racing);
         assert(hostGame.takeLoadRequest() && !hostGame.takeLoadRequest());

@@ -3,7 +3,7 @@
 GhostRun brings synchronized races, live ghosts and split comparisons to
 single-player games. **San Andreas 1.0 US** is the first playable integration.
 
-[GhostRunSA player guide](games/gta-sa/README.md) | [0.0.5-alfa release notes](games/gta-sa/RELEASE_NOTES.md) | [Adding a game](core/README.md)
+[GhostRunSA player guide](games/gta-sa/README.md) | [0.0.6-alfa release notes](games/gta-sa/RELEASE_NOTES.md) | [Adding a game](core/README.md)
 
 ## Build
 

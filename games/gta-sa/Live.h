@@ -436,6 +436,9 @@ class Live : private RoomFiles
         const bool host=net.slot==0;
         t.players=0;
         int votes=0,syncedPlayers=0,runners=0,inWorld=0;
+        bool hostReady=false,organizing=false;
+        char preview[36]{};
+        strcpy_s(t.lobbyName,lobbyName);
         for (int i=0;i<capacity;++i)
         {
             if (i!=net.slot && !net.tracks[i].active(now)) continue;
@@ -454,7 +457,14 @@ class Live : private RoomFiles
                 (i==net.slot || now-net.tracks[i].arrived<500);
             if (current && !organizer) ++syncedPlayers;
             const bool ready=current && vote.ready;
+            if (!i) { hostReady=ready; organizing=organizer; }
             if (ready) ++votes;
+            if (t.players<2)
+            {
+                if (t.players) strcat_s(preview,", ");
+                strcat_s(preview,label);
+                if (ready && !t.running) strcat_s(preview,"+");
+            }
             auto& row=t.roster[t.players++];
             sprintf_s(row,"%s%s%s%s",label,organizer ? " (host only)" : i ? "" : " (host)",
                 i==net.slot ? " (you)" : "",ready && !t.running ? " +" : "");
@@ -483,6 +493,22 @@ class Live : private RoomFiles
                 }
             }
         }
+        sprintf_s(t.playerSummary,"Players   %d/8   %.30s%s",t.players,preview,t.players>2 ? "..." : "");
+        const auto& plan=menu.selected;
+        const char* action=host ? "Segment setup" : "View segment";
+        if (!plan.first) strcpy_s(t.segmentSummary,action);
+        else if (plan.activity) sprintf_s(t.segmentSummary,"%s   %.24s",action,goals[plan.activity].name);
+        else if (plan.order.count) sprintf_s(t.segmentSummary,"%s   %d splits",action,plan.order.count);
+        else sprintf_s(t.segmentSummary,"%s   %03d - %03d",action,plan.first,plan.last);
+        // For an automatic start the host starts with F10 instead of voting.
+        const bool guestsOnly=plan.first && !organizing && t.players>1;
+        const char* heading=*lobbyName ? lobbyName : host ? "Hosting" : "Joined";
+        if (plan.first && !organizing && t.players==1 && host)
+            sprintf_s(t.roomSummary,"%s   Solo",heading);
+        else sprintf_s(t.roomSummary,"%s   %d/%d %s",heading,votes-int(guestsOnly && hostReady),
+            runners-int(guestsOnly),guestsOnly ? "guests ready" : "ready");
+        t.showRoomSummary=!lobby.active() && !launch.mask && !(hostOnly && (!runners || (feed.results && launch.stopped && !votes))) &&
+            (!plan.first || menu.confirmed);
         if (hostOnly && feed.results && launch.stopped && !votes && !lobby.active()) strcpy_s(t.readiness,"Race over. See Players for times.");
         else if (hostOnly && lobby.active()) strcpy_s(t.readiness,lobby.label());
         else if (hostOnly && !runners) strcpy_s(t.readiness,"For solo, choose Host and runner");
@@ -744,7 +770,12 @@ public:
     void pausePlayers(DWORD now,TitleMenu& t,const RunnerNames& roster) const
     {
         t.players=0;
-        if (!net.online() || net.joining()) return;
+        if (!net.online() || net.joining())
+        {
+            t.playerSummary[0]=t.roomSummary[0]=t.segmentSummary[0]=0;
+            t.showRoomSummary=false;
+            return;
+        }
         t.running=lobby.inRace();
         listPlayers(now,t,roster,outgoing);
     }

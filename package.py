@@ -123,7 +123,7 @@ Install by hand
 The old GhostRunSA.v1 file is no longer used. Keep it with your backup.
 To restore an older build, close GTA and copy your backup files back.
 To uninstall, close GTA and remove GhostRunSA.asi. Keep your saves and INIs.
-For a network test, choose Esc > GhostRun > Room > Demo room during
+For a network test, choose Esc > GhostRun > Private rooms > Demo room during
 gameplay. Resume to see a simulated P2. Choose Leave room to stop.
 
 Solo runs
@@ -161,13 +161,13 @@ after backup on all PCs, including the host. Without it, local replay.rep
 is untouched and never attached to the entry. Only load trusted packs.
 
 Hosting without racing
-Select Role in the lobby or Esc > GhostRun > Room. Choose Host only and share the save
+Select Role in the lobby or Esc > GhostRun > Lobby options. Choose Host only and share the save
 as usual. The host can stay in the lobby. Once all runners are ready,
 choose Start race or press F10. See Players for finish times.
 This mode supports one to seven runners. Keep the host connected.
 
 Create and browse lobbies
-Open GhostRun on the title screen or Esc > GhostRun > Room in gameplay.
+Open GhostRun on the title screen or Esc > GhostRun in gameplay.
 Choose Create lobby, set Name and optionally Password, then Create lobby.
 Type or paste with Ctrl+V. Enter saves a field. Esc cancels an edit.
 Guests choose Browse lobbies. Select a lobby by name and player count.
@@ -180,7 +180,7 @@ and the server must run the updated tools/relay/relay.py. LAN discovery
 needs the same broadcast network. Open lobbies let anyone on that LAN or
 relay join and download shared files. Use a unique password for friends.
 
-To stay unlisted, use Create private room and Join with code.
+To stay unlisted, open Private rooms and use Create private room or Join with code.
 Reconnect only applies to saved private rooms.
 
 Controls
@@ -197,11 +197,13 @@ In setup, use Left / Right to change a value and Shift for larger steps.
 Satchel uses alternate V1 saves at San Fierro checkpoints 42-64.
 Taxi and other side activities use Save and Goal. On Save with V1
 selected, use Shift + Left / Right to change the activity checkpoint.
-Use Story splits to select a split, change its mission or move it.
+Choose Start or Finish, select Search and type a name or number. Enter
+shows the matches. Select a result with Enter. Left and Right change pages.
+More settings includes Story splits and starting conditions.
 
 Alternative race setup during gameplay
 1. The host chooses Esc > GhostRun > Segment setup and applies a segment.
-   To share a personal save, choose slot 1-7 and Share my save.
+   To share a personal save, choose slot 1-7 and Share segment.
 2. Guests automatically receive the selected save and any included replay.
    An unrelated or edited save in slot 8 is protected.
 3. Synced guests press F9. The host presses F10 to load the segment.

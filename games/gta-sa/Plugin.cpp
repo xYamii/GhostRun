@@ -446,7 +446,8 @@ void checkNativeLoad(BYTE* manager)
 
 // Only capture keys while a lobby field is explicitly being edited. GTA
 // would otherwise treat spaces and movement keys as native menu actions.
-bool editLobby(ghost::LobbyBrowser& browser)
+template<class Field>
+bool editField(Field& browser,bool* cancelled=nullptr)
 {
     static BYTE previous[256]{};
     static bool typing{},release{};
@@ -459,7 +460,7 @@ bool editLobby(ghost::LobbyBrowser& browser)
     keys[VK_CAPITAL]|=GetKeyState(VK_CAPITAL)&1;
     if (release)
     {
-        if (!keys[VK_ESCAPE] && !keys[VK_RETURN]) release=false;
+        if (!keys[VK_ESCAPE] && !keys[VK_RETURN] && !keys[VK_DOWN]) release=false;
         return true;
     }
     if (typing)
@@ -467,9 +468,10 @@ bool editLobby(ghost::LobbyBrowser& browser)
         for (int i=VK_BACK;i<256;++i)
         {
             if (!(keys[i]&0x80) || (previous[i]&0x80)) continue;
-            if (i==VK_RETURN || i==VK_ESCAPE)
+            if (i==VK_RETURN || i==VK_ESCAPE || (cancelled && i==VK_DOWN))
             {
-                browser.finishEdit(i==VK_RETURN);
+                if (cancelled) *cancelled=i==VK_ESCAPE;
+                browser.finishEdit(i!=VK_ESCAPE);
                 typing=false;
                 release=true;
                 return true;
@@ -497,6 +499,21 @@ bool editLobby(ghost::LobbyBrowser& browser)
     return true;
 }
 
+bool editSearch(ghost::TitleMenu& menu,int& row)
+{
+    if (menu.page!=ghost::TitleMenu::Picker) return false;
+    bool cancelled=false;
+    const bool typing=menu.picker.typing;
+    if (!editField(menu.picker,&cancelled)) return false;
+    if (typing && !menu.picker.typing)
+    {
+        if (cancelled) menu.back();
+        else menu.row=menu.picker.count ? 1 : 0;
+        row=menu.row;
+    }
+    return true;
+}
+
 void __fastcall titleProcess(BYTE* manager,void*)
 {
     using namespace ghost;
@@ -514,7 +531,13 @@ void __fastcall titleProcess(BYTE* manager,void*)
     previous=keys;
     if (screen!=1 && titleMenu.page!=TitleMenu::Closed) titleMenu.show(TitleMenu::Closed);
     const auto before=titleMenu.page;
-    if (before==TitleMenu::Directory && editLobby(titleMenu.browser)) return;
+    if (before==TitleMenu::Directory && editField(titleMenu.browser)) return;
+    if (editSearch(titleMenu,titleMenu.row))
+    {
+        lanGame.titleFrame(moduleHandle,GetTickCount(),titleMenu,TitleMenu::None);
+        selected=titleMenu.row+1;
+        return;
+    }
     activated=-1;
     {
         ScopedTitleScreen layout(before!=TitleMenu::Closed ? startScreen : nullptr,titleMenu);
@@ -587,15 +610,20 @@ void __fastcall pauseProcess(BYTE* manager,void*)
     // frontend is closed. Let GTA open it and perform normal pause setup.
     if (pauseHooks && lanGame.loadRequested() && !manager[0x5C] && !manager[0x32]) manager[0x33]=1;
     const bool before=pauseHooks && pauseMenu.open() && manager[0x5C] && screen==1;
-    if (before && pauseMenu.page==PauseMenu::Directory && editLobby(pauseMenu.form.browser))
+    if (before && ((pauseMenu.page==PauseMenu::Directory && editField(pauseMenu.form.browser)) ||
+        (pauseMenu.page==PauseMenu::Setup && editSearch(pauseMenu.form,pauseMenu.row))))
     {
+        // Keep the lobby alive while the text editor owns keyboard input.
+        lanGame.frame(moduleHandle,GetTickCount(),0,{},0,overlay,replay,hud,lan::Live::Screen::GhostRun);
+        if (lanGame.loadRequested() && dispatchLoad(manager)) return;
+        selected=pauseMenu.row+1;
         pauseMenu.build(lanGame.context(replay,hud,overlay.detailsOn()),lanGame.menu,lanGame.feed,
             lanGame.label(),lanGame.raceLabel(),GetTickCount());
         return;
     }
     activated=-1;
     {
-        ScopedTitleScreen layout(before ? startScreen : nullptr,pauseMenu.rows(),pauseScreen,pauseSlot);
+        ScopedTitleScreen layout(before ? startScreen : nullptr,pauseMenu.rows(),pauseScreen,pauseSlot,pauseMenu.page==PauseMenu::Home ? 380 : 490,pauseMenu.groupBreak());
         reinterpret_cast<NativeMenu>(0x57B440)(manager);
     }
     if (!pauseHooks) return;
@@ -644,7 +672,7 @@ void __fastcall pauseProcess(BYTE* manager,void*)
     }
     if (pauseMenu.page==PauseMenu::Directory)
     {
-        if (lanGame.browseFrame(moduleHandle,pauseMenu.form.browser)) pauseMenu.show(PauseMenu::Room);
+        if (lanGame.browseFrame(moduleHandle,pauseMenu.form.browser)) pauseMenu.show(PauseMenu::Home);
         else pauseMenu.row=pauseMenu.form.browser.row;
     }
     if (command&CmdHud) hud=!hud;
@@ -662,7 +690,8 @@ void __fastcall pauseProcess(BYTE* manager,void*)
         return;
     }
     if (!pauseMenu.open()) return;
-    if (pauseMenu.page==PauseMenu::Players) lanGame.pausePlayers(now,pauseMenu.form,overlay.names);
+    if (pauseMenu.page==PauseMenu::Home || pauseMenu.page==PauseMenu::Players)
+        lanGame.pausePlayers(now,pauseMenu.form,overlay.names);
     pauseMenu.build(lanGame.context(replay,hud,overlay.detailsOn()),lanGame.menu,lanGame.feed,
         lanGame.label(),lanGame.raceLabel(),now);
     if (screen!=1) switchScreen(manager,1);
@@ -672,7 +701,8 @@ void __fastcall pauseProcess(BYTE* manager,void*)
 void __fastcall pauseDraw(BYTE* manager,void*)
 {
     const bool open=manager[0x15D]==1 && pauseMenu.open();
-    ghost::ScopedTitleScreen layout(open ? startScreen : nullptr,pauseMenu.rows(),ghost::pauseScreen,ghost::pauseSlot);
+    ghost::ScopedTitleScreen layout(open ? startScreen : nullptr,pauseMenu.rows(),ghost::pauseScreen,ghost::pauseSlot,
+        pauseMenu.page==ghost::PauseMenu::Home ? 380 : 490,pauseMenu.groupBreak());
     reinterpret_cast<NativeMenu>(0x57C290)(manager);
     if (manager[0x5C] && (open || manager[0x15D]==ghost::pauseScreen)) drawMenuVersion();
 }

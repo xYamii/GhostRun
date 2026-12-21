@@ -1,3 +1,18 @@
+# GhostRunSA 0.0.6-alfa | Native menus and mission search
+
+**Protocol 25 | GTA San Andreas 1.0 US | Win32**
+
+- The main and pause menus put the actions for your role first.
+  Players shows a short roster. Open it for all eight seats.
+- Choose **Start** or **Finish** in segment setup. Select **Search**,
+  type a name or checkpoint number and press Enter. Pick a result or
+  page through the list with Left and Right.
+- **More settings** groups story splits, loadout and the title menu's
+  reference ghost. Side activities still use Save and Goal.
+- Find private invitations under **Private rooms**. In the pause menu,
+  **Lobby options** groups role and leave controls. **Ghost and display**
+  contains export and HUD options. F6 and the racing HUD are unchanged.
+
 # GhostRunSA 0.0.5-alfa | Lobby browser
 
 **Protocol 25 | GTA San Andreas 1.0 US | Win32**

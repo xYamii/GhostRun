@@ -483,6 +483,15 @@ struct SegmentMenu
             (f==2 && draft.order.count) || (f==orderField && !hasOrder());
     }
 
+    void setCheckpoint(int target,int number)
+    {
+        if (guest || locked || draft.activity || (target!=1 && target!=2) || skipped(target)) return;
+        const BYTE id=BYTE(std::clamp(number,2,109));
+        if (target==1) { draft.first=id; if (draft.last<id) draft.last=id; }
+        else { draft.last=id; if (draft.first>id) draft.first=id; }
+        result=saves::Result::None;
+    }
+
     const char* orderWarning() const
     {
         const auto& list=draft.order;
@@ -645,12 +654,7 @@ struct SegmentMenu
                 value=BYTE(std::clamp(next,1,int(goals[draft.activity].maximum)));
                 return;
             }
-            value=BYTE(next<2 ? 2 : next>109 ? 109 : next);
-            if (draft.first>draft.last)
-            {
-                if (field==1) draft.last=draft.first;
-                else draft.first=draft.last;
-            }
+            setCheckpoint(field,next);
         }
     }
 

@@ -1,5 +1,5 @@
 #pragma once
-#include "Menu.h"
+#include "MissionPicker.h"
 #include "core/ui/LobbyBrowser.h"
 #include <string>
 #include <vector>
@@ -30,10 +30,14 @@ inline bool titleMouseColumn(int x,int width)
 
 struct TitleMenu
 {
-    enum Page { Closed, Home, Join, Room, Players, Directory, Setup, ConditionsPage, OrderPage };
+    enum Page { Closed, Home, Private, Join, Room, Players, Directory, Setup, Advanced, Picker, ConditionsPage, OrderPage };
     enum Action { None, Create, Paste, Connect, Copy, Leave, ToggleReady, Edit, Publish, Retry,
                   ToggleRole, Start, Reset, Stop, Solo };
     LobbyBrowser browser;
+    MissionPicker picker;
+    bool allowGhost=true;
+    char playerSummary[64]{},segmentSummary[64]{},roomSummary[80]{};
+    bool showRoomSummary{};
     char lobbyName[25]{};
     SegmentMenu editor{};
     bool dirty{},edited{},retry{},hasReference{};
@@ -63,7 +67,8 @@ struct TitleMenu
     void show(Page next)
     {
         clearCode();
-        if (next!=Directory) browser.close();
+        if (next!=Directory && browser.open()) browser.close();
+        if (next!=Picker) picker.typing=false;
         waiting=false;
         page=next;
         row=0;
@@ -91,6 +96,47 @@ struct TitleMenu
         return false;
     }
     void open() { show(connected || busy ? Room : Home); }
+    enum RoomItem { RaceAction, SegmentAction, PlayersAction, RoleAction, CopyAction, StopAction, LeaveAction };
+    int roomItems(RoomItem* items=nullptr) const
+    {
+        int n=0;
+        auto add=[&](RoomItem item) { if (items) items[n]=item; ++n; };
+        if (busy) { add(LeaveAction); return n; }
+        if (!racing || host) add(RaceAction);
+        if (host && restartable()) add(StopAction);
+        if (!host || (!racing && !preparing)) add(SegmentAction);
+        add(PlayersAction);
+        if (host && !racing && !preparing) add(RoleAction);
+        if (host && !*lobbyName && !racing && !preparing) add(CopyAction);
+        add(LeaveAction);
+        return n;
+    }
+    RoomItem roomItem(int i) const
+    {
+        RoomItem items[6]{};
+        const int n=roomItems(items);
+        return i>=0 && i<n ? items[i] : LeaveAction;
+    }
+    const char* roomLabel(int i) const
+    {
+        switch (roomItem(i))
+        {
+        case LeaveAction: return busy ? "Cancel connection" : "Leave lobby";
+        case PlayersAction: return *playerSummary ? playerSummary : "Players";
+        case SegmentAction:
+            if (!host && retry) return "Retry download";
+            return *segmentSummary ? segmentSummary : host ? "Segment setup" : "View segment";
+        case RoleAction: return hostOnly ? "Role   Host only" : "Role   Host and runner";
+        case CopyAction: return "Copy room code";
+        case StopAction: return "Stop race";
+        case RaceAction:
+            if (solo()) return "Start solo   F10";
+            if (host && (preparing || racing)) return restartable() ? "Reset race" : "Stop race";
+            if (startRow()) return canStart ? "Start race   F10" : "Waiting for runners";
+            return ready ? "Unready" : canReady ? "Ready" : "Waiting for sync";
+        }
+        return "";
+    }
     void back()
     {
         if (page==Directory)
@@ -99,106 +145,163 @@ struct TitleMenu
             if (!browser.open()) show(Home);
             else row=browser.row;
         }
-        else if (page==Join) { show(Home); row=3; }
-        else if (page==Players) { show(Room); row=host ? 1 : 0; }
-        else if (page==Setup) { show(Room); row=host ? 2 : 1; }
+        else if (page==Join) { show(Private); row=1; }
+        else if (page==Private) { show(Home); row=2; }
+        else if (page==Players)
+        {
+            show(Room);
+            for (int i=0;i<rows()-1;++i) if (roomItem(i)==PlayersAction) row=i;
+        }
+        else if (page==Setup) { show(Room); row=racing && !host ? 0 : 1; }
+        else if (page==Picker) { show(Setup); row=picker.field; }
+        else if (page==Advanced) { show(Setup); row=editor.draft.activity ? 3 : 4; }
         else if (page==ConditionsPage || page==OrderPage)
         {
-            const int previous=editor.draft.activity ? 3 : page==ConditionsPage ? 5 : 4;
-            show(Setup);
+            const int previous=page==OrderPage || editor.draft.activity ? 0 : 1;
+            show(Advanced);
             row=previous;
         }
         else show(Closed);
     }
-    // Both native menus use the same visible rows. Activities skip the
-    // story Start and Story splits entries, including their input targets.
+    // Both frontends share the setup fields. Activities have Goal in
+    // place of Start / Finish. Advanced controls live one level deeper.
     int setupItem(int i) const
     {
-        if (page!=Setup || !editor.draft.activity || i<2) return i;
-        return i==2 ? 3 : i+2;
+        if (page==Advanced) return i+4+int(editor.draft.activity!=0);
+        if (page!=Setup) return i;
+        if (editor.draft.activity && i>=2) ++i;
+        return i==4 ? 8 : i==5 ? 7 : i;
     }
     int rows() const
     {
         if (page==Closed) return 0;
-        if (page==Home) return 5;
+        if (page==Home) return 4;
         if (page==Directory) return browser.rows();
         if (page==Players) return players+1;
-        if (page==Room) return busy ? 2 : host ? (restartable() ? 8 : 7) : 5;
-        if (page==Setup) return (host ? 9 : 8)-(editor.draft.activity ? 2 : 0);
+        if (page==Room) return roomItems()+1;
+        if (page==Setup) return 6+int(host)-int(editor.draft.activity!=0);
+        if (page==Advanced) return 2+int(!editor.draft.activity)+int(allowGhost);
+        if (page==Picker) return picker.rows();
         if (page==ConditionsPage || page==OrderPage) return 9;
         return 3;
+    }
+    // Extra space before secondary actions on sparse native pages.
+    int groupBreak() const
+    {
+        if (page==Room && !busy) return rows()-2;
+        if (page==Home) return 2;
+        if (page==Setup) return editor.draft.activity ? 3 : 4;
+        if (page==Picker) return 1;
+        return 0;
     }
     const char* heading() const
     {
         if (page==Directory) return browser.heading();
-        if (page==Setup) return "Segment";
+        if (page==Private) return "Private rooms";
+        if (page==Join) return "Join with code";
+        if (page==Setup) return host ? "Segment setup" : "Race segment";
+        if (page==Picker) return picker.field==2 ? "Start mission" : "Finish mission";
+        if (page==Advanced) return "More settings";
         if (page==ConditionsPage) return "Loadout";
-        if (page==OrderPage) return "Splits";
+        if (page==OrderPage) return "Story splits";
         return page==Players ? "Players" : page==Room ? "Lobby" : "GhostRun";
+    }
+    const char* setupHint() const
+    {
+        if (page==Picker) return picker.hint;
+        if (page==Advanced)
+        {
+            if (row==rows()-1) return "Return to the segment.";
+            if (setupItem(row)==4) return host ? "Review or reorder individual mission splits." : "Review the host's mission splits.";
+            if (setupItem(row)==5) return "Set starting health, armour and weapons.";
+            return "Choose a recorded ghost with left and right.";
+        }
+        if (page==OrderPage && editor.orderWarning()) return editor.orderWarning();
+        if (!host) return "The host chooses the segment and starting conditions.";
+        if (page!=Setup) return "Use left and right to change a value. Hold Shift for larger steps.";
+        if (row==rows()-1) return "Return to the lobby.";
+        const int field=setupItem(row);
+        if (field==8) return editor.draft.activity ? "Adjust health, armour and weapons." : "Edit split order, health, armour and weapons.";
+        if (field==2 || (field==3 && !editor.draft.activity))
+            return editor.skipped(field-1) ? "Custom splits control this field. Use More settings to reset the order." :
+                "Press Enter to search by mission name or number.";
+        if (field==7) return editor.draft.source==packSource ? "Share this pack entry and its included files." :
+            editor.draft.source ? "Share this save and your current F3 replay." :
+            v1Replay(editor.draft.first) ? "This checkpoint includes an F3 replay." : "Share this checkpoint with the lobby.";
+        if (!field && editor.draft.activity && !editor.draft.source) return "Shift + left / right changes the V1 save.";
+        if (!field) return "Left for packs, right for personal save slots.";
+        if (field==1 && editor.draft.satchel) return "Alternate San Fierro saves for V1 checkpoints 42-64.";
+        return "Use left and right to change the selection.";
     }
     const char* prompt() const
     {
         if (page==Directory) return browser.hint();
-        if (page==Players) return hostOnly && running ? "Finish times appear next to each runner" : "A plus marks a ready player";
         if (*status) return status;
-        if (page==Home) return row>=2 && row<=3 ? "Private rooms stay out of the lobby list." : "Create or browse lobbies";
-        if (page==Room && solo() && row==4)
-            return soloSlot ? "Load the selected save and start the countdown" : "Choose a game, then press F10 in gameplay";
-        if (page==Join) return code.empty() && !waiting ? "Trusted rooms only. Shared files download automatically." : "Joining accepts automatic save and replay downloads";
-        if (page==Setup && host && editor.draft.source==packSource)
-            return editor.packed() && editor.packed()->native ? "Uses the pack's replay.rep for F3" :
-                "No F3 replay shared. Local replay.rep stays in place.";
-        if (page==Setup && !row && host && editor.draft.activity && !editor.draft.source)
-            return "Shift + Left / Right to choose a V1 save";
-        if (page==Setup && row==1 && editor.draft.satchel)
-            return "Alternate San Fierro saves for V1 checkpoints 42-64";
-        if (page==Setup && setupItem(row)==7 && host)
-            return editor.draft.source ? "Includes the current replay.rep if present" :
-                v1Replay(editor.draft.first) ? "Includes the V1 replay for F3" : "No F3 replay for this start";
-        if (page==Setup && !row && host && editor.packs && !editor.packs->empty())
-            return "Left from V1 for custom packs";
-        if (page==Setup || page==ConditionsPage || page==OrderPage)
-            return !host ? "Host setup" : "Left and right to change. Shift for larger steps.";
+        if (page==Private) return "Private rooms stay out of the public list.";
+        if (page==Home) return "Host a race or find a lobby on your network.";
+        if (page==Join) return "Only join trusted hosts. Shared saves and replays download automatically.";
+        if (page>=Setup) return setupHint();
+        if (page==Players) return "A plus marks a ready player.";
         if (*progress) return progress;
+        if (page==Room && !busy && row<rows()-1)
+        {
+            switch (roomItem(row))
+            {
+            case RoleAction: return "Host only starts races without taking part.";
+            case CopyAction: return "Copy the private invite to the clipboard.";
+            case LeaveAction: return "Disconnect from this lobby.";
+            case SegmentAction: return host ? "Choose a save and the missions to race." : "Review the host's route and settings.";
+            case StopAction: return "Release everyone to free roam and keep the lobby open.";
+            default: break;
+            }
+        }
+        if (page==Room && solo() && !row && !*lobbyName)
+            return soloSlot ? "Load the selected save and start the countdown." : "Choose a game, then press F10 in gameplay.";
+        if (showRoomSummary && !running && !preparing) return roomSummary;
         if (*readiness) return readiness;
         return host ? "You are hosting this room" : "You are in the room";
     }
     const char* label(int i) const
     {
         if (i<0 || i>=rows()) return "";
-        if (i==rows()-1) return page==Room ? "Back to main menu" : "Back";
-        if (page==Home) return i==0 ? "Create lobby" : i==1 ? "Browse lobbies" :
-            i==2 ? "Create private room" : "Join with code";
+        if (i==rows()-1) return page==Room || page==Home ? "Main menu" : "Back";
+        if (page==Home) return i==0 ? "Create lobby" : i==1 ? "Browse lobbies" : "Private rooms";
+        if (page==Private) return i ? "Join with code" : "Create private room";
         if (page==Directory) return browser.label(i);
         if (page==Join) return i ? "Join room" : code.empty() && !waiting ? "Paste room code" : "Room code   ********";
         if (page==Players) return roster[i];
-        if (page==Setup || page==ConditionsPage || page==OrderPage) return setupRows[setupItem(i)];
-        if (busy) return "Cancel connection";
-        if (host && !i) return *lobbyName ? lobbyName : "Copy room code";
-        if (host && i==2) return racing ? "Segment setup (locked)" : "Segment setup";
-        if (host && i==3) return hostOnly ? "Role   Host only" : "Role   Host and runner";
-        if (solo() && i==4) return "Start solo   F10";
-        if (restartable() && i==5) return "Stop race";
-        if (startRow() && i==4)
-            return racing ? (restartable() ? "Reset race" : "Stop race") :
-                preparing ? "Stop race" : canStart ? "Start race   F10" : "Waiting for runners";
-        if (!host && i==1) return retry ? "Retry download" : "View segment";
-        if (i==rows()-3) return ready ? "Unready" : canReady ? "Ready" : "Ready (unavailable)";
-        return i==rows()-2 ? "Leave room" : "Players";
+        if (page==Picker) return picker.label(i);
+        if (page>=Setup) return setupRows[setupItem(i)];
+        return roomLabel(i);
+    }
+    void chooseMission(int i)
+    {
+        if (!host || editor.skipped(picker.field-1)) { back(); return; }
+        if (!i) { picker.typing=true; picker.describe(); return; }
+        if (i>picker.visible()) { picker.turn(1); row=1; return; }
+        if (i<1) return;
+        const auto old=editor.draft;
+        editor.setCheckpoint(picker.field-1,picker.matches[picker.first+i-1]);
+        if (!(old==editor.draft)) dirty=edited=true;
+        back();
     }
     void adjust(int i,int direction,bool fast,bool ctrl=false)
     {
         if (i<0 || i>=rows()-1) return;
+        if (page==Picker) { picker.turn(direction); row=picker.visible() ? 1 : 0; return; }
+        if (page==Setup && setupItem(i)==7) return;
         i=setupItem(i);
         const auto previous=editor.draft;
         const auto previousChoice=editor.choice;
         const int oldReference=reference;
         const unsigned flags=(fast ? SegmentMenu::Fast : 0)|(ctrl ? SegmentMenu::Ctrl : 0);
-        if (page==Setup && i==5) { show(ConditionsPage); return; }
-        if (page==Setup && i==4 && editor.hasOrder()) { editor.step=0; show(OrderPage); return; }
+        if (page==Setup && i==8) { show(Advanced); return; }
+        if (page==Advanced && i==5) { show(ConditionsPage); return; }
+        if (page==Advanced && i==4 && editor.hasOrder()) { editor.step=0; show(OrderPage); return; }
         if (page==OrderPage && !i) { editor.updateOrder(flags,direction,0); return; }
+        if (page==OrderPage && i==7) { back(); return; }
         if (!host) return;
-        if (page==Setup && i==6)
+        if (page==Advanced && i==6)
         {
             if (editor.draft.source==packSource) return;
             const int count=int(references.size())+1;
@@ -212,7 +315,6 @@ struct TitleMenu
             if (i==4) editor.updateOrder(SegmentMenu::Insert,0,0);
             if (i==5) editor.updateOrder(SegmentMenu::Remove,0,0);
             if (i==6) editor.updateOrder(SegmentMenu::Ctrl|SegmentMenu::Remove,0,0);
-            if (i==7) { back(); return; }
         }
         else if ((page==Setup && i<4) || page==ConditionsPage)
         {
@@ -256,8 +358,9 @@ struct TitleMenu
             strcpy_s(line[4],"Insert split"); strcpy_s(line[5],"Remove split");
             strcpy_s(line[6],"Use story order"); strcpy_s(line[7],"Done");
         }
-        else if (page==Setup)
+        else if (page==Setup || page==Advanced)
         {
+            strcpy_s(line[8],"More settings");
             if (d.source==packSource) sprintf_s(line[0],"Save   %s",editor.packLabel());
             else if (d.source) sprintf_s(line[0],"Save   Slot %d",d.source);
             else
@@ -268,8 +371,7 @@ struct TitleMenu
             }
             sprintf_s(line[1],"Route   %s",d.satchel ? "Satchel" : goals[d.activity].name);
             auto checkpoint=[&](int i,BYTE id){
-                const auto* cp=lookup(d.satchel!=0,id);
-                sprintf_s(line[i],"%s   %d   %.28s",i==2 ? "Start" : "End",id,cp ? cp->name : "");
+                sprintf_s(line[i],"%s   %03d   %.28s",i==2 ? "Start" : "Finish",id,checkpointName(d,id));
             };
             if (!d.activity)
             {
@@ -303,8 +405,12 @@ struct TitleMenu
                 show(Directory);
                 browser.start(!i);
             }
-            else if (i==2) return Create;
-            else show(Join);
+            else show(Private);
+        }
+        else if (page==Private)
+        {
+            if (!i) return Create;
+            show(Join);
         }
         else if (page==Directory)
         {
@@ -312,24 +418,33 @@ struct TitleMenu
             row=browser.row;
         }
         else if (page==Join) return i ? Connect : Paste;
-        else if (page==Setup || page==ConditionsPage || page==OrderPage)
+        else if (page==Picker) chooseMission(i);
+        else if (page>=Setup)
         {
             if (page==Setup && setupItem(i)==7) return host ? Publish : None;
+            if (page==Setup && !editor.draft.activity && (i==2 || i==3))
+            {
+                if (host && !editor.skipped(i-1)) { picker.open(editor.draft,i); show(Picker); }
+                return None;
+            }
             adjust(i,1,false);
         }
         else if (page==Room)
         {
-            if (host && !i) return *lobbyName ? None : Copy;
-            if (i==rows()-2) return Leave;
-            if (host && i==2) return racing ? None : Edit;
-            if (host && i==3) return racing ? None : ToggleRole;
-            if (solo() && i==4) return Solo;
-            if (restartable() && i==5) return Stop;
-            if (startRow() && i==4) return racing ? (restartable() ? Reset : Stop) :
-                preparing ? Stop : canStart ? Start : None;
-            if (i==rows()-3) return canReady ? ToggleReady : None;
-            if (!host && i==1) return retry ? Retry : Edit;
-            if (connected) show(Players);
+            switch (roomItem(i))
+            {
+            case LeaveAction: return Leave;
+            case CopyAction: return Copy;
+            case RoleAction: return ToggleRole;
+            case PlayersAction: show(Players); break;
+            case SegmentAction: return !host && retry ? Retry : Edit;
+            case StopAction: return Stop;
+            case RaceAction:
+                if (solo()) return Solo;
+                if (host && (preparing || racing)) return restartable() ? Reset : Stop;
+                if (startRow()) return canStart ? Start : None;
+                return canReady ? ToggleReady : None;
+            }
         }
         return None;
     }
@@ -372,18 +487,22 @@ struct ScopedTitleScreen
     NativeScreen* screen;
     NativeScreen saved{};
     ScopedTitleScreen(NativeScreen* target,const TitleMenu& t) :
-        ScopedTitleScreen(target,t.rows(),34,3,t.page==TitleMenu::Room ? 335 : 490) {}
-    ScopedTitleScreen(NativeScreen* target,int rows,BYTE parent,BYTE selection,short backX=490) : screen(target)
+        ScopedTitleScreen(target,t.rows(),34,3,t.page==TitleMenu::Room || t.page==TitleMenu::Home ? 335 : 490,t.groupBreak()) {}
+    ScopedTitleScreen(NativeScreen* target,int rows,BYTE parent,BYTE selection,short backX=490,int group=0) : screen(target)
     {
         if (!screen) return;
         saved=*screen;
         *screen={"GR_HEAD",parent,selection,{}};
         screen->items[0]={1,"GR_HINT",11,0,0,80,96,1,0};
+        // One table drives navigation, hit testing and drawing. Keep Back
+        // inside GTA's safe area and leave at least 29 units per item.
+        const int gap=group>0 && rows<=8 ? 14 : 0;
+        const int step=rows>2 ? (std::min)(40,(203-gap)/(rows-2)) : 40;
         for (int i=0;i<rows;++i)
         {
             const bool back=i==rows-1;
             screen->items[i+1]={BYTE(back ? 2 : 5),"GR_ITEM",11,1,0,
-                short(back ? backX : 80),short(back ? 380 : 148+i*29),1,0};
+                short(back ? backX : 80),short(back ? 380 : 148+i*step+(i>=group ? gap : 0)),1,0};
         }
     }
     ~ScopedTitleScreen() { if (screen) *screen=saved; }
