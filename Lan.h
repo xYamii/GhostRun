@@ -17,7 +17,7 @@ namespace ghost::lan
 constexpr int capacity=8;
 constexpr int maxBones=42;
 constexpr DWORD timeout=2000;
-constexpr BYTE protocol=19;
+constexpr BYTE protocol=24;
 using Secret=std::array<BYTE,32>;
 
 // FNV-1a identifies accidental setup differences. The local SHA-256 checks
@@ -69,7 +69,8 @@ struct Bone { int16_t v[12]; };
 // Only the host publishes a phase. A runner's location in GTA is separate
 // from the shared race clock (late arrivals can be in menus during a race).
 enum class Phase : DWORD { Lobby, Loading, Countdown, Racing, Returning };
-enum class Presence : BYTE { World, Title, Loading };
+// An organizer sends the clock without a player pose, even from gameplay.
+enum class Presence : BYTE { World, Title, Loading, Organizer };
 struct Control
 {
     DWORD epoch;
@@ -183,10 +184,13 @@ inline bool valid(const State& s)
     const auto& c=s.control;
     if (!c.files.valid() || (c.files.length && (!c.revision || !c.epoch || c.request ||
         (c.ready && c.files.request)))) return false;
-    if (s.presence>Presence::Loading || c.phase>Phase::Returning) return false;
+    if (s.presence>Presence::Organizer || c.phase>Phase::Returning) return false;
+    const bool organizer=s.presence==Presence::Organizer;
+    if (organizer && (c.ready || c.request || c.files.request)) return false;
     if (c.runners)
     {
-        if (c.phase!=(c.elapsed<0 ? Phase::Countdown : Phase::Racing)) return false;
+        if (!c.epoch || bool(c.runners&1)==organizer ||
+            c.phase!=(c.elapsed<0 ? Phase::Countdown : Phase::Racing)) return false;
     }
     else if (c.phase==Phase::Countdown || c.phase==Phase::Racing) return false;
     if ((c.phase==Phase::Loading || c.phase==Phase::Returning) && c.ready) return false;
@@ -194,8 +198,9 @@ inline bool valid(const State& s)
         c.countdownAck>1 || (c.countdownAck && (!c.ready || !c.epoch || c.runners)) ||
         c.request>saves::chunks || (c.request && (c.ready || c.runners || !c.epoch)) ||
         (c.segment.source && c.segment.hash==SaveHash{}) ||
+        (c.segment.source==packSource && !c.files.length) ||
         c.elapsed < -3000 || c.elapsed>86400000 ||
-        (c.runners && (!(c.runners&1) || !c.epoch)) || (!c.runners && c.elapsed))
+        (!c.runners && c.elapsed))
         return false;
     // A name is empty or cleanName text followed only by NUL padding.
     const size_t nameEnd=strnlen(s.name.data(),s.name.size());
@@ -207,7 +212,7 @@ inline bool valid(const State& s)
     {
         const Pose empty{};
         return s.holding==1 && !s.entering && !s.count && !s.door && !c.countdownAck &&
-            !c.runners && (!c.ready || s.presence==Presence::Title) &&
+            (!c.runners || organizer) && (!c.ready || s.presence==Presence::Title) &&
             !memcmp(&s.actor,&empty,sizeof(Pose)) && !memcmp(&s.target,&empty,sizeof(Pose));
     }
     if (!validPose(s.actor) || s.holding>1 || s.entering>1 ||
@@ -1172,7 +1177,8 @@ public:
             if (!channels[slot ? slot : h.runner].crypt(d,state,false) || !valid(state) ||
                 (!h.runner && (state.control.countdownAck || state.control.request || state.control.files.request ||
                     (state.control.files.length && !state.control.segment.first))) ||
-                (h.runner!=0 && (state.control.phase!=Phase::Lobby || state.control.runners || state.control.segment.first)))
+                (h.runner!=0 && (state.presence==Presence::Organizer || state.control.phase!=Phase::Lobby ||
+                    state.control.runners || state.control.segment.first)))
                 continue;
             track.update(state,h.stamp,now);
             if (!slot)
@@ -1230,6 +1236,7 @@ public:
         const auto clock=reply.control;
         const bool world=reply.presence==Presence::World;
         reply.control={clock.epoch,0,BYTE(world),0,BYTE(world && clock.runners && clock.elapsed<0),0,{},clock.setup,clock.revision};
+        reply.control.files=clock.files;
         if (world) reply.actor.position.x+=4;
         if (reply.entering) reply.target.position.x+=4;
         client.sendState(now,reply);

@@ -234,13 +234,14 @@ Ghosts and HUD
 
 ## Build and verification notes
 
-Use VS x86 Native Tools from the repo root. catalogue.py expects
-../SpeedrunSilentPatch/SilentPatchSA/2025/V1 (108 main and 23 Satchel
-checkpoints). Run tests from build with GhostRunSA.v1 present.
+Use VS x86 Native Tools from the repo root. catalogue.py reads 2025/V1
+(108 Main checkpoints, 23 Satchel variants and five F3 replays).
+Run tests from build with V1.grpack present.
 
 ~~~bat
 python catalogue.py
 msbuild GhostRunSA.vcxproj /t:Rebuild /p:Configuration=Release /p:Platform=Win32
+if not exist build\V1.grpack python catalogue.py --pack build\V1.grpack
 cd build
 cl /nologo /std:c++17 /EHsc /W4 /utf-8 ..\Tests.cpp && Tests.exe
 cl /nologo /std:c++17 /EHsc /W4 /utf-8 ..\HudTests.cpp && HudTests.exe

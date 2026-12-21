@@ -1,0 +1,113 @@
+# GhostRunSA 0.0.3-alfa · Custom packs, Host only and the GTA pause menu
+
+**Protocol 24 · GTA San Andreas 1.0 US · Win32**
+
+You can now organize a race for up to seven runners without joining it.
+During gameplay, press **Esc** and choose **GhostRun** between **Options**
+and **Quit Game** to set up a room or change the segment.
+**F6** opens quick actions while you play. Pressing F4 alongside
+GTA's F3 replay key no longer opens a GhostRun menu during gameplay.
+
+## Checking your version
+
+The main menu, pause menu and GhostRun pages show the version and build ID
+in the lower left, above SpeedrunSilentPatch. The ID matches the ZIP name
+and the first line of `INSTALL.txt`. It stays hidden during gameplay.
+
+## Solo runs and activity setup
+
+- **Host and runner** can start alone. Share a segment and choose **Start
+  solo** or press **F10** in the title lobby. Confirm slot 8 in GTA. The
+  countdown starts after the verified load and fade. In gameplay, **F10**
+  starts a solo countdown without an F9 vote. **Host only** still needs a guest.
+- Taxi and other side activities now show **Save** and **Goal** without
+  the story Start and splits rows. Use **Shift + Left / Right** on the
+  V1 Save row to choose a different checkpoint.
+- A hint explains that **Satchel** uses alternate San Fierro saves for
+  checkpoints 42–64.
+
+## V1 now includes F3 replays
+
+`V1.grpack` replaces `GhostRunSA.v1`. It includes all 108 Main and 23 Satchel
+saves from 2025 V1. Select **V1** under **Segment setup → Save** and pick
+your route and start. **+REP** appears for five starts.
+
+| Start | Included F3 replay |
+| --- | --- |
+| 002 Ryder | Big Smoke End |
+| 007 OG Loc | Slow PCJ |
+| 008 Life's a Beach | Fast PCJ |
+| 029 Badlands | Sanchez |
+| 039 Farewell, My Love | Sultan |
+
+From the lobby or pause menu, the host shares just the selected entry.
+Guests receive it automatically. Other V1 starts leave everyone's local
+F3 replay untouched. To rebuild V1, drag the original `2025/V1` directory
+onto GhostRunPack.exe and save the result as `V1.grpack`.
+
+## Bring your own saves and replays
+
+- Both ZIPs include **GhostRunPack.exe**. Drag a folder of saves onto it
+  to create a `.grpack`. Drag a pack onto the tool to verify it.
+- A save can stand alone or include a GTA F3 replay and a GhostRun
+  reference ghost. Use matching names like `Ryder.b`, `Ryder.rep` and
+  `Ryder.grr`, or put each set in its own mission subfolder.
+- Place the pack beside `GhostRunSA.asi`. In **Segment setup → Save**,
+  press **Left** from **V1**. Pick an entry and set your route
+  and goals. Apply it offline or choose **Share pack entry** in the lobby.
+- Guests receive only the selected entry. **+REP** replaces `replay.rep`
+  after backup on every PC, including the host. Without it, everyone keeps
+  their local F3 replay and the host sends none. **+GRR** adds a reference
+  ghost at GO.
+
+## Host a race without running
+
+1. Create a room and switch **Role** from **Host and runner** to **Host only**.
+   The role selector is in the title lobby and under **Esc → GhostRun → Room**.
+2. Choose the missions, split order and starting conditions in **Segment setup**.
+   Use **Share save** in the title lobby or apply the segment in the pause menu.
+   Sharing still prepares the host's slot 8. The host can stay in the menu.
+3. Each runner prepares or receives the save, loads **slot 8** manually in GTA
+   and presses **F9** in gameplay. Check **Players** for ready marks.
+4. Choose **Start countdown** or press **F10** from the lobby or the main
+   GhostRun pause page. You can cancel the three-second countdown, check
+   finish times in **Players** and use **Reset race** for another attempt.
+
+The organizer keeps P1 and stays connected for the entire race. Only runners
+count toward readiness and standings. The organizer sends no ghost or radar
+marker. Roles lock during the countdown and race. Reconnecting restores
+**Host and runner**, which still supports eight runners including the host.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| Esc → GhostRun → Room | Create, join, reconnect, copy the room code, check players, change role or leave |
+| Esc → GhostRun | Set up a segment, prepare a save, check results, export a recording or change HUD and Details |
+| F6 | Open quick actions for racing, recording, playback, results and HUD visibility, or close the results table |
+| F9 | Ready or withdraw during gameplay |
+| F10 | Start solo or start the countdown as host |
+| F4 | Open GhostRun on the title screen only |
+
+Pausing before GO withdraws a runner's ready vote and cancels an active
+countdown. The verified starting position stays held while the pause menu
+is responsive. Resume and press F9 again. After GO the race clock keeps
+running through pauses.
+
+If another mod occupies the pause entry or the required menu hooks are
+unavailable, use **F6** for the full in-game menu.
+
+## Upgrade
+
+Everyone in the room needs the same build. Both ZIPs use manual installation
+and omit the PowerShell scripts. Close GTA, back up your current ASI, extract
+the ZIP and replace `GhostRunSA.asi` beside `gta_sa.exe`. Keep your existing INI files.
+Move the old `GhostRunSA.v1` to your backup. Copy `V1.grpack` beside the ASI
+for hosting V1 starts or offline practice. See `INSTALL.txt` for first-time setup.
+
+- **Full ZIP** includes `V1.grpack` with 131 saves and five replays.
+- **No-pack ZIP** works for guests, personal saves, custom packs or a separate `V1.grpack`.
+
+Only join rooms you trust. Shared saves and an optional `replay.rep`
+download automatically. Back up any personal save in slot 8 before using
+it for practice.

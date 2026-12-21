@@ -1,25 +1,33 @@
 """Bundle a tested GhostRunSA build for another PC. Reads local files only.
 
 The output folder and zip hold the ASI, the verified V1 pack, checksums,
-an example LAN config without keys, and install/rollback scripts. Room
+the standalone pack tool, sample configs and manual installation steps. Room
 INIs from room.py are never included: send each guest their own file.
 """
 import argparse
 import hashlib
 import json
 import re
+import struct
 import zipfile
 from pathlib import Path
 
+from catalogue import replay_catalogue
+
 HERE = Path(__file__).resolve().parent
 SAVE = 202752
-# The US 1.0 executable this build was tested with. Other copies may work
-# when the plugin's own signature checks pass, but are untested.
-TESTED_EXE = "A5112E9CBBB0D06F271399697ABE2A4E76AA8EA94568F51DFEA19117518D7521"
 
 
 def sha256(data):
     return hashlib.sha256(data).hexdigest().upper()
+
+
+def version():
+    match = re.search(r'constexpr char modVersion\[\]="([\w.-]+)";',
+                      (HERE / "Version.h").read_text(encoding="utf-8"))
+    if not match:
+        raise ValueError("Release version not found in Version.h")
+    return match.group(1)
 
 
 def protocol():
@@ -30,15 +38,33 @@ def protocol():
 
 
 def verify_pack(data):
-    """Check every block against Checkpoints.inc, in catalogue order."""
-    digests = [json.loads("[" + line[1:-2] + "]")[4]
+    """Verify the GRPACK1 index and each V1 save and replay independently."""
+    entries = [json.loads("[" + line[1:-2] + "]")
                for line in (HERE / "Checkpoints.inc").read_text(encoding="utf-8").splitlines()
                if line.startswith("{")]
-    if len(digests) != 131 or len(data) != SAVE * len(digests):
-        raise ValueError("Pack size does not match the 131-entry catalogue")
-    for i, digest in enumerate(digests):
-        if hashlib.sha256(data[i * SAVE:(i + 1) * SAVE]).hexdigest() != digest:
-            raise ValueError(f"Pack block {i} does not match Checkpoints.inc")
+    replays = replay_catalogue()
+    header = struct.Struct("<8sI32s")
+    record = struct.Struct("<40sII32s")
+    offset = header.size + len(entries) * record.size
+    if len(entries) != 131 or len(replays) != 5 or len(data) < offset:
+        raise ValueError("Invalid V1 catalogue or truncated pack")
+    magic, count, checksum = header.unpack_from(data)
+    if (magic != b"GRPACK1\0" or count != len(entries) or
+            hashlib.sha256(data[header.size:offset]).digest() != checksum):
+        raise ValueError("Invalid V1 pack index")
+    for i, (alt, number, _, path, digest) in enumerate(entries):
+        label, native, reference, checksum = record.unpack_from(data, header.size + i * record.size)
+        name = (("Satchel " if alt else "") + Path(path).stem).encode("ascii")[:39]
+        end = offset + SAVE + native
+        replay = replays.get(number) if not alt else None
+        if (label.rstrip(b"\0") != name or reference or bool(native) != bool(replay) or
+                hashlib.sha256(data[offset:end]).digest() != checksum or
+                hashlib.sha256(data[offset:offset + SAVE]).hexdigest() != digest or
+                (replay and hashlib.sha256(data[offset + SAVE:end]).hexdigest() != replay[1])):
+            raise ValueError(f"Invalid V1 save or replay for {path}")
+        offset = end
+    if offset != len(data):
+        raise ValueError("Invalid V1 pack length")
 
 
 SETTINGS_INI = """; Copy to GhostRunSA.ini beside GhostRunSA.asi and set your name.
@@ -69,73 +95,14 @@ Slot=1
 ; Name1=You
 """
 
-INSTALL_PS1 = r"""# Install GhostRunSA from this folder. Close GTA first.
-param([Parameter(Mandatory=$true)][string]$GameDir)
-$ErrorActionPreference = 'Stop'
-$here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$GameDir = (Get-Item -LiteralPath $GameDir).FullName
-if (Get-Process gta_sa -ErrorAction SilentlyContinue) { throw 'Close GTA San Andreas first.' }
-$exe = Join-Path $GameDir 'gta_sa.exe'
-if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "gta_sa.exe not found in $GameDir" }
-$payload = @(@PAYLOAD@)
-$verified = @{}
-foreach ($line in Get-Content -LiteralPath (Join-Path $here 'SHA256SUMS.txt')) {
-    $hash, $name = $line -split '\s+\*?', 2
-    if ($name -notmatch '^[A-Za-z0-9._-]+$' -or $hash -notmatch '^[a-f0-9]{64}$' -or $verified.ContainsKey($name)) {
-        throw 'Invalid checksum list.'
-    }
-    if ((Get-FileHash -LiteralPath (Join-Path $here $name)).Hash -ne $hash) { throw "Package file $name is corrupt." }
-    $verified[$name] = $hash
-}
-foreach ($name in $payload) {
-    if (-not $verified.ContainsKey($name)) { throw "Missing checksum for $name." }
-}
-if ((Get-FileHash -LiteralPath $exe).Hash -ne '@EXE@') {
-    Write-Warning 'gta_sa.exe differs from the tested US 1.0 copy. The plugin disables itself if its checks fail.'
-}
-$stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fffffff'
-foreach ($name in $payload) {
-    $source = Join-Path $here $name
-    $target = Join-Path $GameDir $name
-    if (Test-Path -LiteralPath $target) {
-        if ((Get-FileHash -LiteralPath $target).Hash -eq $verified[$name]) { "$name already installed"; continue }
-        [IO.File]::Copy($target,"$target.before-$stamp.bak",$false)
-        "Backed up $name to $name.before-$stamp.bak"
-    }
-    Copy-Item -LiteralPath $source -Destination $target -Force
-    if ((Get-FileHash -LiteralPath $target).Hash -ne $verified[$name]) { throw "Copy of $name failed verification." }
-    "Installed $name"
-}
-'Done. Saves, SilentPatch and GhostRunLAN.ini were not touched.'
-"""
 
-ROLLBACK_PS1 = r"""# Restore the newest GhostRunSA backup made by install.ps1. Close GTA first.
-param([Parameter(Mandatory=$true)][string]$GameDir)
-$ErrorActionPreference = 'Stop'
-if (Get-Process gta_sa -ErrorAction SilentlyContinue) { throw 'Close GTA San Andreas first.' }
-$backups = Get-ChildItem -LiteralPath $GameDir -File -Filter 'GhostRunSA.*.before-*.bak' |
-    Where-Object { $_.Name -match '^GhostRunSA\.(asi|v1)\.before-\d{8}-\d{6}(-\d{7})?\.bak$' }
-$latest = $backups | ForEach-Object { ($_.Name -split '\.before-')[1] } | Sort-Object | Select-Object -Last 1
-if (-not $latest) { 'No previous files to restore.'; return }
-foreach ($backup in $backups) {
-    if (-not $backup.Name.EndsWith(".before-$latest")) { continue }
-    $name = ($backup.Name -split '\.before-')[0]
-    $target = Join-Path $GameDir $name
-    Copy-Item -LiteralPath $backup.FullName -Destination $target -Force
-    if ((Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $backup.FullName).Hash) {
-        throw "Restore of $name failed verification."
-    }
-    "Restored $name from $($backup.Name)"
-}
-"""
-
-
-def install_text(proto, asi_hash, with_pack):
-    pack_line = ("Copy GhostRunSA.v1 too for the 131 included V1 checkpoints."
+def install_text(release, proto, asi_hash, with_pack):
+    pack_line = ("Copy V1.grpack too for all 131 checkpoints and 5 F3 replays."
                  if with_pack else
-                 "This ZIP omits the V1 pack. Use custom saves or add GhostRunSA.v1 separately.")
-    return f"""GhostRunSA protocol {proto}
-==========================
+                 "This ZIP omits V1.grpack. Only the host or offline player needs it for V1 starts.")
+    return f"""GhostRunSA {release}  p{proto}-{asi_hash[:8]}
+
+Check this line in the lower left of the main menu or pause menu.
 
 For GTA San Andreas 1.0 US (the original, not the Definitive Edition or
 the Steam/Rockstar Launcher versions). Every player needs this same build.
@@ -153,71 +120,97 @@ Install by hand
    Edit Name= in Notepad (1-12 ASCII characters, no parentheses).
 5. Start the game as usual and load a save. You are done.
 
-Your saves and other mods are not touched. To uninstall, close GTA and
-delete GhostRunSA.asi (and GhostRunSA.v1, GhostRunSA.ini) from the folder.
-Quick test without anyone else: press F4 in gameplay and choose
-"Demo room (solo test)". A second runner P2 appears next to you.
-Choose "Leave room" in F4 to stop.
+The old GhostRunSA.v1 file is no longer used. Keep it with your backup.
+To restore an older build, close GTA and copy your backup files back.
+To uninstall, close GTA and remove GhostRunSA.asi. Keep your saves and INIs.
+For a network test, choose Esc > GhostRun > Room > Demo room during
+gameplay. Resume to see a simulated P2. Choose Leave room to stop.
+
+Solo runs
+Create a room as Host and runner. Share a segment, select Start solo
+or press F10 and confirm slot 8 in GTA. The three-second countdown
+starts after the verified load. With no segment, choose a game first
+and press F10 during gameplay. When alone, you can skip F9.
 
 Main menu lobby
 Choose GhostRun at the bottom right to create or join a room before loading.
 Only join trusted rooms. Published files download automatically.
 Host: choose Segment setup, select a save and route, then Share save.
-Each share reads replay.rep from GTA San Andreas User Files if present.
-Guests receive it in that same folder. An existing replay is backed up
+Personal slots include your current replay.rep if present.
+For V1, choose Route and Start. The +REP marker means a built-in F3 replay
+is included. Other V1 starts leave the local replay alone and send none.
+Guests receive it in GTA San Andreas User Files. Existing replays are backed up
 as replay.rep.<hash>.grbak. Only play files from trusted hosts.
-The optional Ghost row is for exported F4 reference recordings.
+The optional Ghost row is for recordings exported from the pause menu.
 Guests: wait for sync. A protected slot 8 must be backed up and freed
 before Retry download. Use Players to see the roster and ready marks.
 Back to main menu keeps the room connected. Load a save manually for now.
-Loading clears your vote. Use F4 for segment setup and F9 to ready in game.
+Loading clears your vote. Press F9 to ready in game.
+
+Custom packs
+Drag a folder onto GhostRunPack.exe or double-click it to pick a folder.
+Use one .b save per entry. Optional GTA F3 (.rep) and GhostRun (.grr)
+files should have the same base name, e.g. Ryder.b, Ryder.rep, Ryder.grr.
+You can also use one subfolder per mission with one save and one file
+of each replay type. Drag a .grpack onto the tool to verify it.
+Place the .grpack beside GhostRunSA.asi. In Segment setup, press Left on
+Save from V1. Pick an entry and set the route and goals.
+Share pack entry sends only that entry. A packed .rep replaces replay.rep
+after backup on all PCs, including the host. Without it, local replay.rep
+is untouched and never attached to the entry. Only load trusted packs.
+
+Hosting without racing
+Select Role in the lobby or Esc > GhostRun > Room. Choose Host only and share the save
+as usual. The host can stay in the lobby. Only the runners load slot 8
+and press F9 in game. Once all runners are ready, choose Start countdown
+or press F10. See Players for finish times and Reset race for another run.
+This mode supports one to seven runners. Keep the host connected.
 
 Join a friend's room
 1. Copy the room code your friend sent you (it starts with GR2-).
-2. In GTA, during gameplay (not in the pause menu), press F4 and
+2. In GTA, open Esc > GhostRun > Room and
    choose "Join copied room code" with Enter.
 3. You see JOINING ROOM..., then your name and JOINED.
    No router or firewall settings are needed.
 
 Host a room yourself (in gameplay, disconnected):
-  Host:  set [Host] Relay= (or nothing for LAN), then F4 > "Create new
+  Host:  set [Host] Relay= (or nothing for LAN), then Esc > GhostRun > Room > "Create new
          room". You host it at once. The room code is copied to the
          clipboard and saved in GhostRunRoomCode.txt ("Copy room code" in
-         F4 copies it again). Share it privately; it works like a password.
-  Guest: copy the room code, then F4 > "Join copied room code".
-
-Optional PowerShell scripts for step 3
-Extract the ZIP first. The installer verifies checksums and backs up
-changed files. Rollback restores files backed up together on the latest
-upgrade. It leaves newly added files in place. Configure step 4 by hand.
-  powershell -ExecutionPolicy Bypass -File .\\install.ps1 -GameDir "C:\\path\\to\\gta"
-  powershell -ExecutionPolicy Bypass -File .\\rollback.ps1 -GameDir "C:\\path\\to\\gta"
+         Room copies it again). Share it privately.
+  Guest: copy the code, then Esc > GhostRun > Room > "Join copied room code".
 
 Controls
-F4         open / close the GhostRun menu (everything is in there;
-           point and click with the mouse, or use the keys)
-F9         ready / unready          F10   host: start the countdown
-In the menu: Up / Down select, Enter choose, Left / Right change,
-Backspace back, Shift + Left / Right steps of ten.
-Mission order (F4 > Segment setup > Order): Enter picks up a mission
-to move it, Insert adds, Delete removes.
+Esc > GhostRun   above Quit Game in the pause menu
+                 room, setup, results, replay export, HUD and Details
+F6               quick menu for racing, record, playback and HUD
+F9               ready / unready during gameplay
+F10              host starts the countdown
+F4 opens GhostRun on the title screen only. F3 keeps GTA replay.
+If GhostRun is missing from the pause menu, F6 opens the full menu.
+Pausing before GO withdraws your vote. Resume and press F9 again.
+After GO the race clock keeps running through pauses.
+In setup, use Left / Right to change a value and Shift for larger steps.
+Satchel uses alternate V1 saves at San Fierro checkpoints 42-64.
+Taxi and other side activities use Save and Goal. On Save with V1
+selected, use Shift + Left / Right to change the activity checkpoint.
+Use Story splits to select a split, change its mission or move it.
 
 Alternative race setup during gameplay
-1. The host chooses F4 > Segment setup and applies a segment. A host
-   sharing a personal save selects My slot 1-7 and Share my save.
-2. Guests choose Prepare slot 8 for local checkpoints. Personal save
-   shares download automatically and include replay.rep when present.
+1. The host chooses Esc > GhostRun > Segment setup and applies a segment.
+   To share a personal save, choose slot 1-7 and Share my save.
+2. Guests automatically receive the selected save and any included replay.
    An unrelated or edited save in slot 8 is protected.
-3. Everyone loads slot 8 through GTA and presses F9. The host presses
+3. Each runner loads slot 8 through GTA and presses F9. The host presses
    F10 to start the countdown. Enter the first mission normally at GO.
 When you finish you see your time and place; when everyone is done a
-results table appears (F4 closes it).
+results table appears (F6 closes it).
 Internet rooms go through the host's relay: no router port forwarding.
 
 If joining fails
 - "CLOCKS DIFFER BY .. S": Windows Settings > Time & language >
   Date & time > Sync now, on both PCs. Clocks must agree within 10 s.
-- "NO ANSWER. IS THE HOST ONLINE?": the host must be in the room (F4 >
+- "NO ANSWER. IS THE HOST ONLINE?": the host must be in the room (Room >
   Reconnect to last room), and you need their newest room code.
 - "RELAY NOT ANSWERING": the relay is down or blocked; try again later.
 - LAN rooms (no Relay=): the host's Windows Firewall must allow inbound
@@ -232,29 +225,34 @@ GhostRunSA.asi SHA-256
 
 def build(output, include_pack):
     proto = protocol()
+    release = version()
     asi = (HERE / "build" / "Release" / "GhostRunSA.asi").read_bytes()
     if asi[:2] != b"MZ":
         raise ValueError("build/Release/GhostRunSA.asi is not a PE file")
+    if release.encode() + b"\0" not in asi:
+        raise ValueError("Rebuild GhostRunSA.asi with the current Version.h")
+    asi_hash = sha256(asi)
     files = {"GhostRunSA.asi": asi}
     if include_pack:
-        pack = (HERE / "build" / "GhostRunSA.v1").read_bytes()
+        pack = (HERE / "build" / "V1.grpack").read_bytes()
         verify_pack(pack)
-        files["GhostRunSA.v1"] = pack
-    payload = ", ".join(f"'{name}'" for name in files)
-    files["install.ps1"] = INSTALL_PS1.replace("@EXE@", TESTED_EXE).replace("@PAYLOAD@", payload).encode()
-    files["rollback.ps1"] = ROLLBACK_PS1.encode()
+        files["V1.grpack"] = pack
+    tool = (HERE / "build" / "Release" / "GhostRunPack.exe").read_bytes()
+    if tool[:2] != b"MZ":
+        raise ValueError("build/Release/GhostRunPack.exe is not a PE file")
+    files["GhostRunPack.exe"] = tool
     files["GhostRunLAN.example.ini"] = EXAMPLE_INI.encode()
     files["GhostRunSA.example.ini"] = SETTINGS_INI.encode()
-    files["INSTALL.txt"] = install_text(proto, sha256(asi), include_pack).encode()
+    files["INSTALL.txt"] = install_text(release, proto, asi_hash, include_pack).encode()
 
-    name = f"GhostRunSA-p{proto}-{sha256(asi)[:8]}"
+    name = f"GhostRunSA-p{proto}-{asi_hash[:8]}"
     if not include_pack:
         name += "-no-pack"
     folder = Path(output) / name
     folder.mkdir(parents=True, exist_ok=False)
     for file, data in files.items():
         (folder / file).write_bytes(data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
-                                    if file.endswith((".ps1", ".txt", ".ini")) else data)
+                                    if file.endswith((".txt", ".ini")) else data)
     # SHA256SUMS lists the bytes as written, including CRLF line endings.
     sums = "".join(f"{sha256((folder / f).read_bytes())} *{f}\r\n" for f in files)
     (folder / "SHA256SUMS.txt").write_bytes(sums.encode())
@@ -262,13 +260,13 @@ def build(output, include_pack):
     with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED) as z:
         for file in sorted([*files, "SHA256SUMS.txt"]):
             z.write(folder / file, f"{name}/{file}")
-    print(f"Packaged {folder}\nArchive  {archive}\nASI      {sha256(asi)}")
+    print(f"Packaged {folder}\nArchive  {archive}\nASI      {asi_hash}")
     return folder
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--output", type=Path, default=HERE / "dist")
-    parser.add_argument("--no-pack", action="store_true", help="Leave out GhostRunSA.v1")
+    parser.add_argument("--no-pack", action="store_true", help="Leave out V1.grpack")
     args = parser.parse_args()
     build(args.output, not args.no_pack)

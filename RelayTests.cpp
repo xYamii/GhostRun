@@ -76,7 +76,7 @@ static void roomFiles(char** paths)
 }
 
 // A fresh room-code pair through the relay, seated, then the shared-save
-// download exactly as F4/F11 drives it on LAN.
+// download exactly as the in-game menu drives it on LAN.
 static void sharedSave(int port,bool tcp)
 {
     invite::Settings settings;

@@ -1,10 +1,150 @@
 #include "Hud.h"
+#include "PauseMenu.h"
+#include "Version.h"
 #include <cassert>
+
+static void testPauseMenu()
+{
+    using namespace ghost;
+    NativeScreen root{"FET_PAU",0,0,{}};
+    int n=0;
+    for (auto key:{"FEP_RES","FEH_SGA","FEH_MAP","FEP_STA","FEH_BRI","FEP_OPT","FEP_QUI"})
+        strcpy_s(root.items[n++].key,key);
+    root.items[6]={5,"FEP_QUI",11,35,0,0,0,3,0};
+    const auto original=root;
+    assert(insertPauseEntry(root));
+    assert(!strcmp(root.items[5].key,"FEP_OPT") && !strcmp(root.items[6].key,"GR_PAUS"));
+    assert(root.items[6].target==41 && !root.items[6].x && !root.items[6].y);
+    assert(!memcmp(&root.items[7],&original.items[6],sizeof(NativeMenuEntry)));
+    assert(!insertPauseEntry(root));
+    root=original;
+    root.items[7].action=5;
+    assert(!insertPauseEntry(root) && root.items[6].target==35);
+    root=original;
+    root.items[6].y=350;
+    assert(!insertPauseEntry(root));
+    root=original;
+    root.items[4].key[0]='X';
+    assert(!insertPauseEntry(root));
+    PauseMenu p;
+    MenuContext c;
+    SegmentMenu s;
+    FinishFeed feed;
+    p.show(PauseMenu::Home);
+    auto build=[&] {
+        p.build(c,s,feed,"Player~   HOST",nullptr,2000);
+        assert(p.rows()<=9 && !strchr(p.hint,'~'));
+        NativeScreen start{"FEH_LOA",42,1,{}};
+        const auto saved=start;
+        {
+            ScopedTitleScreen layout(&start,p.rows(),pauseScreen,pauseSlot);
+            assert(start.parent==41 && start.selection==6 && start.items[p.rows()].action==2);
+            for (int i=1;i<p.rows();++i)
+                assert(start.items[i].action==5 && start.items[i].y+26<start.items[i+1].y);
+        }
+        assert(!memcmp(&start,&saved,sizeof(saved)));
+    };
+    auto choose=[&](int i,int dir=0) { return p.input(i,dir,false,false,s,2000); };
+    build();
+    assert(!choose(0) && p.page==PauseMenu::Room);
+    build();
+    assert(choose(0)==CmdJoin && choose(1)==CmdCreate && choose(2)==CmdConnect);
+    assert(!p.back());
+    build();
+    s.update(choose(1),-1,false,{});
+    assert(s.visible && p.page==PauseMenu::Setup);
+    build();
+    assert(strstr(p.label(0),"V1 +REP"));
+    auto packs=std::make_shared<PackList>(2);
+    strcpy_s((*packs)[0].label,"Pair +REP +GRR");
+    strcpy_s((*packs)[1].label,"Solo");
+    s.packs=packs;
+    build();
+    assert(!choose(0,-1) && s.packed()==&(*packs)[0]);
+    build();
+    assert(strstr(p.label(0),"+REP") && !choose(0,-1) && s.packed()==&(*packs)[1]);
+    build();
+    assert(strstr(p.label(0),"Solo") && strstr(p.label(6),"Apply pack"));
+    assert(!choose(0,1) && !choose(0,1) && !s.draft.source && !s.packed());
+    build();
+    assert(!choose(2,1) && s.draft.first==3);
+    build();
+    assert(strstr(p.label(0),"V1") && !strstr(p.label(0),"+REP"));
+    assert(!choose(4));
+    build();
+    assert(!choose(5) && s.draft.order.count==2);
+    assert(!p.back() && p.row==4);
+    build();
+    assert(!choose(5));
+    build();
+    assert(!choose(0,1) && s.draft.settings.health);
+    assert(!p.back());
+    build();
+    assert(!choose(6,1) && choose(6)==SegmentMenu::Apply);
+    assert(!choose(1,1) && s.draft.satchel);
+    build();
+    assert(!choose(1,1) && s.draft.activity==Taxi);
+    build();
+    assert(p.rows()==6 && strstr(p.label(2),"Goal") && strstr(p.label(3),"Loadout"));
+    assert(!choose(2,1) && s.draft.last==2);
+    assert(!choose(3));
+    build();
+    assert(!p.back() && p.row==3);
+    build();
+    assert(choose(4)==SegmentMenu::Apply);
+    s.update(p.back(),-1,false,{});
+    assert(!s.visible && p.page==PauseMenu::Home);
+    c.link=MenuContext::Online;
+    c.host=c.hostOnly=c.canChangeRole=c.canPrepare=c.results=c.take=true;
+    build();
+    assert(p.rows()==9 && p.items[3]==MainMenu::Start && choose(3)==0);
+    c.canStart=true;
+    build();
+    assert(choose(3)==CmdStart && choose(5)==CmdExport && choose(6)==CmdHud && choose(7)==CmdDetails);
+    assert(!choose(4) && p.page==PauseMenu::Results);
+    feed.results=true;
+    feed.lineCount=8;
+    strcpy_s(feed.lines[0].name,"~r~Name");
+    build();
+    assert(p.rows()==9 && !strchr(p.label(0),'~'));
+    assert(!p.back());
+    build();
+    assert(!choose(0));
+    build();
+    assert(choose(1)==CmdRole);
+    assert(!choose(0) && p.page==PauseMenu::Players);
+    p.form.players=1;
+    strcpy_s(p.form.roster[0],"P1 (host only)");
+    build();
+    assert(strstr(p.label(0),"host only") && !p.back() && p.page==PauseMenu::Room);
+    assert(!p.back());
+    c={};
+    c.link=MenuContext::Online;
+    build();
+    const Segment remote{42,48};
+    s.update(choose(1),1,false,remote);
+    build();
+    assert(!choose(2,1) && s.draft==remote);
+    assert(!choose(4));
+    build();
+    assert(!choose(5) && s.draft==remote);
+    MainMenu quick;
+    quick.quick=true;
+    quick.build(c);
+    assert(quick.focused()==MainMenu::Ready);
+    for (int i=0;i<quick.count;++i)
+        assert(quick.items[i]!=MainMenu::SetupItem && MainMenu::section(quick.items[i])!=MainMenu::RoomSection);
+    c.host=c.hostOnly=c.canChangeRole=true;
+    quick.build(c);
+    assert(quick.focused()==MainMenu::Start);
+    puts("Pause menu, guarded native slot, editor, results and quick actions passed");
+}
 
 // Run from build. Exercises the same rasterizer as the Direct3D HUD.
 int main()
 {
     using namespace ghost;
+    testPauseMenu();
     {
         TitleMenu t;
         NativeMenuEntry slots[4]{};
@@ -21,6 +161,12 @@ int main()
         assert(t.page==TitleMenu::Home && t.activate(0)==TitleMenu::Create);
         NativeScreen start{"FEH_LOA",42,1,{}};
         start.items[0]={10,"FES_NGA",11,6,0,80,150,1,0};
+        start.items[1]={5,"FES_LOA",11,9,0,0,0,1,0};
+        NativeScreen load{"FET_LG",1,1,{}};
+        load.items[8]={13,"FEM_SL8",8,0,0,80,290,1,0};
+        assert(canOpenPracticeSlot(start,load));
+        strcpy_s(load.heading,"FES_DEL");
+        assert(!canOpenPracticeSlot(start,load));
         const auto original=start;
         {
             ScopedTitleScreen layout(&start,t);
@@ -46,9 +192,44 @@ int main()
         t.canReady=true;
         assert(t.activate(2)==TitleMenu::ToggleReady);
         t.host=true;
-        assert(t.activate(0)==TitleMenu::Copy && t.activate(3)==TitleMenu::ToggleReady && t.activate(4)==TitleMenu::Leave);
+        assert(t.activate(0)==TitleMenu::Copy && t.activate(4)==TitleMenu::ToggleReady && t.activate(5)==TitleMenu::Leave);
+        t.players=1;
+        assert(t.solo() && strstr(t.label(4),"Start solo") && t.activate(4)==TitleMenu::Solo);
+        t.players=2;
+        assert(!t.solo() && t.activate(4)==TitleMenu::ToggleReady);
+        assert(t.activate(3)==TitleMenu::ToggleRole);
+        t.hostOnly=true;
+        assert(strstr(t.label(3),"Host only") && t.activate(4)==TitleMenu::None);
+        t.canStart=true;
+        assert(t.activate(4)==TitleMenu::Start);
+        t.racing=true;
+        assert(t.activate(3)==TitleMenu::None && t.activate(2)==TitleMenu::None);
+        assert(t.activate(4)==TitleMenu::Reset && strstr(t.label(4),"Cancel"));
+        t.running=true;
+        assert(strstr(t.label(4),"Reset"));
+        t.hostOnly=t.racing=t.running=t.canStart=false;
         assert(t.activate(2)==TitleMenu::Edit);
         t.show(TitleMenu::Setup);
+        for (BYTE goal=Taxi;goal<=RaceWin;++goal)
+        {
+            t.editor.draft=Segment{2,1,0,goal};
+            t.describeSetup();
+            assert(t.rows()==7 && strstr(t.label(2),"Goal") && strstr(t.label(4),"Ghost"));
+            for (int i=0;i<t.rows();++i)
+                assert(!strstr(t.label(i),"Start") && !strstr(t.label(i),"splits"));
+            t.adjust(0,1,true);
+            assert(t.editor.draft.first==3 && !t.editor.draft.source);
+            t.adjust(2,1,false);
+            assert(t.editor.draft.last==2 && t.editor.draft.first==3);
+            t.activate(3);
+            assert(t.page==TitleMenu::ConditionsPage);
+            t.back();
+            assert(t.page==TitleMenu::Setup && t.row==3 && t.activate(5)==TitleMenu::Publish);
+            t.host=false;
+            assert(t.rows()==6 && !strcmp(t.label(5),"Back"));
+            t.host=true;
+        }
+        t.editor={};
         t.adjust(0,1,false);
         t.adjust(2,1,true);
         assert(t.dirty && t.editor.draft.source==1 && t.editor.draft.first==12);
@@ -120,10 +301,27 @@ int main()
         if (height==1) ++ink;
     };
     static Hud hud;
+    const BuildLabel fallback(nullptr,24),build(GetModuleHandleW(nullptr),24);
+    assert(strstr(fallback.text,modVersion) && strstr(fallback.text,"  p24"));
+    const size_t prefix=strlen(fallback.text);
+    assert(!strncmp(fallback.text,build.text,prefix) && build.text[prefix]=='-');
+    assert(strlen(build.text)==prefix+9 && strspn(build.text+prefix+1,"0123456789ABCDEF")==8);
+    puts(build.text);
+    for (const auto size : {SIZE{640,448},SIZE{800,600},SIZE{1280,720},SIZE{1920,1080},
+                            SIZE{2560,1440},SIZE{3840,2160}})
+    {
+        int lines=0;
+        hud.drawVersion(size.cx,size.cy,build.text,[&](int x,int y,int w,int h,DWORD) {
+            assert(x>=size.cx*10/640 && x+w<=size.cx);
+            assert(y>=size.cy*9/10 && y+h<=size.cy-size.cy*18/448);
+            ++lines;
+        });
+        assert(lines>100 && lines<131064/6);
+    }
     static Replay replay;
     Sample s{};
     s.health=100;
-    auto panel=[&](const char* race,const char* network="P1   DEMO   2 ONLINE   F4 002-005") {
+    auto panel=[&](const char* race,const char* network="P1   DEMO   2 ONLINE   F6 002-005") {
         spans=ink=0;
         hud.drawPanel(replay,47297,s,"MESH",network,race,rect);
         assert(ink>100);
@@ -208,7 +406,7 @@ int main()
     spans=ink=0;
     hud.drawMenu(menu,rect);
     assert(ink>100);
-    // The F4 main page, offline and as a racing host.
+    // The full fallback page, offline and as a racing host.
     MainMenu main;
     MenuContext context{};
     context.roomFile=true;
@@ -292,7 +490,27 @@ int main()
         step.click=true;
         setup.update(mouse.update(0,0,1600,offline,setup,step,&spots),-1,false,{});
         assert(setup.step==2);
+        setup.editingOrder=false;
+        setup.draft=Segment{2,1,0,Taxi};
+        spots.clear();
+        hud.drawMenu(setup,[&](int,int,int,int,DWORD) {});
+        for (int i=0;i<spots.count;++i)
+            if (spots.spots[i].kind==Hotspots::Field)
+                assert(spots.spots[i].index!=1 && spots.spots[i].index!=SegmentMenu::orderField);
         hud.spots=nullptr;
+    }
+    {
+        MenuContext host{};
+        host.link=MenuContext::Online;
+        host.host=host.canChangeRole=true;
+        MainMenu m;
+        m.page=MainMenu::Main;
+        m.build(host);
+        assert(m.focused()==MainMenu::Role && m.update(KeyEnter,0,10,host,menu)==CmdRole);
+        host.hostOnly=true;
+        m.build(host);
+        assert(std::find(m.items,m.items+m.count,MainMenu::Ready)==m.items+m.count);
+        assert(std::find(m.items,m.items+m.count,MainMenu::Start)!=m.items+m.count);
     }
     // A guest sees one row for the host's save, with its progress.
     {
@@ -349,7 +567,7 @@ int main()
     assert(board.rows[2].slot==0 && board.rows[2].gap==6200 && board.rows[3].gap==-1);
     hud.details=false;
     replay.mode=Replay::Idle;
-    hud.drawPanel(replay,47297,s,"MESH","P1   HOST   4 ONLINE   F4 002-005",
+    hud.drawPanel(replay,47297,s,"MESH","P1   HOST   4 ONLINE   F6 002-005",
         "RACE  02:14.821",rect,&board);
     assert(ink>100);
     BITMAPFILEHEADER f{};
@@ -376,7 +594,7 @@ int main()
     hud.details=true;
     strcpy_s(board.diagnostic,"Script: INTRO2    Pass: INTRO_1");
     replay.record(0,s);
-    hud.drawPanel(replay,47297,s,"MESH","P1   HOST   8 ONLINE   F4 002-005",
+    hud.drawPanel(replay,47297,s,"MESH","P1   HOST   8 ONLINE   F6 002-005",
         "RACE  02:14.821",rect,&board,{23,999});
     assert(ink>100);
     for (const auto& entry:checkpoints)
@@ -458,7 +676,7 @@ int main()
         for (int i=0;i<main.count;++i)
             if (main.items[i]==MainMenu::Prepare) main.focus=i;
         hud.drawMain(main,full,9999,"WWWWWWWWWWWW(8)   HOST   8 ONLINE   NO RELAY 089 SPLITS",
-            "F4 > Share my save + prepare slot 8",screen);
+            "GhostRun > Share my save + prepare slot 8",screen);
         for (int i=0;i<compact.count;++i)
         {
             const auto& hit=compact.spots[i];

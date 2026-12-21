@@ -1,0 +1,114 @@
+"""Exercise the Windows tool and the shared .grpack reader in isolated folders."""
+import hashlib
+import struct
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from package import HERE, SAVE
+
+TOOL = HERE / "build/Release/GhostRunPack.exe"
+REP = b"GtaSA29\0" + bytes(100000)
+GRR = b"GRR1" + struct.pack("<I", 2) + b"".join(
+    struct.pack("<I12fHBB", t, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+    for t in (0, 50)
+)
+
+
+def save(marker):
+    data = b"BLOCK" + bytes([marker]) + bytes(SAVE - 10)
+    return data + struct.pack("<I", sum(data))
+
+
+class PackTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name) / "My saves"
+        self.folder.mkdir()
+        self.pack = Path(temp.name) / "My route.grpack"
+
+    def tool(self, *args, ok=True):
+        result = subprocess.run([TOOL, *args], stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, timeout=30)
+        self.assertEqual(result.returncode, 0 if ok else 1, result.stdout)
+
+    def test_pairing_and_layout(self):
+        (self.folder / "01 pair.b").write_bytes(save(1))
+        (self.folder / "01 PAIR.rep").write_bytes(REP)
+        (self.folder / "01 pair.grr").write_bytes(GRR)
+        (self.folder / "02 solo.b").write_bytes(save(2))
+        mission = self.folder / "03 Ryder"
+        mission.mkdir()
+        (mission / "GTASAsf1.b").write_bytes(save(3))
+        (mission / "replay.rep").write_bytes(REP)
+        (self.folder / "private.ini").write_bytes(b"private")
+        self.tool("--build", self.folder, self.pack)
+        self.tool("--check", self.pack)
+        data = self.pack.read_bytes()
+        self.assertEqual(data[:12], b"GRPACK1\0" + struct.pack("<I", 3))
+        self.assertEqual(hashlib.sha256(data[44:284]).digest(), data[12:44])
+        self.assertEqual(data[204:213], b"03 Ryder\0")
+        self.assertEqual(data[284:], save(1) + REP + GRR + save(2) + save(3) + REP)
+        self.tool("--build", self.folder, self.pack, ok=False)
+        self.assertEqual(self.pack.read_bytes(), data)
+
+    def test_bad_inputs_leave_no_pack(self):
+        self.tool("--build", self.folder, self.pack, ok=False)
+        (self.folder / "1.b").write_bytes(save(1))
+        (self.folder / "2.b").write_bytes(save(2))
+        for name, data in [("3.b", save(3)[:-1] + b"x"), ("3.rep", REP),
+                           ("2.rep", bytes(len(REP))), ("1.grr", GRR[:-1])]:
+            with self.subTest(name=name):
+                path = self.folder / name
+                path.write_bytes(data)
+                self.tool("--build", self.folder, self.pack, ok=False)
+                self.assertFalse(self.pack.exists())
+                path.unlink()
+
+    def test_corruption(self):
+        (self.folder / "1.b").write_bytes(save(1))
+        (self.folder / "1.rep").write_bytes(REP)
+        self.tool("--build", self.folder, self.pack)
+        data = self.pack.read_bytes()
+        for offset in (0, 8, 12, 44, 124, len(data) - 1):
+            bad = bytearray(data)
+            bad[offset] ^= 1
+            self.pack.write_bytes(bad)
+            self.tool("--check", self.pack, ok=False)
+        for bad in (data[:-1], data + b"x"):
+            self.pack.write_bytes(bad)
+            self.tool("--check", self.pack, ok=False)
+        # A matching index digest must not excuse a bogus replay size.
+        bad = bytearray(data)
+        struct.pack_into("<I", bad, 84, 0xFFFFFFFF)
+        bad[12:44] = hashlib.sha256(bad[44:124]).digest()
+        self.pack.write_bytes(bad)
+        self.tool("--check", self.pack, ok=False)
+
+    def test_reserved_v1(self):
+        (self.folder / "1.b").write_bytes(save(1))
+        target = self.pack.with_name("V1.grpack")
+        self.tool("--build", self.folder, target, ok=False)
+        self.assertFalse(target.exists())
+
+    @unittest.skipUnless((HERE / "build/V1.grpack").is_file(), "Build the V1 catalogue first")
+    def test_v1_replay_mapping(self):
+        data = bytearray((HERE / "build/V1.grpack").read_bytes())
+        target = self.pack.with_name("V1.grpack")
+        target.write_bytes(data)
+        self.tool("--check", target)
+        # A structurally valid pack with a different F3 replay is not V1.
+        start = 44 + 80 * 131
+        data[start + SAVE + 8] ^= 1
+        data[92:124] = hashlib.sha256(data[start:start + SAVE + len(REP)]).digest()
+        data[12:44] = hashlib.sha256(data[44:start]).digest()
+        target.write_bytes(data)
+        self.tool("--check", target, ok=False)
+        self.pack.write_bytes(data)
+        self.tool("--check", self.pack)
+
+
+if __name__ == "__main__":
+    unittest.main()

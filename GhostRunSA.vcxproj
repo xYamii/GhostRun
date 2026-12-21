@@ -29,7 +29,13 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ProjectReference Include="GhostRunPack.vcxproj">
+      <Project>{3C78BD84-B898-4945-9541-8407045B24DC}</Project>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
     <ClCompile Include="Plugin.cpp" />
+    <ClInclude Include="Version.h" />
     <ClInclude Include="Missions.h" />
     <ClInclude Include="Story.h" />
     <ClInclude Include="Start.h" />
@@ -40,15 +46,18 @@
     <ClInclude Include="Telemetry.h" />
     <ClInclude Include="Replay.h" />
     <ClInclude Include="Publication.h" />
+    <ClInclude Include="Pack.h" />
     <ClInclude Include="ReplayClothes.h" />
     <ClInclude Include="Hud.h" />
     <ClInclude Include="TitleMenu.h" />
+    <ClInclude Include="PauseMenu.h" />
     <ClInclude Include="Overlay.h" />
     <ClInclude Include="Lan.h" />
     <ClInclude Include="Lobby.h" />
     <ClInclude Include="Live.h" />
     <ClInclude Include="Models.h" />
     <ClInclude Include="Checkpoints.inc" />
+    <ClInclude Include="V1Replays.inc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

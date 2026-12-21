@@ -1,6 +1,7 @@
 #include "Live.h"
 #include <cassert>
 #include <filesystem>
+#include <process.h>
 using namespace ghost;
 // Standalone x86 test only. Place the game's data addresses in our own
 // zero-filled storage. Never call GTA functions or attach to a running game.
@@ -115,7 +116,7 @@ static void testConfigJob()
     puts("Room file loads on a worker thread, cancel and failure passed");
 }
 
-// The real in-game path through the F4 menu commands: Create makes a LAN
+// The real in-game path through the room commands: Create makes a LAN
 // room and hosts it; a second Live joins with the copied code. Both run frame().
 static lan::Live hostGame, guestGame;
 struct TestClipboard
@@ -132,7 +133,7 @@ struct TestLobbyStorage
     {
         return share::readNative((slot+L".host.rep").c_str(),bytes);
     }
-    static saves::Result prepare(HMODULE,Segment& plan,saves::Transfer& snapshot)
+    static saves::Result prepare(Segment& plan,saves::Transfer& snapshot)
     {
         assert(plan.source==1);
         snapshot.block=std::make_unique<saves::Block>();
@@ -146,6 +147,14 @@ struct TestLobbyStorage
     static saves::Result install(share::Publication& files,const Segment& plan)
     {
         return files.install(slot.c_str(),plan,(slot+L".guest.rep").c_str());
+    }
+};
+struct TestPackHost: TestLobbyStorage
+{
+    static bool currentReplay(share::Bytes&) { assert(false); return false; }
+    static saves::Result install(share::Publication& files,const Segment& plan)
+    {
+        return files.install(slot.c_str(),plan,(slot+L".host.rep").c_str());
     }
 };
 static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
@@ -344,8 +353,12 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     t+=50;
     menuStep(guestGame,guest,TitleMenu::ToggleReady);
     assert(guest.ready);
+    menuStep(hostGame,host,TitleMenu::ToggleRole);
+    assert(host.hostOnly && !host.canReady);
     menuStep(hostGame,host,TitleMenu::Edit);
     assert(!host.reference);
+    host.editor.draft.activity=RaceWin;
+    host.editor.draft.last=1;
     menuStep(hostGame,host,TitleMenu::Publish);
     for (int n=0;n<150 && (guest.hasReference || !guestGame.menu.confirmed);++n)
     {
@@ -355,6 +368,103 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     }
     assert(!guest.ready && !guest.hasReference && guestGame.menu.confirmed);
     assert(share::readNative(guestPath.c_str(),check) && check==replacement);
+    // The host never loads the shared save. Only the guest takes a start
+    // position, acknowledges the countdown and gets a row on the board.
+    hostGame.loadHook=hostGame.hooksReady=guestGame.loadHook=guestGame.hooksReady=true;
+    t+=50;
+    menuStep(hostGame,host);
+    menuStep(guestGame,guest,TitleMenu::ToggleRole);
+    assert(host.hostOnly && !guest.hostOnly && !host.canReady && !hostGame.expectsLoad());
+    assert(strstr(host.roster[0],"host only") && !host.canStart);
+    t+=50;
+    menuStep(guestGame,guest,TitleMenu::ToggleReady);
+    t+=50;
+    menuStep(hostGame,host,TitleMenu::Start);
+    assert(guest.ready && !host.racing && !host.canStart);
+    guestGame.restarting(t+1);
+    guestGame.loaded(t+10,true);
+    for (int n=0;n<12;++n)
+    {
+        t+=50;
+        menuStep(hostGame,host);
+        step(guestGame,t,n==4 ? CmdReady : 0);
+    }
+    assert(host.canStart && guestGame.frozen(t) && !hostGame.frozen(t));
+    assert(strstr(guestGame.raceLabel(),"1/1 READY"));
+    for (int n=0;n<65;++n)
+    {
+        t+=50;
+        menuStep(hostGame,host,n==0 ? TitleMenu::Start : n==1 ? TitleMenu::ToggleRole : TitleMenu::None);
+        step(guestGame,t,0);
+        assert(host.hostOnly && host.racing && !hostGame.frozen(t));
+    }
+    assert(host.running && guestGame.gate.applied() && !guestGame.frozen(t));
+    // The reconnect may get a different seat while the previous one expires.
+    const int runner=guestGame.standings.local;
+    assert(runner>0 && guestGame.standings.count==1 && guestGame.standings.rows[0].slot==runner);
+    for (int n=0;n<5;++n)
+    {
+        t+=50;
+        step(guestGame,t,n==0 ? CmdFinish : 0);
+        menuStep(hostGame,host);
+    }
+    assert(hostGame.feed.results && hostGame.feed.lineCount==1 && hostGame.feed.lines[0].slot==runner);
+    assert(strstr(host.roster[1],"00:00.") && strstr(host.readiness,"Race over"));
+    t+=50;
+    step(hostGame,t,CmdReady|CmdRole);
+    assert(hostGame.standings.count==1 && hostGame.standings.rows[0].slot==runner && !hostGame.gate.applied());
+    t+=50;
+    menuStep(hostGame,host,TitleMenu::Reset);
+    step(guestGame,t,0);
+    assert(host.hostOnly && !host.racing && !guestGame.context(replay,true,false).racing);
+    auto paused=[&](lan::Live& g,unsigned command=0) {
+        g.frame<TestWeapons,TestClipboard>(nullptr,t,command,{},0,overlay,replay,true,lan::Live::Screen::GhostRun);
+    };
+    guestGame.restarting(t+1);
+    guestGame.loaded(t+10,true);
+    for (int n=0;n<12;++n)
+    {
+        t+=50;
+        step(guestGame,t,n==4 ? CmdReady : 0);
+        paused(hostGame);
+    }
+    assert(hostGame.context(replay,true,false).canStart);
+    hostGame.pausePlayers(t,host,overlay.names);
+    assert(host.players==2 && strstr(host.roster[0],"host only") && strstr(host.roster[1]," +"));
+    for (int n=0;n<70;++n)
+    {
+        t+=50;
+        paused(guestGame);
+        paused(hostGame,n==10 ? CmdStart : 0);
+        assert(guestGame.frozen(t));
+    }
+    assert(!guestGame.context(replay,true,false).ready && !hostGame.context(replay,true,false).canStart);
+    hostGame.pausePlayers(t,host,overlay.names);
+    assert(!strstr(host.roster[1]," +"));
+    for (int n=0;n<75;++n)
+    {
+        t+=50;
+        step(guestGame,t,n==1 ? CmdReady : 0);
+        paused(hostGame,n==8 ? CmdStart : 0);
+    }
+    assert(hostGame.context(replay,true,false).running && guestGame.gate.applied());
+    const std::string clock=hostGame.raceLabel();
+    for (int n=0;n<50;++n)
+    {
+        t+=50;
+        paused(guestGame);
+        paused(hostGame);
+    }
+    assert(hostGame.standings.count==1 && !hostGame.standings.rows[0].offline && clock!=hostGame.raceLabel());
+    t+=50;
+    paused(hostGame,CmdReset);
+    step(guestGame,t,0);
+    assert(!guestGame.context(replay,true,false).racing);
+    puts("Paused host start, paused runner withdrawal, grid hold and race clock passed");
+    t+=50;
+    step(hostGame,t,CmdRole);
+    assert(!hostGame.context(replay,true,false).hostOnly && hostGame.expectsLoad());
+    puts("Host-only start from title lobby, runner-only standings and reset passed");
     int backups=0;
     for (const auto& entry:fs::directory_iterator(scratch))
         if (entry.path().extension()==".grbak")
@@ -365,8 +475,159 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         }
     assert(backups==1);
     assert(DeleteFileW(hostPath.c_str()) && DeleteFileW(guestPath.c_str()));
+
+    // Same save, different attachments. Build a real pack next to this test
+    // executable, then publish from both menus over the existing room.
+    const auto pack=fs::path(dir)/("000-test-"+std::to_string(GetCurrentProcessId())+".grpack");
+    const auto tool=fs::path(dir)/L"Release"/L"GhostRunPack.exe";
+    const auto input=scratch/L"Pack input";
+    assert(fs::create_directory(input));
+    assert(fs::copy_file(testSlot,input/L"01 Pair.b") && fs::copy_file(testSlot,input/L"02 Solo.b"));
+    assert(share::writeNew((input/L"01 Pair.rep").c_str(),native.data(),DWORD(native.size())));
+    assert(share::save((input/L"01 Pair.grr").c_str(),*take));
+    auto quote=[](const fs::path& path) { return L"\""+path.wstring()+L"\""; };
+    assert(_wspawnl(_P_WAIT,tool.c_str(),quote(tool).c_str(),L"--build",quote(input).c_str(),
+        quote(pack).c_str(),nullptr)==0);
+    auto title=[&](TitleMenu::Action action=TitleMenu::None) {
+        hostGame.titleFrame<TestClipboard,TestPackHost>(nullptr,t,host,action);
+    };
+    auto pauseHost=[&](unsigned command=0) {
+        hostGame.frame<TestWeapons,TestClipboard,TestPackHost>(nullptr,t,command,{},0,overlay,replay,true,
+            lan::Live::Screen::GhostRun);
+    };
+    host.show(TitleMenu::Room);
+    title(TitleMenu::Edit);
+    assert(host.editor.draft.source==1);
+    host.adjust(0,-1,false);
+    host.adjust(0,-1,false);
+    assert(host.editor.packed() && host.editor.packed()->path==pack.wstring());
+    title(TitleMenu::Publish);
+    assert(hostGame.menu.confirmed && hostGame.menu.selected.source==packSource);
+    for (int n=0;n<160 && !(guest.hasReference && guestGame.menu.confirmed);++n)
+    {
+        Sleep(3); t+=50;
+        title();
+        menuStep(guestGame,guest);
+    }
+    assert(guest.hasReference && guestGame.menu.confirmed && guestGame.menu.selected==hostGame.menu.selected);
+    assert(share::readNative(guestPath.c_str(),check) && check==native);
+    assert(share::readNative(hostPath.c_str(),check) && check==native);
+    assert(DeleteFileW(hostPath.c_str()));
+    assert(share::writeNew(hostPath.c_str(),replacement.data(),DWORD(replacement.size())));
+    pauseHost(SegmentMenu::Menu);
+    hostGame.menu.field=SegmentMenu::sourceField;
+    pauseHost(SegmentMenu::Left);
+    assert(hostGame.menu.packed() && hostGame.menu.packed()->index==1);
+    pauseHost(SegmentMenu::Apply|SegmentMenu::Ctrl);
+    assert(hostGame.menu.confirmed && hostGame.menu.selectedChoice==1);
+    for (int n=0;n<160 && (guest.hasReference || !guestGame.menu.confirmed);++n)
+    {
+        Sleep(3); t+=50;
+        pauseHost();
+        menuStep(guestGame,guest);
+    }
+    assert(!guest.hasReference && guestGame.menu.confirmed && strstr(guest.readiness,"no replay.rep"));
+    assert(share::readNative(guestPath.c_str(),check) && check==native);
+    assert(share::readNative(hostPath.c_str(),check) && check==replacement);
+    assert(DeleteFileW(hostPath.c_str()) && DeleteFileW(guestPath.c_str()));
+    if (fs::exists(fs::path(dir)/packs::v1Name))
+    {
+        const auto previousSlot=testSlot;
+        const auto practice=scratch/L"V1";
+        assert(fs::create_directory(practice));
+        testSlot=(practice/L"GTASAsf8.b").wstring();
+        const auto hostRep=testSlot+L".host.rep",guestRep=testSlot+L".guest.rep";
+        pauseHost(SegmentMenu::Menu);
+        title(TitleMenu::Edit);
+        host.editor.draft=Segment{2,5};
+        host.editor.choice=-1;
+        host.edited=true;
+        title(TitleMenu::Publish);
+        assert(hostGame.menu.confirmed && !hostGame.menu.selected.source);
+        for (int n=0;n<160 && !fs::exists(guestRep);++n)
+        {
+            Sleep(3); t+=50;
+            title();
+            menuStep(guestGame,guest);
+        }
+        assert(guestGame.menu.confirmed && guestGame.menu.selected==hostGame.menu.selected);
+        share::Bytes bigSmoke;
+        assert(share::readNative(hostRep.c_str(),bigSmoke) && !bigSmoke.empty());
+        assert(share::readNative(guestRep.c_str(),check) && check==bigSmoke);
+        // Checkpoint 3 has no attachment even though replay.rep now exists.
+        pauseHost(SegmentMenu::Menu);
+        hostGame.menu.field=1;
+        pauseHost(SegmentMenu::Right);
+        pauseHost(SegmentMenu::Apply);
+        assert(hostGame.menu.confirmed && hostGame.menu.selected.first==3);
+        for (int n=0;n<160 && (guestGame.menu.selected.first!=3 || !guestGame.menu.confirmed);++n)
+        {
+            Sleep(3); t+=50;
+            pauseHost();
+            menuStep(guestGame,guest);
+        }
+        assert(guestGame.menu.selected.first==3 && guestGame.menu.confirmed && strstr(guest.readiness,"no replay.rep"));
+        assert(share::readNative(guestRep.c_str(),check) && check==bigSmoke);
+        assert(share::readNative(hostRep.c_str(),check) && check==bigSmoke);
+        pauseHost(SegmentMenu::Menu);
+        testSlot=previousSlot;
+        for (const auto& entry:fs::directory_iterator(practice)) assert(fs::remove(entry.path()));
+        assert(fs::remove(practice));
+        puts("V1 title and pause sharing, automatic replay and save-only transitions passed");
+    }
     menuStep(guestGame,guest,TitleMenu::Leave);
+    // Keep the published segment and let the guest's seat expire. Only a
+    // verified solo load followed by a clear fade should start the timer.
+    host.show(TitleMenu::Room);
+    title();
+    assert(!host.solo());
+    t+=lan::timeout+100;
+    title();
+    assert(host.solo() && host.soloSlot && hostGame.expectsLoad());
+    auto solo=[&](bool cancel,bool match) {
+        host.show(TitleMenu::Room);
+        title();
+        assert(host.activate(4)==TitleMenu::Solo);
+        title(TitleMenu::Solo);
+        assert(host.page==TitleMenu::Closed && !host.racing);
+        if (cancel) hostGame.cancelSoloLoad();
+        hostGame.restarting(t+1);
+        hostGame.loaded(t+10,match);
+        for (int n=0;n<4;++n)
+        {
+            t+=50;
+            step(hostGame,t,0);
+            if (!n) assert(!hostGame.context(replay,true,false).racing);
+        }
+        assert(hostGame.context(replay,true,false).racing==(match && !cancel));
+    };
+    solo(true,true);
+    solo(false,false);
+    solo(false,true);
+    assert(hostGame.frozen(t));
+    for (int n=0;n<65;++n) { t+=50; step(hostGame,t,0); }
+    assert(hostGame.context(replay,true,false).running && hostGame.gate.applied());
+    assert(hostGame.standings.count==1 && hostGame.standings.rows[0].slot==0);
+    t+=50;
+    step(hostGame,t,CmdReset);
+    puts("Solo title launch, cancelled or wrong load, fade, GO and one runner passed");
     menuStep(hostGame,host,TitleMenu::Leave);
+    // Apply the same entry in offline practice. Removing the pack before
+    // Prepare must not fall through to a personal save or replay.
+    pauseHost(SegmentMenu::Menu);
+    hostGame.menu.field=SegmentMenu::sourceField;
+    pauseHost(SegmentMenu::Left);
+    assert(!hostGame.menu.online && hostGame.menu.packed() && hostGame.menu.packed()->path==pack.wstring());
+    pauseHost(SegmentMenu::Apply);
+    assert(hostGame.menu.confirmed && share::readNative(hostPath.c_str(),check) && check==native);
+    pauseHost(SegmentMenu::Menu);
+    assert(fs::remove(pack));
+    pauseHost(CmdPrepare);
+    assert(!hostGame.menu.confirmed && hostGame.menu.result==saves::Result::Missing);
+    assert(DeleteFileW(hostPath.c_str()));
+    for (const auto& entry:fs::directory_iterator(input)) assert(fs::remove(entry.path()));
+    assert(fs::remove(input));
+    puts("Custom pack through title and pause, guest replays, offline practice and missing pack passed");
     assert(DeleteFileW(testSlot.c_str()));
     assert(DeleteFileW((testSlot+L".grstamp").c_str()));
     assert(fs::remove(scratch));

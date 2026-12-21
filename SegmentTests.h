@@ -1,5 +1,5 @@
 #pragma once
-#include "Segment.h"
+#include "Pack.h"
 #include "Menu.h"
 #include <cassert>
 #include <string>
@@ -15,7 +15,7 @@ inline void testOrderMenu()
     MainMenu ui;
     MenuContext context{};
     DWORD now=1000;
-    // Physical keys through the F4 menu, as the plugin passes them on.
+    // Physical keys through the full F6 fallback menu.
     auto key=[&](unsigned k) {
         now+=1000;
         host.update(ui.update(k&~unsigned(KeyShift),k,now,context,host),0,false,{});
@@ -122,9 +122,9 @@ inline void testSegments()
     ++remote.settings.items[2].ammo;
     menu.update(SegmentMenu::Left|SegmentMenu::Ctrl,1,false,remote);
     assert(!menu.confirmed && menu.draft==remote);
-    assert(!menu.apply(nullptr,0,transfer));
+    assert(!menu.apply(0,transfer));
     menu.update(0,1,true,remote);
-    assert(!menu.apply(nullptr,SegmentMenu::Apply,transfer));
+    assert(!menu.apply(SegmentMenu::Apply,transfer));
     const Segment invalid{109,2,0,0};
     assert(!invalid.valid());
     SegmentMenu host;
@@ -132,7 +132,7 @@ inline void testSegments()
     host.update(SegmentMenu::Up,0,false,{});
     host.update(SegmentMenu::Up|SegmentMenu::Right,0,false,{});
     assert(host.field==SegmentMenu::sourceField && host.draft.source==1);
-    assert(!host.apply(nullptr,SegmentMenu::Apply,transfer) && !transfer.block);
+    assert(!host.apply(SegmentMenu::Apply,transfer) && !transfer.block);
     host.update(SegmentMenu::Down|SegmentMenu::Right,0,false,{});
     host.update(SegmentMenu::Right,0,false,{});
     assert(host.draft.activity==Taxi && host.draft.last==1 && host.draft.valid());
@@ -145,7 +145,15 @@ inline void testSegments()
     const auto root=fs::temp_directory_path() / ("GhostRun-Test-"+std::to_string(GetCurrentProcessId()));
     assert(fs::create_directory(root));
     auto slot=root / "GTASAsf8.b";
-    auto file=root / "pack.v1";
+    auto file=root / "V1.grpack";
+    auto replay=root / "replay.rep";
+    auto stage=[&](const wchar_t* path,const wchar_t* target,const Segment& plan) {
+        share::Publication files;
+        const auto result=packs::prepareV1(path,plan,files);
+        if (result!=Result::Loaded) return result;
+        assert(bool(files.offer.native)==bool(v1Replay(plan.first)));
+        return files.install(target,plan,replay.c_str());
+    };
     auto source=root / "GTASAsf7.b";
     auto stamp=root / "GTASAsf8.b.grstamp";
     auto custom=std::make_unique<Block>();
@@ -192,16 +200,19 @@ inline void testSegments()
     fs::remove(stamp);
     fs::remove(slot);
     assert(stage(file.c_str(),slot.c_str(),remote)==Result::Missing);
-    if (fs::exists("GhostRunSA.v1"))
+    if (fs::exists(packs::v1Name))
     {
-        fs::copy_file("GhostRunSA.v1",file);
+        fs::copy_file(packs::v1Name,file);
         assert(stage(file.c_str(),slot.c_str(),remote)==Result::Loaded);
+        assert(!fs::exists(replay));
         assert(fs::file_size(slot)==size);
         assert(stage(file.c_str(),slot.c_str(),remote)==Result::Loaded);
         Segment other{2,5,0,0};
         const auto swapped=stage(file.c_str(),slot.c_str(),other);
         if (swapped!=Result::Loaded) std::cerr<<"Slot swap error "<<int(swapped)<<" / "<<GetLastError()<<std::endl;
         assert(swapped==Result::Loaded);
+        share::Bytes native;
+        assert(share::readNative(replay.c_str(),native) && native.size()==100008);
         LoadCheck check;
         auto data=std::make_unique<Block>();
         auto verify=[&](Segment plan,const char* path,bool success,bool shortRead) {
@@ -249,12 +260,16 @@ inline void testSegments()
         assert(!verify(other,"GTASAsf8.b",true,false));
         assert(stage(file.c_str(),slot.c_str(),remote)==Result::Protected);
         assert(std::ifstream(slot).get()=='X');
-        { std::fstream f(file,std::ios::binary|std::ios::in|std::ios::out); f.put('X'); }
+        // Corrupt the first replay without touching the index or Satchel data.
+        { std::fstream f(file,std::ios::binary|std::ios::in|std::ios::out);
+          f.seekp(sizeof(packs::Header)+std::size(checkpoints)*sizeof(packs::Record)+size);
+          f.put('X'); }
         assert(stage(file.c_str(),slot.c_str(),other)==Result::Corrupt);
         // The selected Satchel block is intact but the Main pack differs.
         assert(stage(file.c_str(),slot.c_str(),remote)==Result::Corrupt);
         assert(std::ifstream(slot).get()=='X');
         fs::remove(file);
+        fs::remove(replay);
         fs::remove(slot);
         puts("Save pack and slot protection passed");
     }
