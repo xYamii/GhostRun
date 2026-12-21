@@ -158,7 +158,7 @@ struct TitleMenu
         {
             const int count=int(references.size())+1;
             reference=(reference+count+direction)%count;
-            if (count==1) strcpy_s(status,"Save a reference replay in F4 first.");
+            if (count==1) strcpy_s(status,"Save a reference replay in the pause menu first.");
         }
         else if (page==OrderPage)
         {
@@ -279,17 +279,19 @@ struct ScopedTitleScreen
 {
     NativeScreen* screen;
     NativeScreen saved{};
-    ScopedTitleScreen(NativeScreen* target,const TitleMenu& t) : screen(target)
+    ScopedTitleScreen(NativeScreen* target,const TitleMenu& t) :
+        ScopedTitleScreen(target,t.rows(),34,3,t.page==TitleMenu::Room ? 335 : 490) {}
+    ScopedTitleScreen(NativeScreen* target,int rows,BYTE parent,BYTE selection,short backX=490) : screen(target)
     {
         if (!screen) return;
         saved=*screen;
-        *screen={"GR_HEAD",34,3,{}};
+        *screen={"GR_HEAD",parent,selection,{}};
         screen->items[0]={1,"GR_HINT",11,0,0,80,96,1,0};
-        for (int i=0;i<t.rows();++i)
+        for (int i=0;i<rows;++i)
         {
-            const bool back=i==t.rows()-1;
+            const bool back=i==rows-1;
             screen->items[i+1]={BYTE(back ? 2 : 5),"GR_ITEM",11,1,0,
-                short(back ? (t.page==TitleMenu::Room ? 335 : 490) : 80),short(back ? 380 : 148+i*29),1,0};
+                short(back ? backX : 80),short(back ? 380 : 148+i*29),1,0};
         }
     }
     ~ScopedTitleScreen() { if (screen) *screen=saved; }

@@ -15,7 +15,7 @@ inline void testOrderMenu()
     MainMenu ui;
     MenuContext context{};
     DWORD now=1000;
-    // Physical keys through the F4 menu, as the plugin passes them on.
+    // Physical keys through the full F6 fallback menu.
     auto key=[&](unsigned k) {
         now+=1000;
         host.update(ui.update(k&~unsigned(KeyShift),k,now,context,host),0,false,{});

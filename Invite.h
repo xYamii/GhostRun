@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-// In-game rooms without room.py. The host creates a room from the F4 menu and
+// In-game rooms without room.py. The host creates a room from the pause menu and
 // shares the room code privately. A guest copies it and chooses Join
 // to save GhostRunLAN.ini. Treat both the code and file as secrets.
 namespace ghost::lan::invite

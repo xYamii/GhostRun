@@ -368,8 +368,8 @@ public:
             edit && f>=9 && f<=13 ? "Left / Right   Weapon     Shift + Left / Right   Ammo 10" :
             edit && f==8 ? "Choose a preset or edit the five slots below." :
             order ? order :
-            menu.draft.activity==RaceWin ? "First win splits. Repeat wins: Finish now in F4." :
-            menu.draft.first && !Route(menu.draft).autoFinish ? "Ends manually: Finish now in F4 during the race." :
+            menu.draft.activity==RaceWin ? "First win splits. Repeat wins use Finish now in F6." :
+            menu.draft.first && !Route(menu.draft).autoFinish ? "Use Finish now in F6 during the race." :
             menu.online ? "Start settings apply at GO." :
             "Offline settings apply after loading slot 8.",order && !(f==SegmentMenu::orderField) ? amber : muted);
         rect(x+8,y+bottom+50,w-16,26,0xFF152731);
@@ -410,9 +410,9 @@ public:
         const int height=bottom+(compact ? 55 : 82);
         rect(x,y,w,height,0xF10D1621);
         rect(x,y,2,height,mint);
-        clock.draw(x+14,y+18,"GhostRun",white,rect);
-        right(18,"F4   Close",muted);
-        spot(x+w-14-normal.width("F4   Close"),y+8,normal.width("F4   Close"),21,Hotspots::Keys,0,KeyMenu);
+        clock.draw(x+14,y+18,menu.quick ? "GhostRun   Quick menu" : "GhostRun",white,rect);
+        right(18,"F6   Close",muted);
+        spot(x+w-14-normal.width("F6   Close"),y+8,normal.width("F6   Close"),21,Hotspots::Keys,0,KeyMenu);
         rect(x+14,y+35,w-28,1,0xFF2D4351);
         if (status)
         {
@@ -464,7 +464,9 @@ public:
         const bool issue=menu.focused()==MainMenu::Prepare && (c.prepareError || c.progress==-2);
         label(bottom+(compact ? 21 : 26),menu.hint(c),issue ? amber : muted);
         label(bottom+(compact ? 40 : 48),"Mouse or Up / Down + Enter     Backspace   Close",white);
-        if (!compact) label(bottom+68,c.link!=MenuContext::Online ? "Choose a room to race with friends." :
+        if (!compact) label(bottom+68,menu.quick ? "Esc > GhostRun for rooms and setup" :
+            c.link!=MenuContext::Online ? "Choose a room to race with friends." :
+            c.hostOnly ? "F10   Start countdown" :
             c.running ? "Race in progress" : c.racing ? "F9   Cancel countdown" :
             c.host ? "F9   Ready     F10   Start countdown" : "F9   Ready",muted);
     }
@@ -555,7 +557,7 @@ public:
                 normal.draw(left+w-24-normal.width(gap),y,gap,line.gap ? amber : muted,rect);
             }
         }
-        const char* close="F4   Close        Open again:   F4 > Show results";
+        const char* close="F6   Close        F6 > Show results";
         normal.draw(center-normal.width(close)/2,top+h-18,close,muted,rect);
     }
 
@@ -595,16 +597,16 @@ public:
             add(strchr(primary,':') || !strncmp(primary,"START",5) ? clock : normal,
                 primary,hint ? hint : "",white);
         }
-        if (online) add(normal,network,"F4 MENU",mint);
+        if (online) add(normal,network,"F6 MENU",mint);
         if (active || (!online && replay.duration()))
         {
             const auto t=replay.elapsed(now);
             sprintf_s(take,"%s   %02lu:%02lu.%03lu",replay.mode==Replay::Recording ?
                 "REC" : replay.mode==Replay::Playing ? "PLAY" : "LAST TAKE",
                 t/60000,t/1000%60,t%1000);
-            add(online ? normal : clock,take,online ? "" : "F4 MENU",mint);
+            add(online ? normal : clock,take,online ? "" : "F6 MENU",mint);
         }
-        if (!count) add(normal,"GHOSTRUN","F4 MENU",mint);
+        if (!count) add(normal,"GHOSTRUN","ESC   /   F6 MENU",mint);
         if (details)
         {
             sprintf_s(stats,"%s %u    AREA %u    HP %.0f    ARM %.0f",player.riding ? "VEH" : "PED",
@@ -669,7 +671,7 @@ public:
                 if (row.offline) strcpy_s(task,"Offline");
                 else if (p.manual) strcpy_s(task,"Manual finish");
                 else if (p.completed==board->route.count)
-                    strcpy_s(task,board->route.autoFinish ? "Finished" : "Finish now in F4");
+                    strcpy_s(task,board->route.autoFinish ? "Finished" : "Finish now in F6");
                 else sprintf_s(task,"%s%s",p.active ? "" : "Next: ",board->route.steps[p.completed]->title);
                 if (p.completed || p.manual)
                     sprintf_s(split,"%02lu:%02lu.%03lu",p.split/60000,p.split/1000%60,p.split%1000);
@@ -693,7 +695,7 @@ public:
             if (board->early)
             {
                 char warning[48]{};
-                sprintf_s(warning,"Passed %03u early. Check the order in F4.",unsigned(board->early));
+                sprintf_s(warning,"Passed %03u early. Check segment setup.",unsigned(board->early));
                 normal.draw(27,top+33+20*board->count,warning,0xFFFFBB91,rect);
             }
         }

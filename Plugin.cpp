@@ -4,6 +4,7 @@
 #include "Telemetry.h"
 #include "Overlay.h"
 #include "ReplayClothes.h"
+#include "PauseMenu.h"
 
 static_assert(sizeof(void*) == 4);
 
@@ -20,10 +21,11 @@ namespace
 constexpr uintptr_t render2D = 0x53E230;
 ghost::Replay replay;
 ghost::lan::Live lanGame;
-// F4 menu. F9 and F10 work with or without it.
+// The live shortcut menu also serves as a fallback on modified GTA menus.
 ghost::MainMenu ui;
 ghost::TitleMenu titleMenu;
-bool titleHooks{};
+ghost::PauseMenu pauseMenu;
+bool titleHooks{},pauseHooks{},hud=true;
 ghost::MenuContext uiContext;
 ghost::Hotspots hotspots;
 ghost::Pointer pointer;
@@ -54,7 +56,7 @@ void recordFrame(DWORD now, uintptr_t entity, ghost::Sample& s, bool first)
         replay.capture(now,s,target);
 }
 
-void drawPlayback(DWORD now, const ghost::Sample& viewer, bool hud)
+void drawPlayback(DWORD now, const ghost::Sample& viewer, bool showHud)
 {
     ghost::Sample pose{}, target{};
     ghost::Sample shared{};
@@ -64,11 +66,11 @@ void drawPlayback(DWORD now, const ghost::Sample& viewer, bool hud)
     const bool visible = replay.pose(now,viewer.area,pose,&target);
     const ghost::MenuView view{&ui,&uiContext,&lanGame.menu,&lanGame.feed,&hotspots,&pointer};
     const bool shown=ui.open() || (lanGame.feed.results && lanGame.feed.shown);
-    if ((!hud && !visible && !shown) || !ghost::readAt(0xC97C28,0,device) || !device)
+    if ((!showHud && !visible && !shown) || !ghost::readAt(0xC97C28,0,device) || !device)
         return;
     if (visible && target.riding)
         overlay.draw(device,replay,now,viewer,&target,false,models);
-    overlay.draw(device,replay,now,viewer,visible ? &pose : nullptr,hud,models,lanGame.label(),0,lanGame.raceLabel(),&view,&lanGame.standings);
+    overlay.draw(device,replay,now,viewer,visible ? &pose : nullptr,showHud,models,lanGame.label(),0,lanGame.raceLabel(),&view,&lanGame.standings);
 }
 
 // The timer and simulation get the same decision for this frame. Code pause
@@ -82,6 +84,8 @@ void __cdecl restartTimer()
 {
     // Both New Game and Load Game pass here before GenericLoad.
     freezeFrame=false;
+    pauseMenu.show(ghost::PauseMenu::Closed);
+    ui.close();
     lanGame.restarting();
     reinterpret_cast<void(__cdecl*)()>(0x5617E0)();
 }
@@ -126,7 +130,7 @@ void __cdecl processGame()
         ghost::pausedStep(freezeFrame,*reinterpret_cast<volatile BYTE*>(0xB7CB48),
             reinterpret_cast<void(__cdecl*)()>(0x53BEE0));
     });
-    if (*reinterpret_cast<volatile BYTE*>(0xB7CB49))
+    if (!pauseHooks && *reinterpret_cast<volatile BYTE*>(0xB7CB49))
         lanGame.pausedFrame(GetTickCount());
 }
 
@@ -201,7 +205,6 @@ void updatePointer(HWND window, bool opening)
 void __cdecl drawFrame()
 {
     reinterpret_cast<void(__cdecl*)()>(render2D)();
-    static bool hud = true;
     static unsigned previous = 0;
     DWORD pid{};
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
@@ -212,7 +215,7 @@ void __cdecl drawFrame()
     }
     auto down=[](int key) { return GetAsyncKeyState(key)<0; };
     using namespace ghost;
-    const unsigned keys = (down(VK_F4) ? KeyMenu : 0) | (down(VK_UP) ? KeyUp : 0) |
+    const unsigned keys = (down(VK_F6) ? KeyMenu : 0) | (down(VK_UP) ? KeyUp : 0) |
         (down(VK_DOWN) ? KeyDown : 0) | (down(VK_LEFT) ? KeyLeft : 0) | (down(VK_RIGHT) ? KeyRight : 0) |
         (down(VK_RETURN) ? KeyEnter : 0) | (down(VK_BACK) ? KeyBack : 0) | (down(VK_DELETE) ? KeyDelete : 0) |
         (down(VK_INSERT) ? KeyInsert : 0) | (down(VK_F9) ? KeyReady : 0) | (down(VK_F10) ? KeyStart : 0);
@@ -311,9 +314,10 @@ void __cdecl radarBlips(DWORD argument)
     lanGame.drawRadar(GetTickCount());
 }
 
-// Only the title loop calls these sites. Leave the pause menu untouched.
+// Both GTA front ends use the same menu table and text lookup sites.
 using NativeMenu=void(__thiscall*)(void*);
 constexpr uintptr_t titleEntries=0x8CE008 + 34*226 + 10;
+auto pauseRoot=reinterpret_cast<ghost::NativeScreen*>(0x8CE008 + ghost::pauseScreen*226);
 bool nativeEntry{},nativePages{};
 auto startScreen=reinterpret_cast<ghost::NativeScreen*>(0x8CE008 + 226);
 int activated=-1;
@@ -325,6 +329,14 @@ const char* __fastcall menuText(void* text,void*,const char* key)
 {
     if (nativeEntry && key==reinterpret_cast<const ghost::NativeMenuEntry*>(titleEntries)[3].key)
         return "GhostRun";
+    if (pauseHooks && key==pauseRoot->items[ghost::pauseSlot].key) return "GhostRun";
+    if (pauseMenu.open())
+    {
+        if (key==startScreen->heading) return pauseMenu.heading();
+        if (key==startScreen->items[0].key) return pauseMenu.hint;
+        for (int i=0;i<pauseMenu.rows();++i)
+            if (key==startScreen->items[i+1].key) return pauseMenu.label(i);
+    }
     if (nativePages && titleMenu.page!=ghost::TitleMenu::Closed)
     {
         if (key==startScreen->heading) return titleMenu.heading();
@@ -355,7 +367,14 @@ void __fastcall menuSwitch(BYTE* manager,void*,int target)
         *reinterpret_cast<int*>(manager+0x54)=1;
         return;
     }
-    if (titleMenu.page!=ghost::TitleMenu::Closed && manager[0x15D]==1 && target==1)
+    if (pauseHooks && manager[0x15D]==ghost::pauseScreen && target==ghost::pauseScreen && selected==ghost::pauseSlot)
+    {
+        pauseMenu.show(ghost::PauseMenu::Home);
+        switchScreen(manager,1);
+        *reinterpret_cast<int*>(manager+0x54)=1;
+        return;
+    }
+    if ((pauseMenu.open() || titleMenu.page!=ghost::TitleMenu::Closed) && manager[0x15D]==1 && target==1)
     {
         // Defer changes until GTA finishes iterating over this page.
         activated=selected-1;
@@ -442,6 +461,89 @@ void __fastcall titleDraw(BYTE* manager,void*)
     reinterpret_cast<NativeMenu>(0x57C290)(manager);
 }
 
+void __fastcall pauseProcess(BYTE* manager,void*)
+{
+    using namespace ghost;
+    auto& screen=manager[0x15D];
+    auto& selected=*reinterpret_cast<int*>(manager+0x54);
+    const bool before=pauseHooks && pauseMenu.open() && manager[0x5C] && screen==1;
+    activated=-1;
+    {
+        ScopedTitleScreen layout(before ? startScreen : nullptr,pauseMenu.rows(),pauseScreen,pauseSlot);
+        reinterpret_cast<NativeMenu>(0x57B440)(manager);
+    }
+    if (!pauseHooks) return;
+    if (!manager[0x5C])
+    {
+        if (pauseMenu.open())
+        {
+            pauseMenu.show(PauseMenu::Closed);
+            lanGame.menu.visible=false;
+        }
+        return;
+    }
+    if (ui.open()) { ui.close(); lanGame.menu.visible=false; }
+    const DWORD now=GetTickCount();
+    static unsigned previous=~0u;
+    DWORD pid{};
+    GetWindowThreadProcessId(GetForegroundWindow(),&pid);
+    const auto down=[](int key) { return GetAsyncKeyState(key)<0; };
+    const unsigned keys=pid==GetCurrentProcessId() ?
+        (down(VK_LEFT) ? KeyLeft : 0) | (down(VK_RIGHT) ? KeyRight : 0) | (down(VK_F10) ? KeyStart : 0) : ~0u;
+    const unsigned pressed=keys==~0u ? 0 : keys & ~previous;
+    previous=keys;
+    unsigned command=0;
+    if (before && screen==pauseScreen)
+    {
+        command=pauseMenu.back();
+        if (!pauseMenu.open()) selected=pauseSlot;
+    }
+    else if (before && screen==1)
+    {
+        pauseMenu.row=selected-1;
+        const int direction=int(bool(pressed&KeyRight))-int(bool(pressed&KeyLeft));
+        if (activated>=0 || direction)
+            command=pauseMenu.input(activated>=0 ? activated : pauseMenu.row,activated>=0 ? 0 : direction,
+                down(VK_SHIFT),down(VK_CONTROL),lanGame.menu,now);
+        else if ((pressed&KeyStart) && pauseMenu.page==PauseMenu::Home && pauseMenu.canStart)
+            command=CmdStart;
+    }
+    else if (pauseMenu.open() && screen!=1)
+    {
+        pauseMenu.show(PauseMenu::Closed);
+        lanGame.menu.visible=false;
+    }
+    if (command&CmdHud) hud=!hud;
+    if (command&CmdDetails) overlay.toggleDetails();
+    // Paused GTA skips Render2dStuff. Run networking and setup here with
+    // no world sample, model capture or rendering inside CGame::Process.
+    lanGame.frame(moduleHandle,now,command,{},0,overlay,replay,hud,
+        pauseMenu.open() ? lan::Live::Screen::GhostRun : lan::Live::Screen::Paused);
+    if (!pauseMenu.open()) return;
+    if (pauseMenu.page==PauseMenu::Players) lanGame.pausePlayers(now,pauseMenu.form,overlay.names);
+    pauseMenu.build(lanGame.context(replay,hud,overlay.detailsOn()),lanGame.menu,lanGame.feed,
+        lanGame.label(),lanGame.raceLabel(),now);
+    if (screen!=1) switchScreen(manager,1);
+    selected=pauseMenu.row+1;
+}
+
+void __fastcall pauseDraw(BYTE* manager,void*)
+{
+    const bool open=manager[0x15D]==1 && pauseMenu.open();
+    ghost::ScopedTitleScreen layout(open ? startScreen : nullptr,pauseMenu.rows(),ghost::pauseScreen,ghost::pauseSlot);
+    reinterpret_cast<NativeMenu>(0x57C290)(manager);
+}
+
+void installPauseEntry()
+{
+    ghost::NativeScreen original{};
+    if (!nativePages || !ghost::readAt(uintptr_t(pauseRoot),0,original) || !ghost::freePauseSlot(original) ||
+        !replaceCall(0x53EB8C,0x57C290,uintptr_t(&pauseDraw)) ||
+        !replaceCall(0x53BF44,0x57B440,uintptr_t(&pauseProcess))) return;
+    pauseRoot->items[ghost::pauseSlot]=ghost::pauseEntry;
+    pauseHooks=ui.quick=true;
+}
+
 void install(HMODULE self)
 {
     HMODULE pinned{};
@@ -468,6 +570,7 @@ void install(HMODULE self)
     titleHooks=replaceCall(0x53E82D,0x57C290,uintptr_t(&titleDraw)) &&
         replaceCall(0x53E7A5,0x57B440,uintptr_t(&titleProcess));
     if (titleHooks) installTitleEntry();
+    installPauseEntry();
     // Player arrows: optional. Another mod owning these sites only loses them.
     replaceCall(0x58AA2D, drawBlips, uintptr_t(&radarBlips), 0xE9);
     replaceCall(0x575B44, drawBlips, uintptr_t(&radarBlips));

@@ -75,7 +75,7 @@ enum Activity : BYTE { Story, Taxi, Vigilante, Firefighter, Trucking, Courier, R
 // autosplitter splits on them. Races are $RACES_WON[i] ($2300+i, CPRACE
 // sets it and the pass key only on a first win); 8-Track and Dirt Track
 // are race indices 25 and 26. Lowrider and the Badlands races are story.
-// A repeat win changes nothing in memory: use Finish now in F4.
+// A repeat win changes nothing in memory: use Finish now in F6.
 inline constexpr Mission raceEvents[]={
     {1,"CPRACE","","Little Loop",2301,Step::Counter},
     {1,"CPRACE","","Backroad Wanderer",2302,Step::Counter},

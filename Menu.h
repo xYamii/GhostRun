@@ -7,7 +7,7 @@
 namespace ghost
 {
 // Physical keys, read once per frame. All are new presses except Shift,
-// which is held. F4 opens the menu; F9 and F10 are the only race hotkeys.
+// which is held. F6 opens the menu. F9 and F10 are the race hotkeys.
 enum KeyBit : unsigned
 {
     KeyMenu=1, KeyUp=2, KeyDown=4, KeyLeft=8, KeyRight=16, KeyEnter=32, KeyBack=64,
@@ -91,7 +91,7 @@ public:
     Item items[itemCount]{};
     int count{}, focus{};
     // The order editor carries the selected step with Up and Down.
-    bool grabbed{};
+    bool grabbed{},quick{};
     DWORD flashAt{};
     Item flashed=itemCount;
 
@@ -112,7 +112,11 @@ public:
     {
         const Item keep=focused();
         count=0;
-        auto add=[&](Item item) { items[count++]=item; };
+        auto add=[&](Item item) {
+            if (quick && item!=Ready && item!=Start && item!=Finish && item!=Results &&
+                item!=Record && item!=Play && item!=Hud && !(item==Reset && c.racing)) return;
+            items[count++]=item;
+        };
         if (c.link==MenuContext::Offline)
         {
             add(Join);

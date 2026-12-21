@@ -155,9 +155,8 @@ Install by hand
 
 Your saves and other mods are not touched. To uninstall, close GTA and
 delete GhostRunSA.asi (and GhostRunSA.v1, GhostRunSA.ini) from the folder.
-Quick test without anyone else: press F4 in gameplay and choose
-"Demo room (solo test)". A second runner P2 appears next to you.
-Choose "Leave room" in F4 to stop.
+For a solo test, choose Esc > GhostRun > Room > Demo room during
+gameplay. Resume to see P2 next to you. Choose Leave room to stop.
 
 Main menu lobby
 Choose GhostRun at the bottom right to create or join a room before loading.
@@ -166,14 +165,14 @@ Host: choose Segment setup, select a save and route, then Share save.
 Each share reads replay.rep from GTA San Andreas User Files if present.
 Guests receive it in that same folder. An existing replay is backed up
 as replay.rep.<hash>.grbak. Only play files from trusted hosts.
-The optional Ghost row is for exported F4 reference recordings.
+The optional Ghost row is for recordings exported from the pause menu.
 Guests: wait for sync. A protected slot 8 must be backed up and freed
 before Retry download. Use Players to see the roster and ready marks.
 Back to main menu keeps the room connected. Load a save manually for now.
-Loading clears your vote. Use F4 for segment setup and F9 to ready in game.
+Loading clears your vote. Press F9 to ready in game.
 
 Hosting without racing
-In the lobby or F4, select Role to switch to Host only. Share the save
+Select Role in the lobby or Esc > GhostRun > Room. Choose Host only and share the save
 as usual. The host can stay in the lobby. Only the runners load slot 8
 and press F9 in game. Once all runners are ready, choose Start countdown
 or press F10. See Players for finish times and Reset race for another run.
@@ -181,17 +180,17 @@ This mode supports one to seven runners. Keep the host connected.
 
 Join a friend's room
 1. Copy the room code your friend sent you (it starts with GR2-).
-2. In GTA, during gameplay (not in the pause menu), press F4 and
+2. In GTA, open Esc > GhostRun > Room and
    choose "Join copied room code" with Enter.
 3. You see JOINING ROOM..., then your name and JOINED.
    No router or firewall settings are needed.
 
 Host a room yourself (in gameplay, disconnected):
-  Host:  set [Host] Relay= (or nothing for LAN), then F4 > "Create new
+  Host:  set [Host] Relay= (or nothing for LAN), then Esc > GhostRun > Room > "Create new
          room". You host it at once. The room code is copied to the
          clipboard and saved in GhostRunRoomCode.txt ("Copy room code" in
-         F4 copies it again). Share it privately; it works like a password.
-  Guest: copy the room code, then F4 > "Join copied room code".
+         Room copies it again). Share it privately.
+  Guest: copy the code, then Esc > GhostRun > Room > "Join copied room code".
 
 Optional PowerShell scripts for step 3
 Extract the ZIP first. The installer verifies checksums and backs up
@@ -201,30 +200,33 @@ upgrade. It leaves newly added files in place. Configure step 4 by hand.
   powershell -ExecutionPolicy Bypass -File .\\rollback.ps1 -GameDir "C:\\path\\to\\gta"
 
 Controls
-F4         open / close the GhostRun menu (everything is in there;
-           point and click with the mouse, or use the keys)
-F9         ready / unready          F10   host: start the countdown
-In the menu: Up / Down select, Enter choose, Left / Right change,
-Backspace back, Shift + Left / Right steps of ten.
-Mission order (F4 > Segment setup > Order): Enter picks up a mission
-to move it, Insert adds, Delete removes.
+Esc > GhostRun   room, setup, results, replay export, HUD and Details
+F6               quick menu for racing, record, playback and HUD
+F9               ready / unready during gameplay
+F10              host starts the countdown
+F4 opens GhostRun on the title screen only. F3 keeps GTA replay.
+If GhostRun is missing from the pause menu, F6 opens the full menu.
+Pausing before GO withdraws your vote. Resume and press F9 again.
+After GO the race clock keeps running through pauses.
+In setup, use Left / Right to change a value and Shift for larger steps.
+Use Story splits to select a split, change its mission or move it.
 
 Alternative race setup during gameplay
-1. The host chooses F4 > Segment setup and applies a segment. A host
-   sharing a personal save selects My slot 1-7 and Share my save.
+1. The host chooses Esc > GhostRun > Segment setup and applies a segment.
+   To share a personal save, choose slot 1-7 and Share my save.
 2. Guests choose Prepare slot 8 for local checkpoints. Personal save
    shares download automatically and include replay.rep when present.
    An unrelated or edited save in slot 8 is protected.
 3. Each runner loads slot 8 through GTA and presses F9. The host presses
    F10 to start the countdown. Enter the first mission normally at GO.
 When you finish you see your time and place; when everyone is done a
-results table appears (F4 closes it).
+results table appears (F6 closes it).
 Internet rooms go through the host's relay: no router port forwarding.
 
 If joining fails
 - "CLOCKS DIFFER BY .. S": Windows Settings > Time & language >
   Date & time > Sync now, on both PCs. Clocks must agree within 10 s.
-- "NO ANSWER. IS THE HOST ONLINE?": the host must be in the room (F4 >
+- "NO ANSWER. IS THE HOST ONLINE?": the host must be in the room (Room >
   Reconnect to last room), and you need their newest room code.
 - "RELAY NOT ANSWERING": the relay is down or blocked; try again later.
 - LAN rooms (no Relay=): the host's Windows Firewall must allow inbound

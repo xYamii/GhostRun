@@ -115,7 +115,7 @@ static void testConfigJob()
     puts("Room file loads on a worker thread, cancel and failure passed");
 }
 
-// The real in-game path through the F4 menu commands: Create makes a LAN
+// The real in-game path through the room commands: Create makes a LAN
 // room and hosts it; a second Live joins with the copied code. Both run frame().
 static lan::Live hostGame, guestGame;
 struct TestClipboard
@@ -408,6 +408,50 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     menuStep(hostGame,host,TitleMenu::Reset);
     step(guestGame,t,0);
     assert(host.hostOnly && !host.racing && !guestGame.context(replay,true,false).racing);
+    auto paused=[&](lan::Live& g,unsigned command=0) {
+        g.frame<TestWeapons,TestClipboard>(nullptr,t,command,{},0,overlay,replay,true,lan::Live::Screen::GhostRun);
+    };
+    guestGame.restarting(t+1);
+    guestGame.loaded(t+10,true);
+    for (int n=0;n<12;++n)
+    {
+        t+=50;
+        step(guestGame,t,n==4 ? CmdReady : 0);
+        paused(hostGame);
+    }
+    assert(hostGame.context(replay,true,false).canStart);
+    hostGame.pausePlayers(t,host,overlay.names);
+    assert(host.players==2 && strstr(host.roster[0],"host only") && strstr(host.roster[1]," +"));
+    for (int n=0;n<70;++n)
+    {
+        t+=50;
+        paused(guestGame);
+        paused(hostGame,n==10 ? CmdStart : 0);
+        assert(guestGame.frozen(t));
+    }
+    assert(!guestGame.context(replay,true,false).ready && !hostGame.context(replay,true,false).canStart);
+    hostGame.pausePlayers(t,host,overlay.names);
+    assert(!strstr(host.roster[1]," +"));
+    for (int n=0;n<75;++n)
+    {
+        t+=50;
+        step(guestGame,t,n==1 ? CmdReady : 0);
+        paused(hostGame,n==8 ? CmdStart : 0);
+    }
+    assert(hostGame.context(replay,true,false).running && guestGame.gate.applied());
+    const std::string clock=hostGame.raceLabel();
+    for (int n=0;n<50;++n)
+    {
+        t+=50;
+        paused(guestGame);
+        paused(hostGame);
+    }
+    assert(hostGame.standings.count==1 && !hostGame.standings.rows[0].offline && clock!=hostGame.raceLabel());
+    t+=50;
+    paused(hostGame,CmdReset);
+    step(guestGame,t,0);
+    assert(!guestGame.context(replay,true,false).racing);
+    puts("Paused host start, paused runner withdrawal, grid hold and race clock passed");
     t+=50;
     step(hostGame,t,CmdRole);
     assert(!hostGame.context(replay,true,false).hostOnly && hostGame.expectsLoad());
