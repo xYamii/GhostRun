@@ -109,7 +109,13 @@ struct LobbyStorage
 class Live
 {
     Session net;
-    bool editingSetup{},hostOnly{};
+    bool editingSetup{},hostOnly{},soloLoad{};
+    bool alone(DWORD now) const
+    {
+        if (net.slot!=0 || hostOnly || mirror.active()) return false;
+        for (int i=1;i<capacity;++i) if (net.tracks[i].active(now)) return false;
+        return true;
+    }
     Lobby lobby;
     MissionTracker tracker;
     Mirror mirror;
@@ -261,6 +267,7 @@ class Live
     {
         if (!canChangeRole()) return;
         hostOnly=!hostOnly;
+        soloLoad=false;
         lobby.withdraw(0);
         grid={};
         gate={};
@@ -270,7 +277,7 @@ class Live
     }
     void toggle(HMODULE self)
     {
-        editingSetup=hostOnly=false;
+        editingSetup=hostOnly=soloLoad=false;
         if (pending)
         {
             // Cancel while connecting drops the lookup.
@@ -574,7 +581,7 @@ class Live
         }
         if (hostOnly && t.running && feed.results) strcpy_s(t.readiness,"Race over. See Players for times.");
         else if (hostOnly && lobby.active()) strcpy_s(t.readiness,lobby.label());
-        else if (hostOnly && !runners) strcpy_s(t.readiness,"Waiting for runners to join");
+        else if (hostOnly && !runners) strcpy_s(t.readiness,"For solo, choose Host and runner");
         else if (hostOnly) sprintf_s(t.readiness,"%d/%d synced   %d in game   %d ready",syncedPlayers,runners,inWorld,votes);
         else if (!host && clock.phase==Phase::Loading) strcpy_s(t.readiness,"Host is loading");
         else if (!host && clock.runners) strcpy_s(t.readiness,"Run in progress");
@@ -616,6 +623,7 @@ public:
     FinishFeed feed;
     StartGate gate;
     bool hooksReady{},loadHook{};
+    void cancelSoloLoad() { soloLoad=false; }
     void pausePlayers(DWORD now,TitleMenu& t,const RunnerNames& roster) const
     {
         t.players=0;
@@ -775,6 +783,18 @@ public:
                 if (t.running) updateStandings(now,idle.control,roster,Route(menu.selected));
             }
             listPlayers(now,t,roster,idle);
+            t.soloSlot=menu.confirmed && menu.selected.first;
+            if (!t.solo()) soloLoad=false;
+            if (action==TitleMenu::Solo && t.page==TitleMenu::Room && t.solo())
+            {
+                if (!hooksReady || (t.soloSlot && !loadHook))
+                    strcpy_s(t.status,"Solo unavailable. Check game hooks.");
+                else
+                {
+                    soloLoad=t.soloSlot;
+                    t.show(TitleMenu::Closed);
+                }
+            }
         }
         catch (...) { t.clearCode(); strcpy_s(t.status,"Room operation failed."); }
     }
@@ -827,6 +847,7 @@ public:
     }
     void loaded(DWORD now,bool matched)
     {
+        if (!matched || !expectsLoad()) soloLoad=false;
         if (!expectsLoad()) return;
         if (matched) grid.begin(now,menu.selected);
         else
@@ -1097,6 +1118,10 @@ public:
             // A verified runner can visit the pause menu without losing
             // the grid hold. Never complete a fade or grant weapons here.
             const bool arrived=grid.update(now,menu.selected,menu.confirmed,clear || (paused && grid.held()));
+            if (soloLoad && (!alone(now) || paused || changed || !grid.matches(menu.selected)))
+                soloLoad=false;
+            const bool startSolo=soloLoad && arrived;
+            if (arrived) soloLoad=false;
 
             if (!net.online())
             {
@@ -1123,7 +1148,7 @@ public:
             const auto presence=hostOnly ? Presence::Organizer : paused && !lobby.inRace() ? Presence::Title :
                 grid.pending() && !lobby.active() ? Presence::Loading : Presence::World;
             auto control=lobby.update(now,net.slot,net.tracks,(pressed&CmdReady)!=0,
-                (pressed&CmdStart)!=0,(pressed&CmdReset)!=0 || changed,eligible,menu.selected,presence,changed,
+                startSolo || (pressed&CmdStart)!=0,(pressed&CmdReset)!=0 || changed,eligible,menu.selected,presence,changed,
                 net.publication.offer);
             if (counting && !lobby.active() && !notice)
             {

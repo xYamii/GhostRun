@@ -576,6 +576,41 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         puts("V1 title and pause sharing, automatic replay and save-only transitions passed");
     }
     menuStep(guestGame,guest,TitleMenu::Leave);
+    // Keep the published segment and let the guest's seat expire. Only a
+    // verified solo load followed by a clear fade should start the timer.
+    host.show(TitleMenu::Room);
+    title();
+    assert(!host.solo());
+    t+=lan::timeout+100;
+    title();
+    assert(host.solo() && host.soloSlot && hostGame.expectsLoad());
+    auto solo=[&](bool cancel,bool match) {
+        host.show(TitleMenu::Room);
+        title();
+        assert(host.activate(4)==TitleMenu::Solo);
+        title(TitleMenu::Solo);
+        assert(host.page==TitleMenu::Closed && !host.racing);
+        if (cancel) hostGame.cancelSoloLoad();
+        hostGame.restarting(t+1);
+        hostGame.loaded(t+10,match);
+        for (int n=0;n<4;++n)
+        {
+            t+=50;
+            step(hostGame,t,0);
+            if (!n) assert(!hostGame.context(replay,true,false).racing);
+        }
+        assert(hostGame.context(replay,true,false).racing==(match && !cancel));
+    };
+    solo(true,true);
+    solo(false,false);
+    solo(false,true);
+    assert(hostGame.frozen(t));
+    for (int n=0;n<65;++n) { t+=50; step(hostGame,t,0); }
+    assert(hostGame.context(replay,true,false).running && hostGame.gate.applied());
+    assert(hostGame.standings.count==1 && hostGame.standings.rows[0].slot==0);
+    t+=50;
+    step(hostGame,t,CmdReset);
+    puts("Solo title launch, cancelled or wrong load, fade, GO and one runner passed");
     menuStep(hostGame,host,TitleMenu::Leave);
     // Apply the same entry in offline practice. Removing the pack before
     // Prepare must not fall through to a personal save or replay.

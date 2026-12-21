@@ -31,7 +31,7 @@ struct TitleMenu
 {
     enum Page { Closed, Home, Join, Room, Players, Setup, ConditionsPage, OrderPage };
     enum Action { None, Create, Paste, Connect, Copy, Leave, ToggleReady, Edit, Publish, Retry,
-                  ToggleRole, Start, Reset };
+                  ToggleRole, Start, Reset, Solo };
     SegmentMenu editor{};
     bool dirty{},edited{},retry{},hasReference{};
     std::vector<std::wstring> references;
@@ -41,6 +41,8 @@ struct TitleMenu
     int row{};
     bool connected{},host{},busy{};
     bool ready{},canReady{},hostOnly{},canStart{},racing{},running{};
+    bool soloSlot{};
+    bool solo() const { return host && !hostOnly && players==1 && canReady && !racing && !busy; }
     char readiness[64]{};
     bool waiting{};
     DWORD requestedAt{};
@@ -90,18 +92,25 @@ struct TitleMenu
         else if (page==Setup) { show(Room); row=host ? 2 : 1; }
         else if (page==ConditionsPage || page==OrderPage)
         {
-            const int previous=page==ConditionsPage ? 5 : 4;
+            const int previous=editor.draft.activity ? 3 : page==ConditionsPage ? 5 : 4;
             show(Setup);
             row=previous;
         }
         else show(Closed);
+    }
+    // Both native menus use the same visible rows. Activities skip the
+    // story Start and Story splits entries, including their input targets.
+    int setupItem(int i) const
+    {
+        if (page!=Setup || !editor.draft.activity || i<2) return i;
+        return i==2 ? 3 : i+2;
     }
     int rows() const
     {
         if (page==Closed) return 0;
         if (page==Players) return players+1;
         if (page==Room) return busy ? 2 : host ? 7 : 5;
-        if (page==Setup) return host ? 9 : 8;
+        if (page==Setup) return (host ? 9 : 8)-(editor.draft.activity ? 2 : 0);
         if (page==ConditionsPage || page==OrderPage) return 9;
         return 3;
     }
@@ -117,11 +126,17 @@ struct TitleMenu
         if (page==Players) return hostOnly && running ? "Finish times appear next to each runner" : "A plus marks a ready player";
         if (*status) return status;
         if (page==Home) return "Create or join a room";
+        if (page==Room && solo() && row==4)
+            return soloSlot ? "Confirm slot 8 to start a solo countdown" : "Choose a game, then press F10 in gameplay";
         if (page==Join) return code.empty() && !waiting ? "Trusted rooms only. Shared files download automatically." : "Joining accepts automatic save and replay downloads";
         if (page==Setup && host && editor.draft.source==packSource)
             return editor.packed() && editor.packed()->native ? "Uses the pack's replay.rep for F3" :
                 "No F3 replay shared. Local replay.rep stays in place.";
-        if (page==Setup && row==7 && host)
+        if (page==Setup && !row && host && editor.draft.activity && !editor.draft.source)
+            return "Shift + Left / Right to choose a V1 save";
+        if (page==Setup && row==1 && editor.draft.satchel)
+            return "Alternate San Fierro saves for V1 checkpoints 42-64";
+        if (page==Setup && setupItem(row)==7 && host)
             return editor.draft.source ? "Includes the current replay.rep if present" :
                 v1Replay(editor.draft.first) ? "Includes the V1 replay for F3" : "No F3 replay for this start";
         if (page==Setup && !row && host && editor.packs && !editor.packs->empty())
@@ -139,11 +154,12 @@ struct TitleMenu
         if (page==Home) return i ? "Join room" : "Create room";
         if (page==Join) return i ? "Join room" : code.empty() && !waiting ? "Paste room code" : "Room code   ********";
         if (page==Players) return roster[i];
-        if (page==Setup || page==ConditionsPage || page==OrderPage) return setupRows[i];
+        if (page==Setup || page==ConditionsPage || page==OrderPage) return setupRows[setupItem(i)];
         if (busy) return "Cancel connection";
         if (host && !i) return "Copy room code";
         if (host && i==2) return racing ? "Segment setup (locked)" : "Segment setup";
         if (host && i==3) return hostOnly ? "Role   Host only" : "Role   Host and runner";
+        if (solo() && i==4) return "Start solo   F10";
         if (hostOnly && i==4)
             return racing ? (running ? "Reset race" : "Cancel countdown") :
                 canStart ? "Start countdown   F10" : "Waiting for runners";
@@ -154,6 +170,7 @@ struct TitleMenu
     void adjust(int i,int direction,bool fast,bool ctrl=false)
     {
         if (i<0 || i>=rows()-1) return;
+        i=setupItem(i);
         const auto previous=editor.draft;
         const auto previousChoice=editor.choice;
         const int oldReference=reference;
@@ -224,22 +241,30 @@ struct TitleMenu
         {
             if (d.source==packSource) sprintf_s(line[0],"Save   %s",editor.packLabel());
             else if (d.source) sprintf_s(line[0],"Save   Slot %d",d.source);
-            else strcpy_s(line[0],v1Replay(d.first) ? "Save   V1 +REP" : "Save   V1");
+            else
+            {
+                char text[48]{};
+                editor.v1Label(text);
+                sprintf_s(line[0],"Save   %s",text);
+            }
             sprintf_s(line[1],"Route   %s",d.satchel ? "Satchel" : goals[d.activity].name);
             auto checkpoint=[&](int i,BYTE id){
                 const auto* cp=lookup(d.satchel!=0,id);
                 sprintf_s(line[i],"%s   %d   %.28s",i==2 ? "Start" : "End",id,cp ? cp->name : "");
             };
-            checkpoint(2,d.first);
-            if (!d.activity) checkpoint(3,d.last);
+            if (!d.activity)
+            {
+                checkpoint(2,d.first);
+                checkpoint(3,d.last);
+                strcpy_s(line[4],d.order.count ? "Custom splits" : "Story splits");
+            }
             else if (d.activity==RaceWin)
             {
                 auto event=raceEvent(d.last);
                 sprintf_s(line[3],"Goal   %.32s",event ? event->title : "Any race win");
             }
             else sprintf_s(line[3],"Goal   %d %s",d.last,goals[d.activity].unit);
-            strcpy_s(line[4],d.activity ? "Activity splits" : d.order.count ? "Custom splits" : "Story splits");
-            strcpy_s(line[5],"Starting conditions");
+            strcpy_s(line[5],d.activity ? "Loadout" : "Starting conditions");
             if (host && d.source==packSource)
                 strcpy_s(line[6],editor.packed() && editor.packed()->reference ? "Ghost   Packed" : "Ghost   None");
             else if (host && reference) sprintf_s(line[6],"Ghost   %.15ls",references[reference-1].c_str()+9);
@@ -260,7 +285,7 @@ struct TitleMenu
         else if (page==Join) return i ? Connect : Paste;
         else if (page==Setup || page==ConditionsPage || page==OrderPage)
         {
-            if (page==Setup && i==7) return host ? Publish : None;
+            if (page==Setup && setupItem(i)==7) return host ? Publish : None;
             adjust(i,1,false);
         }
         else if (page==Room)
@@ -269,6 +294,7 @@ struct TitleMenu
             if (i==rows()-2) return Leave;
             if (host && i==2) return racing ? None : Edit;
             if (host && i==3) return racing ? None : ToggleRole;
+            if (solo() && i==4) return Solo;
             if (hostOnly && i==4) return racing ? Reset : canStart ? Start : None;
             if (i==rows()-3) return canReady ? ToggleReady : None;
             if (!host && i==1) return retry ? Retry : Edit;
@@ -285,6 +311,18 @@ struct NativeScreen
     NativeMenuEntry items[12];
 };
 static_assert(sizeof(NativeScreen)==226);
+
+// Use GTA's Load Game screen only when its original slot actions are
+// present. In particular, Delete Game also has eight entries with action 13.
+inline constexpr BYTE loadScreen=9, practiceEntry=8;
+inline bool canOpenPracticeSlot(const NativeScreen& start,const NativeScreen& load)
+{
+    const auto& link=start.items[1];
+    const auto& slot=load.items[practiceEntry];
+    return link.action==5 && link.target==loadScreen && !memcmp(link.key,"FES_LOA",8) &&
+        !memcmp(load.heading,"FET_LG",7) && load.parent==1 &&
+        slot.action==13 && slot.type==8 && !memcmp(slot.key,"FEM_SL8",8);
+}
 
 // GTA reads the same screen table for input and drawing. Borrow the Start
 // Game layout only during those calls, including any edits by other mods.

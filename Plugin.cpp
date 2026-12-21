@@ -417,6 +417,9 @@ void __fastcall titleProcess(BYTE* manager,void*)
     const unsigned pressed=focus ? keys & ~previous : 0;
     previous=keys;
     if (screen!=1 && titleMenu.page!=TitleMenu::Closed) titleMenu.show(TitleMenu::Closed);
+    // Cancel a queued solo start on backing out of Load Game, its
+    // confirmation (11) or its loading screen (13).
+    if (screen!=loadScreen && screen!=11 && screen!=13) lanGame.cancelSoloLoad();
     const auto before=titleMenu.page;
     activated=-1;
     {
@@ -436,6 +439,8 @@ void __fastcall titleProcess(BYTE* manager,void*)
                 titleMenu.adjust(titleMenu.row,(pressed&KeyRight) ? 1 : -1,
                     GetAsyncKeyState(VK_SHIFT)<0,GetAsyncKeyState(VK_CONTROL)<0);
             else if (activated>=0) action=titleMenu.activate(activated);
+            else if (before==TitleMenu::Room && titleMenu.solo() && (pressed&KeyStart))
+                action=TitleMenu::Solo;
             else if (before==TitleMenu::Room && titleMenu.hostOnly && titleMenu.canStart && (pressed&KeyStart))
                 action=TitleMenu::Start;
             else if (!titleMenu.waiting && before==TitleMenu::Join && (pressed&KeyInsert)) action=TitleMenu::Paste;
@@ -443,7 +448,24 @@ void __fastcall titleProcess(BYTE* manager,void*)
     }
     else if (nativePages && screen==34 && (pressed&KeyMenu)) titleMenu.open();
     lanGame.titleFrame(moduleHandle,GetTickCount(),titleMenu,action);
-    if (titleMenu.page!=TitleMenu::Closed)
+    if (action==TitleMenu::Solo && titleMenu.page==TitleMenu::Closed)
+    {
+        // ScopedTitleScreen has restored the real Start Game page. Let GTA
+        // perform its normal slot scan and ask the player to confirm.
+        NativeScreen load{};
+        if (titleMenu.soloSlot && readAt(0x8CE008+loadScreen*sizeof(NativeScreen),0,load) &&
+            canOpenPracticeSlot(*startScreen,load))
+        {
+            switchScreen(manager,loadScreen);
+            if (screen==loadScreen) selected=practiceEntry;
+        }
+        else
+        {
+            lanGame.cancelSoloLoad();
+            selected=1;
+        }
+    }
+    else if (titleMenu.page!=TitleMenu::Closed)
     {
         // All GhostRun pages share GTA's screen 1. Re-entering it resets
         // native selection and transition state for no visible page change.

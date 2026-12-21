@@ -52,6 +52,34 @@ inline void testOrganizer()
     puts("Host-only roster and start checks passed");
 }
 
+inline void testSoloStart()
+{
+    using namespace ghost::lan;
+    Track tracks[capacity]{};
+    Lobby host;
+    assert(!host.update(100,0,tracks,true,true,false,true,{},Presence::Title).runners);
+    assert(!host.startable());
+    assert(!host.update(150,0,tracks,false,true,false,true,{},Presence::Loading).runners);
+    assert(!host.update(200,0,tracks,false,true,false,false).runners);
+    assert(!host.update(250,0,tracks,false,false,false).ready && host.startable());
+    auto solo=host.update(300,0,tracks,false,true,false);
+    assert(solo.ready && solo.runners==1 && solo.elapsed==-3000 && solo.phase==Phase::Countdown);
+    assert(!host.update(350,0,tracks,true,false,false).runners);
+    assert(host.update(400,0,tracks,true,false,false).ready);
+    assert(host.update(450,0,tracks,false,true,false).runners==1);
+    State peer{};
+    tracks[1].update(peer,500,500);
+    assert(!host.update(500,0,tracks,false,false,false).runners);
+    assert(!host.update(550,0,tracks,false,true,false).runners);
+    // The F10 press while a peer times out cannot silently start a solo race.
+    assert(!host.update(600+timeout,0,tracks,false,true,false).runners);
+    assert(host.update(650+timeout,0,tracks,false,true,false).runners==1);
+    auto go=host.update(3650+timeout,0,tracks,false,false,false);
+    assert(go.phase==Phase::Racing && go.elapsed==0 && go.ready && go.runners==1);
+    assert(host.update(3700+timeout,0,tracks,false,false,true).phase==Phase::Returning);
+    puts("Solo countdown, cancellation, guest arrival and disconnect passed");
+}
+
 inline void testStartRecovery()
 {
     using namespace ghost;
@@ -661,6 +689,7 @@ inline void testLan()
     using namespace ghost;
     using namespace ghost::lan;
     testOrganizer();
+    testSoloStart();
     testStartRecovery();
     testReplayAndReset();
     testMalformedTraffic();
@@ -860,7 +889,7 @@ inline void testLan()
     assert(!grid.update(83,0,room,true,true,true,false).ready);
     Lobby leader,guest;
     State h=sample,g=sample;
-    h.control=leader.update(100,0,room,true,true,false);
+    h.control=leader.update(100,0,room,true,false,false);
     assert(h.control.ready && !h.control.runners);
     room[0].update(h,1,100);
     g.control=guest.update(110,1,room,true,true,false);

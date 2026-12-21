@@ -8,6 +8,18 @@ and **Quit Game** to set up a room or change the segment.
 **F6** opens quick actions while you play. Pressing F4 alongside
 GTA's F3 replay key no longer opens a GhostRun menu during gameplay.
 
+## Solo runs and activity setup
+
+- **Host and runner** can start alone. Share a segment and choose **Start
+  solo** or press **F10** in the title lobby. Confirm slot 8 in GTA. The
+  countdown starts after the verified load and fade. In gameplay, **F10**
+  starts a solo countdown without an F9 vote. **Host only** still needs a guest.
+- Taxi and other side activities now show **Save** and **Goal** without
+  the story Start and splits rows. Use **Shift + Left / Right** on the
+  V1 Save row to choose a different checkpoint.
+- A hint explains that **Satchel** uses alternate San Fierro saves for
+  checkpoints 42–64.
+
 ## V1 now includes F3 replays
 
 `V1.grpack` replaces `GhostRunSA.v1`. It includes all 108 Main and 23 Satchel
@@ -68,7 +80,7 @@ marker. Roles lock during the countdown and race. Reconnecting restores
 | Esc → GhostRun | Set up a segment, prepare a save, check results, export a recording or change HUD and Details |
 | F6 | Open quick actions for racing, recording, playback, results and HUD visibility, or close the results table |
 | F9 | Ready or withdraw during gameplay |
-| F10 | Start the countdown as host |
+| F10 | Start solo or start the countdown as host |
 | F4 | Open GhostRun on the title screen only |
 
 Pausing before GO withdraws a runner's ready vote and cancels an active

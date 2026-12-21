@@ -114,8 +114,14 @@ Install by hand
 The old GhostRunSA.v1 file is no longer used. Keep it with your backup.
 To restore an older build, close GTA and copy your backup files back.
 To uninstall, close GTA and remove GhostRunSA.asi. Keep your saves and INIs.
-For a solo test, choose Esc > GhostRun > Room > Demo room during
-gameplay. Resume to see P2 next to you. Choose Leave room to stop.
+For a network test, choose Esc > GhostRun > Room > Demo room during
+gameplay. Resume to see a simulated P2. Choose Leave room to stop.
+
+Solo runs
+Create a room as Host and runner. Share a segment, select Start solo
+or press F10 and confirm slot 8 in GTA. The three-second countdown
+starts after the verified load. With no segment, choose a game first
+and press F10 during gameplay. When alone, you can skip F9.
 
 Main menu lobby
 Choose GhostRun at the bottom right to create or join a room before loading.
@@ -176,6 +182,9 @@ If GhostRun is missing from the pause menu, F6 opens the full menu.
 Pausing before GO withdraws your vote. Resume and press F9 again.
 After GO the race clock keeps running through pauses.
 In setup, use Left / Right to change a value and Shift for larger steps.
+Satchel uses alternate V1 saves at San Fierro checkpoints 42-64.
+Taxi and other side activities use Save and Goal. On Save with V1
+selected, use Shift + Left / Right to change the activity checkpoint.
 Use Story splits to select a split, change its mission or move it.
 
 Alternative race setup during gameplay

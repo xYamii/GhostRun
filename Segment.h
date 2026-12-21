@@ -535,10 +535,21 @@ struct SegmentMenu
         Insert=16384, Order=32768, Remove=65536 };
 
     bool hasOrder() const { return draft.first && !draft.activity; }
+    bool hidden(int f) const
+    {
+        return Conditions::hidden(f) || (draft.activity && (f==1 || f==orderField));
+    }
+    void v1Label(char (&text)[48]) const
+    {
+        const auto* cp=lookup(false,draft.first);
+        const char* rep=v1Replay(draft.first) ? " +REP" : "";
+        if (draft.activity && cp) sprintf_s(text,"V1 %03d   %.28s%s",cp->number,cp->name,rep);
+        else sprintf_s(text,"V1%s",rep);
+    }
     // Rows shown but not selectable in the current draft.
     bool skipped(int f) const
     {
-        return Conditions::hidden(f) || (f==1 && draft.source && (draft.activity || draft.order.count)) ||
+        return hidden(f) || (f==1 && draft.source && draft.order.count) ||
             (f==2 && draft.order.count) || (f==orderField && !hasOrder());
     }
 
@@ -614,6 +625,7 @@ struct SegmentMenu
             autoApply=false;
             downloaded=-1;
             draft=selected=host;
+            if (hidden(field)) field=2;
             result=saves::Result::None;
         }
         if (keys & Menu)
@@ -623,6 +635,7 @@ struct SegmentMenu
             if (visible)
             {
                 draft=guest || selected.first ? selected : Segment{2,5,0,0};
+                if (hidden(field)) field=2;
                 choice=selectedChoice;
                 result=saves::Result::None;
             }
@@ -659,10 +672,16 @@ struct SegmentMenu
             result=saves::Result::None;
             return;
         }
-        if (!direction || field==orderField) return;
+        if (!direction || field==orderField || hidden(field)) return;
         result=saves::Result::None;
         if (field==sourceField)
         {
+            // Activities only have a goal. Their V1 spawn is part of Save.
+            if (draft.activity && !draft.source && (keys&Fast))
+            {
+                draft.first=BYTE(std::clamp(int(draft.first)+direction,2,109));
+                return;
+            }
             // Left from V1 browses packs, right selects personal slots.
             const int count=packs ? int(packs->size()) : 0;
             int position=draft.source==packSource && choice>=0 ? -1-choice : draft.source==packSource ? 0 : draft.source;
@@ -689,14 +708,11 @@ struct SegmentMenu
         else
         {
             if (draft.order.count && (field==2 || draft.source)) return;
-            if (field==1 && draft.source && draft.activity) return;
             auto& value=field==1 ? draft.first : draft.last;
             int next=int(value)+direction*(keys & Fast ? 10 : 1);
             if (draft.activity)
             {
-                const int minimum=field==1 ? 2 : 1;
-                const int maximum=field==1 ? 109 : goals[draft.activity].maximum;
-                value=BYTE(next<minimum ? minimum : next>maximum ? maximum : next);
+                value=BYTE(std::clamp(next,1,int(goals[draft.activity].maximum)));
                 return;
             }
             value=BYTE(next<2 ? 2 : next>109 ? 109 : next);

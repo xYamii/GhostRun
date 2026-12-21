@@ -16,6 +16,21 @@ in the lobby to see who is connected. Use **Ready** or **Unready** to
 change your vote. A plus sign marks ready players in the list. The lobby
 shows the total and resets votes when the host changes the setup.
 
+### Starting solo
+
+Create a room and keep **Role → Host and runner**. With no guests, the
+title lobby shows **Start solo** in the Ready row. Choose a segment, share
+its save, then select **Start solo** or press **F10**. Confirm slot 8 on
+GTA's Load Game screen. After the plugin verifies the load and the fade
+clears, the three-second countdown starts. Loading a different save or
+backing out cancels the queued start.
+
+Without a segment, **Start solo** opens GTA's Start Game page. Pick a game,
+then press **F10** in gameplay. A lone host can also press **F10** after
+manually loading a prepared segment. Solo runs skip the F9 vote. If a
+guest joins before GO, use the multiplayer ready check. **Host only**
+requires at least one guest.
+
 ### Hosting without racing
 
 After creating a room, select **Role** to switch from **Host and runner**
@@ -118,7 +133,7 @@ GTA keeps its native F3 replay control.
 | Left / Right | Change a value. Hold Shift for larger steps |
 | Backspace | Go back in the F6 menu |
 | F9 | Ready or unready during gameplay |
-| F10 | Host starts a countdown when the runners are ready |
+| F10 | Start solo, or start a multiplayer countdown when all runners are ready |
 
 Pausing before GO withdraws a runner's ready vote. Return to gameplay
 and press F9 again. A verified start position stays held while the pause
@@ -469,9 +484,14 @@ clears readiness and requires everyone to prepare and load slot 8 again.
 
 ## Side activities
 
-In Segment setup, cycle Route past Main and Satchel. For a V1 start, select a
-checkpoint where the activity is unlocked. With a custom save, the
-starting location comes from that save. Select a goal and start normally.
+Under **Route**, Satchel uses alternate San Fierro saves for V1 checkpoints
+42–64. Outside that range it uses the Main saves. Both follow the same splits.
+
+Cycle past Satchel to choose an activity. The setup menu hides **Start**
+and **Story splits**. Choose **Save** and **Goal** instead. On the V1 Save
+row, hold **Shift** and press **Left / Right** to pick a checkpoint where
+the activity is unlocked. Plain arrows switch between V1, packs and
+personal slots. A custom save supplies its own starting location.
 The timer runs from GO, including travel and retries.
 
 | Route | Goal | What counts |

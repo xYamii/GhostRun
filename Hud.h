@@ -224,6 +224,7 @@ public:
         int next=48;
         for (int f:SegmentMenu::layout)
         {
+            if (menu.hidden(f)) continue;
             if (f==6 || f==8) next+=f==6 ? 12 : 6;
             rows[f]=next;
             next+=20;
@@ -243,6 +244,7 @@ public:
         static_assert(std::size(labels)==SegmentMenu::fields);
         for (int i:SegmentMenu::layout)
         {
+            if (menu.hidden(i)) continue;
             const int row=rows[i];
             const bool focus=menu.field==i && !menu.skipped(i);
             if (focus) focusBar(row,mint);
@@ -273,9 +275,13 @@ public:
             }
             if (i==SegmentMenu::sourceField)
             {
-                char text[48]="2025  /  V1";
-                if (!menu.draft.source && v1Replay(menu.draft.first)) strcat_s(text," +REP");
-                if (menu.draft.source==packSource)
+                char text[48]{};
+                if (!menu.draft.source)
+                {
+                    menu.v1Label(text);
+                    fit(normal,text,w-175);
+                }
+                else if (menu.draft.source==packSource)
                 {
                     strcpy_s(text,menu.packLabel());
                     fit(normal,text,w-175);
@@ -317,7 +323,7 @@ public:
                     menu.draft.satchel ? "Satchel" : "Main",white,84);
                 continue;
             }
-            if (i==1 && menu.draft.source && (menu.draft.activity || menu.draft.order.count))
+            if (i==1 && menu.draft.source && menu.draft.order.count)
             {
                 label(row,"From selected save",white,84);
                 continue;
@@ -370,6 +376,8 @@ public:
         label(bottom+35,
             f==SegmentMenu::orderField && menu.hasOrder() ? (edit && menu.draft.order.count ?
                 "Enter   Edit order     Delete   Back to story order" : "Enter   See every split in order") :
+            edit && f==SegmentMenu::sourceField && menu.draft.activity && !menu.draft.source ?
+                "Shift + Left / Right to choose a V1 save" :
             edit && f==SegmentMenu::sourceField ? "Left from V1 for packs. Right for slots 1 to 7." :
             edit && f>=9 && f<=13 ? "Left / Right   Weapon     Shift + Left / Right   Ammo 10" :
             edit && f==8 ? "Choose a preset or edit the five slots below." :

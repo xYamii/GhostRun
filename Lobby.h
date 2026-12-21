@@ -112,9 +112,17 @@ public:
             if (peer.ready && now-tracks[i].arrived<readyTimeout) ++confirmed;
             if (!peer.countdownAck) acknowledged=false;
         }
-        const bool all=(present & ~1)!=0 && confirmed==connected && allLoaded;
         const bool lostPeer=(lastPresent & ~present & ~1)!=0;
         lastPresent=present;
+        // A lone runner can start with F10. Never turn a disconnect, a
+        // title-screen vote or an empty organizer room into a solo start.
+        const bool solo=!slot && present==1 && !lostPeer && eligible && allLoaded;
+        if (solo && !runners && startKey && !resetKey)
+        {
+            ready=true;
+            confirmed=1;
+        }
+        const bool all=connected>0 && confirmed==connected && allLoaded;
         // Check the final transition too, even if a slow frame crossed GO.
         const bool missedAck=elapsed>=-500 && !acknowledged;
         const bool cancel=runners ? present!=runners || !all || missedAck || elapsed>startGraceMs :
@@ -129,13 +137,15 @@ public:
             runners=present;
             start=now+3000;
         }
-        canStart=!slot && !runners && all && confirmed==connected;
+        canStart=!slot && !runners && (solo || (all && confirmed==connected));
         const LONG ms=runners ? LONG(now-start) : 0;
         running=runners && ms>=0 && (!slot || clock.elapsed>=0);
         if (!runners && mismatch>=0 && !slot)
             sprintf_s(line,"P%d setup mismatch. Check ASI and pack.",mismatch+1);
         else if (!runners && organizer && !connected)
             strcpy_s(line,"WAITING FOR RUNNERS");
+        else if (!runners && solo && !ready)
+            strcpy_s(line,"SOLO   F10 START");
         else if (!runners)
             sprintf_s(line,"%d/%d READY%s",confirmed,connected,
                 canStart ? "  F10 START" : organizer ? "" : ready ? "  F9 UNREADY" : "  F9 READY");

@@ -66,11 +66,11 @@ struct PauseMenu
             form.host=!segment.guest && !segment.locked;
             form.describeSetup();
             const bool root=form.page==TitleMenu::Setup;
-            count=root ? 7 : 8;
-            for (int i=0;i<count;++i) strcpy_s(lines[i],form.setupRows[i]);
+            count=root ? (segment.draft.activity ? 5 : 7) : 8;
+            for (int i=0;i<count;++i) strcpy_s(lines[i],form.setupRows[form.setupItem(i)]);
             if (root)
             {
-                strcpy_s(lines[6],segment.locked ? "Setup locked" :
+                strcpy_s(lines[count-1],segment.locked ? "Setup locked" :
                     segment.draft.source==packSource && !segment.guest ?
                         (segment.online ? "Share pack entry and prepare slot 8" : "Apply pack entry to slot 8") :
                     segment.draft.source && segment.online && !segment.guest ? "Share my save and prepare slot 8" :
@@ -80,12 +80,16 @@ struct PauseMenu
             if (segment.locked || segment.mismatch || segment.result!=saves::Result::None)
                 prompt=c.hostOnly && segment.result==saves::Result::Loaded ? "Segment prepared" : segment.message();
             else if (segment.guest) prompt="Host setup";
+            else if (root && !row && segment.draft.activity && !segment.draft.source)
+                prompt="Shift + Left / Right to choose a V1 save";
+            else if (root && row==1 && segment.draft.satchel)
+                prompt="Alternate San Fierro saves for V1 checkpoints 42-64";
             else if (root && segment.draft.source==packSource)
                 prompt=segment.packed() && segment.packed()->native ? "Includes the pack's F3 replay" :
                     "No F3 replay. Local replay.rep stays in place.";
             else if (root && !row && segment.packs && !segment.packs->empty())
                 prompt="Left from V1 for custom packs";
-            else if (root && !segment.draft.source && (row==2 || row==6))
+            else if (root && !segment.draft.source && (form.setupItem(row)==2 || row==count-1))
                 prompt=v1Replay(segment.draft.first) ? "Includes the V1 replay for F3" :
                     "No F3 replay. Local replay.rep stays in place.";
             else if (form.page==TitleMenu::OrderPage && segment.orderWarning()) prompt=segment.orderWarning();
@@ -171,7 +175,7 @@ struct PauseMenu
         if (page==Results || page==Players) return 0;
         if (page==Setup)
         {
-            if (form.page==TitleMenu::Setup && i==6)
+            if (form.page==TitleMenu::Setup && i==count-1)
             {
                 if (direction || segment.locked) return 0;
                 return SegmentMenu::Apply | (segment.draft.source && segment.online && !segment.guest ?

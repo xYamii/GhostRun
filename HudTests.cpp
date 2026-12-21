@@ -80,6 +80,17 @@ static void testPauseMenu()
     assert(!p.back());
     build();
     assert(!choose(6,1) && choose(6)==SegmentMenu::Apply);
+    assert(!choose(1,1) && s.draft.satchel);
+    build();
+    assert(!choose(1,1) && s.draft.activity==Taxi);
+    build();
+    assert(p.rows()==6 && strstr(p.label(2),"Goal") && strstr(p.label(3),"Loadout"));
+    assert(!choose(2,1) && s.draft.last==2);
+    assert(!choose(3));
+    build();
+    assert(!p.back() && p.row==3);
+    build();
+    assert(choose(4)==SegmentMenu::Apply);
     s.update(p.back(),-1,false,{});
     assert(!s.visible && p.page==PauseMenu::Home);
     c.link=MenuContext::Online;
@@ -149,6 +160,12 @@ int main()
         assert(t.page==TitleMenu::Home && t.activate(0)==TitleMenu::Create);
         NativeScreen start{"FEH_LOA",42,1,{}};
         start.items[0]={10,"FES_NGA",11,6,0,80,150,1,0};
+        start.items[1]={5,"FES_LOA",11,9,0,0,0,1,0};
+        NativeScreen load{"FET_LG",1,1,{}};
+        load.items[8]={13,"FEM_SL8",8,0,0,80,290,1,0};
+        assert(canOpenPracticeSlot(start,load));
+        strcpy_s(load.heading,"FES_DEL");
+        assert(!canOpenPracticeSlot(start,load));
         const auto original=start;
         {
             ScopedTitleScreen layout(&start,t);
@@ -175,6 +192,10 @@ int main()
         assert(t.activate(2)==TitleMenu::ToggleReady);
         t.host=true;
         assert(t.activate(0)==TitleMenu::Copy && t.activate(4)==TitleMenu::ToggleReady && t.activate(5)==TitleMenu::Leave);
+        t.players=1;
+        assert(t.solo() && strstr(t.label(4),"Start solo") && t.activate(4)==TitleMenu::Solo);
+        t.players=2;
+        assert(!t.solo() && t.activate(4)==TitleMenu::ToggleReady);
         assert(t.activate(3)==TitleMenu::ToggleRole);
         t.hostOnly=true;
         assert(strstr(t.label(3),"Host only") && t.activate(4)==TitleMenu::None);
@@ -188,6 +209,26 @@ int main()
         t.hostOnly=t.racing=t.running=t.canStart=false;
         assert(t.activate(2)==TitleMenu::Edit);
         t.show(TitleMenu::Setup);
+        for (BYTE goal=Taxi;goal<=RaceWin;++goal)
+        {
+            t.editor.draft=Segment{2,1,0,goal};
+            t.describeSetup();
+            assert(t.rows()==7 && strstr(t.label(2),"Goal") && strstr(t.label(4),"Ghost"));
+            for (int i=0;i<t.rows();++i)
+                assert(!strstr(t.label(i),"Start") && !strstr(t.label(i),"splits"));
+            t.adjust(0,1,true);
+            assert(t.editor.draft.first==3 && !t.editor.draft.source);
+            t.adjust(2,1,false);
+            assert(t.editor.draft.last==2 && t.editor.draft.first==3);
+            t.activate(3);
+            assert(t.page==TitleMenu::ConditionsPage);
+            t.back();
+            assert(t.page==TitleMenu::Setup && t.row==3 && t.activate(5)==TitleMenu::Publish);
+            t.host=false;
+            assert(t.rows()==6 && !strcmp(t.label(5),"Back"));
+            t.host=true;
+        }
+        t.editor={};
         t.adjust(0,1,false);
         t.adjust(2,1,true);
         assert(t.dirty && t.editor.draft.source==1 && t.editor.draft.first==12);
@@ -431,6 +472,13 @@ int main()
         step.click=true;
         setup.update(mouse.update(0,0,1600,offline,setup,step,&spots),-1,false,{});
         assert(setup.step==2);
+        setup.editingOrder=false;
+        setup.draft=Segment{2,1,0,Taxi};
+        spots.clear();
+        hud.drawMenu(setup,[&](int,int,int,int,DWORD) {});
+        for (int i=0;i<spots.count;++i)
+            if (spots.spots[i].kind==Hotspots::Field)
+                assert(spots.spots[i].index!=1 && spots.spots[i].index!=SegmentMenu::orderField);
         hud.spots=nullptr;
     }
     {
