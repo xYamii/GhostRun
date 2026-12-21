@@ -3,10 +3,32 @@ import argparse
 import hashlib
 import json
 import re
+import subprocess
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent / "SpeedrunSilentPatch" / "SilentPatchSA" / "2025" / "V1"
+ROOT = HERE / "2025" / "V1"
+if not ROOT.is_dir():
+    ROOT = HERE.parent / "SpeedrunSilentPatch" / "SilentPatchSA" / "2025" / "V1"
+
+
+def replay_catalogue():
+    entries = {}
+    for line in (HERE / "V1Replays.inc").read_text(encoding="utf-8").splitlines():
+        if line.startswith("{"):
+            number, path, digest = json.loads("[" + line[1:-2] + "]")
+            entries[number] = (path, digest)
+    return entries
+
+
+def verify_replays():
+    replays = replay_catalogue()
+    found = {p.relative_to(ROOT).as_posix() for p in ROOT.rglob("*.rep")}
+    if len(replays) != 5 or found != {path for path, _ in replays.values()}:
+        raise ValueError("Unexpected or missing V1 replay files")
+    for number, (path, digest) in replays.items():
+        if hashlib.sha256((ROOT / path).read_bytes()).hexdigest() != digest:
+            raise ValueError(f"V1 replay mismatch at checkpoint {number}")
 
 
 def catalogue():
@@ -60,19 +82,8 @@ def pack(destination):
     text = (HERE / "Checkpoints.inc").read_text(encoding="utf-8")
     if catalogue() != text:
         raise SystemExit("V1 saves differ from the pinned catalogue")
-    blocks = []
-    for line in text.splitlines():
-        if line.startswith("{"):
-            _, _, name, rel, digest = json.loads("[" + line[1:-2] + "]")
-            data = (ROOT / rel).read_bytes()
-            if hashlib.sha256(data).hexdigest() != digest:
-                raise ValueError(f"Checkpoint changed during packing: {name}")
-            blocks.append(data)
-    if len(blocks) != 131:
-        raise ValueError("Unexpected catalogue length")
-    with Path(destination).open("xb") as file:
-        file.writelines(blocks)
-    print(f"Packed {len(blocks)} verified saves into {destination}")
+    verify_replays()
+    subprocess.run([HERE / "build/Release/GhostRunPack.exe", "--build", ROOT, destination], check=True)
 
 
 if __name__ == "__main__":
@@ -95,8 +106,9 @@ if __name__ == "__main__":
         raise SystemExit(0)
     output = HERE / "Checkpoints.inc"
     generated = catalogue()
+    verify_replays()
     if args.write:
         output.write_text(generated, encoding="utf-8")
     elif output.read_text(encoding="utf-8") != generated:
         raise SystemExit("V1 saves differ from the pinned catalogue")
-    print("Verified 108 main and 23 Satchel checkpoints.")
+    print("Verified 108 main and 23 Satchel checkpoints and 5 F3 replays.")

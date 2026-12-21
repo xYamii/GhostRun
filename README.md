@@ -49,12 +49,12 @@ The following steps cover the built-in checkpoints and personal slots.
    **Story splits** for individual missions and **Starting conditions**
    for health, armour and weapons. On weapon rows Ctrl adjusts ammo by
    one, Shift by ten and both by a hundred.
-2. Put the GTA replay you want in `Documents\GTA San Andreas User Files\replay.rep`.
-   **Share save** reads that file on every click, including when the save
-   and route are unchanged. Replace the file and share again for another
-   attempt. A missing file allows save-only sharing. A locked or invalid
-   replay stops publication. The optional **Ghost** row selects an extra
-   GhostRun recording and can stay at None.
+2. Select **Share save**. For **V1**, the Start checkpoint determines
+   the F3 replay. **+REP** marks the [five starts with replays](#practice-segments).
+   All other V1 starts send only the save unless you select an optional
+   GhostRun recording on the **Ghost** row. For **personal slots** the plugin
+   reads `Documents\GTA San Andreas User Files\replay.rep` on each share.
+   A missing file allows save-only sharing. A locked or invalid file stops it.
 3. Everyone, including late arrivals, receives the same snapshot automatically.
    Guests can check **View segment**. If the transfer fails, correct the
    issue and choose **Retry download**. During a run, late arrivals download
@@ -73,17 +73,17 @@ The following steps cover the built-in checkpoints and personal slots.
 
 ## Quick start
 
-1. Use the same **Protocol 23** build on every PC. Close GTA, extract the
+1. Use the same **Protocol 24** build on every PC. Close GTA, extract the
    ZIP and follow `INSTALL.txt`. You need an ASI loader. The full ZIP includes
-   131 V1 checkpoints. The smaller `-no-pack` ZIP works with personal saves and custom packs.
+   `V1.grpack` with 131 checkpoints and five F3 replays. The smaller
+   `-no-pack` ZIP works for guests, personal saves and custom packs.
 2. Set your name in `GhostRunSA.ini`. Start GTA as usual and load a save.
    Open **Esc > GhostRun > Room** in gameplay. Try **Demo room** on a fresh install, or have
    one player choose **Create new room** and share the copied code privately.
    Guests copy it and choose **Join copied room code**. Internet hosts
    [configure a relay](#rooms-from-inside-the-game-no-python) first.
-3. The host chooses **Segment setup** and applies a route. Guests choose
-   **Prepare slot 8** for a local checkpoint. Shared personal saves and
-   the host's current replay.rep download automatically. Only accept saves from
+3. The host chooses **Segment setup** and shares a start. Guests receive
+   the selected save and any included replay automatically. Only accept saves from
    trusted hosts. If slot 8 is protected, back up your own save before
    making that slot available.
 4. Each runner loads slot 8 in GTA and presses **F9**. The host presses
@@ -223,7 +223,7 @@ roster, shown on the standings, status line and ghost tags. A name a
 player sets in GhostRunSA.ini takes priority. Without either, players
 show as P1 to P8.
 
-1. Install the same **protocol 23** GhostRunSA.asi on every PC. Older
+1. Install the same **protocol 24** GhostRunSA.asi on every PC. Older
    builds will not appear in the room. Existing room INIs still work.
    The generator prints a fresh folder inside rooms. Keep the host
    folder private. Copy its GhostRunLAN.ini beside the host ASI.
@@ -318,20 +318,32 @@ The LAN renderer keeps its own mesh cache, separate from ghost recordings.
 
 ## Practice segments
 
-For the **V1** option, run `python catalogue.py --pack build/GhostRunSA.v1` from the repository
-after building. The output must be a new file. Copy it beside GhostRunSA.asi
-on each PC. The pack contains 131 unmodified V1 checkpoints in catalogue
-order. Preparing slot 8 checks all 131 blocks against their built-in SHA-256 digests
-before opening slot 8 for writing. Run the tests from build with the pack present to
-exercise slot switching and protection in a temporary directory.
+For **V1**, place `V1.grpack` beside `GhostRunSA.asi` on the host or offline PC.
+The plugin no longer reads `GhostRunSA.v1`. Keep that file with your old build
+if you want to restore it later. The new pack contains 108 Main saves, the
+23 Satchel alternatives for checkpoints 42–64 and five GTA F3 recordings.
+The plugin checks all saves and recordings against the built-in SHA-256
+digests before writing to slot 8.
+
+| Start | F3 replay |
+| --- | --- |
+| 002 Ryder | Big Smoke End |
+| 007 OG Loc | Slow PCJ |
+| 008 Life's a Beach | Fast PCJ |
+| 029 Badlands | Sanchez |
+| 039 Farewell, My Love | Sultan |
+
+**+REP** on the Save row means the selected start includes an F3 replay.
+The replay is installed when preparing the start. Reaching a later split
+does not switch the file. Other starts leave the current local F3 file
+in place and never attach it to the shared save.
 
 1. Open **Esc > GhostRun > Segment setup**. Offline players and hosts
    can edit the route, first checkpoint and finish. Up/Down selects a row,
    Left/Right changes it and Shift jumps ten entries.
-2. Select **Apply and prepare slot 8** to publish a changed segment to
-   connected guests and clear readiness. Back leaves setup and discards
-   unapplied changes. Guests choose **Prepare slot 8** on the GhostRun
-   page. Each PC reads V1 checkpoints from its own pack.
+2. Select **Share V1 and prepare slot 8** as host or **Apply and prepare
+   slot 8** offline. Guests automatically receive the selected save and
+   any included replay. Sharing clears readiness. Back discards unapplied changes.
 3. GhostRunSA creates slot 8 if empty. It replaces only a known V1
    checkpoint or an unchanged custom copy it previously prepared.
    Unknown or modified saves are protected.
@@ -357,8 +369,8 @@ the host resets. Normal deaths and mission retries keep the timer running.
 
 ## Custom save and replay packs
 
-`GhostRunSA.v1` contains 131 saves and no replays. Leave it in place.
-You can add your own `.grpack` files alongside it or use them on their own.
+You can use your own `.grpack` files alongside V1 or on their own.
+The filename `V1.grpack` is reserved for the official 2025 V1 catalogue.
 
 1. Make a folder containing a copy of each GTA save you want to share.
    Give optional replays the same base name as their save. For example,
@@ -374,7 +386,7 @@ You can add your own `.grpack` files alongside it or use them on their own.
    the tool to check it again. The tool runs independently of GTA.
 3. Place the pack beside `GhostRunSA.asi`. Reopen **Segment setup** in
    the title lobby or **Esc > GhostRun** to refresh the list (up to 64 packs).
-   On **Save**, press **Left** from **Checkpoint pack**. Keep pressing Left
+   On **Save**, press **Left** from **V1**. Keep pressing Left
    to advance, or hold Shift for larger steps. Set the route, start and
    finish yourself. A filename does not select missions.
 4. Choose **Share pack entry** as host or **Apply pack entry to slot 8**
@@ -652,6 +664,7 @@ Run from the repository root in an x86 Native Tools Command Prompt for VS 2022.
 
 ```bat
 msbuild GhostRunSA.vcxproj /p:Configuration=Release /p:Platform=Win32
+if not exist build\V1.grpack python catalogue.py --pack build\V1.grpack
 pushd build
 cl /nologo /std:c++17 /EHsc /W4 /utf-8 ..\Tests.cpp && Tests.exe
 cl /nologo /std:c++17 /EHsc /W4 /utf-8 ..\HudTests.cpp && HudTests.exe
@@ -677,8 +690,8 @@ only to the test executable. Check real model loading and weapon switching
 in DxWnd after changing the game integration.
 
 To hand a build to another PC, run `python package.py` after building
-and creating build/GhostRunSA.v1. It checks every pack block against
-Checkpoints.inc and writes `dist/GhostRunSA-p<protocol>-<hash>` plus a
+and creating build/V1.grpack. It checks the index, save and replay
+hashes against Checkpoints.inc and V1Replays.inc and writes `dist/GhostRunSA-p<protocol>-<hash>` plus a
 zip. Use `--no-pack` to leave the V1 pack out. Both ZIPs include the
 ASI, GhostRunPack.exe, SHA256SUMS.txt, key-free example INIs and INSTALL.txt.
 Close GTA and back up your previous files before copying the update by hand.
@@ -689,9 +702,14 @@ test sharing between two local clients. `test_pack.py` checks pairing,
 bad inputs and damaged packs. `test_package.py` uses both Release binaries
 and the V1 pack to verify the contents and checksums of both ZIP variants.
 
-Run `python catalogue.py` to verify local saves. It defaults to
-`../SpeedrunSilentPatch/SilentPatchSA/2025/V1`. Use `--saves PATH` for
-another V1 directory. The build
+Run `python catalogue.py` to verify the source files. It looks for
+`2025/V1` in the repository, then `../SpeedrunSilentPatch/SilentPatchSA/2025/V1`.
+Use `--saves PATH` for another directory. To rebuild, drag the complete
+`2025/V1` folder onto GhostRunPack.exe or run
+`python catalogue.py --pack build/V1.grpack` after the Release build.
+Choose a new destination or back up the previous file first. The tool
+recognizes the original folder layout including Replays and the nested
+Satchel route. The build
 uses Checkpoints.inc directly. Only use catalogue.py --write after reviewing
 a trusted replacement set. To copy a verified save to an empty slot from PowerShell, run
 

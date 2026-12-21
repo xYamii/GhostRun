@@ -274,6 +274,7 @@ public:
             if (i==SegmentMenu::sourceField)
             {
                 char text[48]="2025  /  V1";
+                if (!menu.draft.source && v1Replay(menu.draft.first)) strcat_s(text," +REP");
                 if (menu.draft.source==packSource)
                 {
                     strcpy_s(text,menu.packLabel());
@@ -387,7 +388,8 @@ public:
                 (menu.downloaded<0 || !menu.autoApply ? "Enter   Download host's save to slot 8" : download) :
             menu.draft.source==packSource && !menu.guest ? (menu.online ? "Enter   Share pack entry" : "Enter   Apply pack entry") :
             menu.draft.source && menu.online && !menu.guest ? "Enter   Share my save and prepare slot 8" :
-            menu.guest ? "Enter   Prepare local slot 8" : "Enter   Set segment and prepare slot 8",mint);
+            menu.guest ? "Enter   Download host's save" :
+            menu.online ? "Enter   Share V1 and prepare slot 8" : "Enter   Set segment and prepare slot 8",mint);
         label(bottom+92,menu.message(),menu.result==saves::Result::None ||
             menu.result==saves::Result::Loaded ? muted : amber);
     }

@@ -19,7 +19,7 @@ class PackageTests(unittest.TestCase):
         expected = {"GhostRunSA.asi", "GhostRunPack.exe", "INSTALL.txt",
                     "GhostRunLAN.example.ini", "GhostRunSA.example.ini"}
         if with_pack:
-            expected.add("GhostRunSA.v1")
+            expected.add("V1.grpack")
         with zipfile.ZipFile(folder.with_suffix(".zip")) as archive:
             self.assertEqual(set(archive.namelist()),
                              {f"{folder.name}/{n}" for n in expected | {"SHA256SUMS.txt"}})
@@ -40,7 +40,11 @@ class PackageTests(unittest.TestCase):
             with self.subTest(with_pack=with_pack):
                 folder = self.extract(with_pack)
                 if with_pack:
-                    package.verify_pack((folder / "GhostRunSA.v1").read_bytes())
+                    data = bytearray((folder / "V1.grpack").read_bytes())
+                    package.verify_pack(data)
+                    data[44 + 80 * 131 + package.SAVE + 8] ^= 1
+                    with self.assertRaises(ValueError):
+                        package.verify_pack(data)
                 guide = (folder / "INSTALL.txt").read_text(encoding="utf-8")
                 self.assertNotRegex(guide.lower(), r"powershell|\.ps1")
                 self.assertIn("GhostRunPack.exe", guide)

@@ -121,9 +121,11 @@ struct TitleMenu
         if (page==Setup && host && editor.draft.source==packSource)
             return editor.packed() && editor.packed()->native ? "Uses the pack's replay.rep for F3" :
                 "No F3 replay shared. Local replay.rep stays in place.";
-        if (page==Setup && row==7 && host) return "Includes the current replay.rep if present";
+        if (page==Setup && row==7 && host)
+            return editor.draft.source ? "Includes the current replay.rep if present" :
+                v1Replay(editor.draft.first) ? "Includes the V1 replay for F3" : "No F3 replay for this start";
         if (page==Setup && !row && host && editor.packs && !editor.packs->empty())
-            return "Left from checkpoint pack for custom saves";
+            return "Left from V1 for custom packs";
         if (page==Setup || page==ConditionsPage || page==OrderPage)
             return !host ? "Host setup" : "Left and right to change. Shift for larger steps.";
         if (*progress) return progress;
@@ -222,7 +224,7 @@ struct TitleMenu
         {
             if (d.source==packSource) sprintf_s(line[0],"Save   %s",editor.packLabel());
             else if (d.source) sprintf_s(line[0],"Save   Slot %d",d.source);
-            else strcpy_s(line[0],"Save   Checkpoint pack");
+            else strcpy_s(line[0],v1Replay(d.first) ? "Save   V1 +REP" : "Save   V1");
             sprintf_s(line[1],"Route   %s",d.satchel ? "Satchel" : goals[d.activity].name);
             auto checkpoint=[&](int i,BYTE id){
                 const auto* cp=lookup(d.satchel!=0,id);

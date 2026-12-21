@@ -1,12 +1,31 @@
 # GhostRunSA · Custom packs, Host only and the GTA pause menu
 
-**Protocol 23 · GTA San Andreas 1.0 US · Win32**
+**Protocol 24 · GTA San Andreas 1.0 US · Win32**
 
 You can now organize a race for up to seven runners without joining it.
 During gameplay, press **Esc** and choose **GhostRun** between **Options**
 and **Quit Game** to set up a room or change the segment.
 **F6** opens quick actions while you play. Pressing F4 alongside
 GTA's F3 replay key no longer opens a GhostRun menu during gameplay.
+
+## V1 now includes F3 replays
+
+`V1.grpack` replaces `GhostRunSA.v1`. It includes all 108 Main and 23 Satchel
+saves from 2025 V1. Select **V1** under **Segment setup → Save** and pick
+your route and start. **+REP** appears for five starts.
+
+| Start | Included F3 replay |
+| --- | --- |
+| 002 Ryder | Big Smoke End |
+| 007 OG Loc | Slow PCJ |
+| 008 Life's a Beach | Fast PCJ |
+| 029 Badlands | Sanchez |
+| 039 Farewell, My Love | Sultan |
+
+From the lobby or pause menu, the host shares just the selected entry.
+Guests receive it automatically. Other V1 starts leave everyone's local
+F3 replay untouched. To rebuild V1, drag the original `2025/V1` directory
+onto GhostRunPack.exe and save the result as `V1.grpack`.
 
 ## Bring your own saves and replays
 
@@ -16,7 +35,7 @@ GTA's F3 replay key no longer opens a GhostRun menu during gameplay.
   reference ghost. Use matching names like `Ryder.b`, `Ryder.rep` and
   `Ryder.grr`, or put each set in its own mission subfolder.
 - Place the pack beside `GhostRunSA.asi`. In **Segment setup → Save**,
-  press **Left** from **Checkpoint pack**. Pick an entry and set your route
+  press **Left** from **V1**. Pick an entry and set your route
   and goals. Apply it offline or choose **Share pack entry** in the lobby.
 - Guests receive only the selected entry. **+REP** replaces `replay.rep`
   after backup on every PC, including the host. Without it, everyone keeps
@@ -65,10 +84,11 @@ unavailable, use **F6** for the full in-game menu.
 Everyone in the room needs the same build. Both ZIPs use manual installation
 and omit the PowerShell scripts. Close GTA, back up your current ASI, extract
 the ZIP and replace `GhostRunSA.asi` beside `gta_sa.exe`. Keep your existing INI files.
-The checkpoint pack is unchanged. For first-time setup, see `INSTALL.txt`.
+Move the old `GhostRunSA.v1` to your backup. Copy `V1.grpack` beside the ASI
+for hosting V1 starts or offline practice. See `INSTALL.txt` for first-time setup.
 
-- **Full ZIP** includes all 131 V1 checkpoints. V1 contains saves only.
-- **No-pack ZIP** works with an existing V1 pack, personal saves or custom packs.
+- **Full ZIP** includes `V1.grpack` with 131 saves and five replays.
+- **No-pack ZIP** works for guests, personal saves, custom packs or a separate `V1.grpack`.
 
 Only join rooms you trust. Shared saves and an optional `replay.rep`
 download automatically. Back up any personal save in slot 8 before using

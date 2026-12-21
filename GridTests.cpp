@@ -133,7 +133,7 @@ struct TestLobbyStorage
     {
         return share::readNative((slot+L".host.rep").c_str(),bytes);
     }
-    static saves::Result prepare(HMODULE,Segment& plan,saves::Transfer& snapshot)
+    static saves::Result prepare(Segment& plan,saves::Transfer& snapshot)
     {
         assert(plan.source==1);
         snapshot.block=std::make_unique<saves::Block>();
@@ -530,6 +530,51 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     assert(share::readNative(guestPath.c_str(),check) && check==native);
     assert(share::readNative(hostPath.c_str(),check) && check==replacement);
     assert(DeleteFileW(hostPath.c_str()) && DeleteFileW(guestPath.c_str()));
+    if (fs::exists(fs::path(dir)/packs::v1Name))
+    {
+        const auto previousSlot=testSlot;
+        const auto practice=scratch/L"V1";
+        assert(fs::create_directory(practice));
+        testSlot=(practice/L"GTASAsf8.b").wstring();
+        const auto hostRep=testSlot+L".host.rep",guestRep=testSlot+L".guest.rep";
+        pauseHost(SegmentMenu::Menu);
+        title(TitleMenu::Edit);
+        host.editor.draft=Segment{2,5};
+        host.editor.choice=-1;
+        host.edited=true;
+        title(TitleMenu::Publish);
+        assert(hostGame.menu.confirmed && !hostGame.menu.selected.source);
+        for (int n=0;n<160 && !fs::exists(guestRep);++n)
+        {
+            Sleep(3); t+=50;
+            title();
+            menuStep(guestGame,guest);
+        }
+        assert(guestGame.menu.confirmed && guestGame.menu.selected==hostGame.menu.selected);
+        share::Bytes bigSmoke;
+        assert(share::readNative(hostRep.c_str(),bigSmoke) && !bigSmoke.empty());
+        assert(share::readNative(guestRep.c_str(),check) && check==bigSmoke);
+        // Checkpoint 3 has no attachment even though replay.rep now exists.
+        pauseHost(SegmentMenu::Menu);
+        hostGame.menu.field=1;
+        pauseHost(SegmentMenu::Right);
+        pauseHost(SegmentMenu::Apply);
+        assert(hostGame.menu.confirmed && hostGame.menu.selected.first==3);
+        for (int n=0;n<160 && (guestGame.menu.selected.first!=3 || !guestGame.menu.confirmed);++n)
+        {
+            Sleep(3); t+=50;
+            pauseHost();
+            menuStep(guestGame,guest);
+        }
+        assert(guestGame.menu.selected.first==3 && guestGame.menu.confirmed && strstr(guest.readiness,"no replay.rep"));
+        assert(share::readNative(guestRep.c_str(),check) && check==bigSmoke);
+        assert(share::readNative(hostRep.c_str(),check) && check==bigSmoke);
+        pauseHost(SegmentMenu::Menu);
+        testSlot=previousSlot;
+        for (const auto& entry:fs::directory_iterator(practice)) assert(fs::remove(entry.path()));
+        assert(fs::remove(practice));
+        puts("V1 title and pause sharing, automatic replay and save-only transitions passed");
+    }
     menuStep(guestGame,guest,TitleMenu::Leave);
     menuStep(hostGame,host,TitleMenu::Leave);
     // Apply the same entry in offline practice. Removing the pack before

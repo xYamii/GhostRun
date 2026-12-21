@@ -94,9 +94,9 @@ struct LobbyStorage
         wchar_t path[MAX_PATH]{};
         return share::replayPath(path) && share::readNative(path,bytes);
     }
-    static saves::Result prepare(HMODULE self,Segment& plan,saves::Transfer& snapshot)
+    static saves::Result prepare(Segment& plan,saves::Transfer& snapshot)
     {
-        return saves::stageLocal(self,plan,false,snapshot,true);
+        return saves::stageLocal(plan,false,snapshot);
     }
     static saves::Result install(share::Publication& files,const Segment& plan)
     {
@@ -248,6 +248,9 @@ class Live
         if (!failed && pendingTransport!=RelayConfig::automatic) cfg.relay.transport=pendingTransport;
         failed=failed || !net.open(cfg);
         if (!failed) names=cfg.names;
+        // A V1 start prepared offline has no publication in a new room.
+        // Keep the route but require the host to share it before readying.
+        if (!failed && net.slot==0 && menu.selected.first) menu.confirmed=false;
         pending.reset();
     }
     bool canChangeRole() const
@@ -426,14 +429,17 @@ class Live
         std::sort(t.references.rbegin(),t.references.rend());
         for (size_t i=0;i<t.references.size();++i) if (previous==t.references[i]) t.reference=int(i)+1;
     }
-    // A pack is a self-contained snapshot. Never append a personal replay
-    // or a previously selected reference when an entry has none.
+    // Both pack types supply their own F3 replay. V1 also accepts an
+    // explicitly selected reference ghost from the title lobby.
     template<class Storage>
-    bool applyPack(SegmentMenu& editor)
+    bool applyPack(HMODULE self,SegmentMenu& editor,const share::Bytes& reference={})
     {
         share::Publication next;
         Segment plan=editor.draft;
-        editor.result=packs::prepare(editor.packed(),plan,next);
+        wchar_t path[MAX_PATH]{};
+        if (plan.source==packSource) editor.result=packs::prepare(editor.packed(),plan,next);
+        else editor.result=beside(self,packs::v1Name,path) ?
+            packs::prepareV1(path,plan,next,reference) : saves::Result::Missing;
         if (editor.result==saves::Result::Loaded) editor.result=Storage::install(next,plan);
         if (editor.result!=saves::Result::Loaded)
         {
@@ -456,27 +462,28 @@ class Live
     bool publish(HMODULE self,TitleMenu& t)
     {
         auto& editor=t.editor;
-        if (editor.draft.source==packSource)
+        share::Bytes reference,nativeReplay;
+        wchar_t path[MAX_PATH]{};
+        if (editor.draft.source!=packSource && t.reference &&
+            (!beside(self,t.references[t.reference-1].c_str(),path) || !share::read(path,reference)))
         {
-            if (!applyPack<Storage>(editor)) { strcpy_s(t.status,editor.message()); return false; }
+            strcpy_s(t.status,"Replay unavailable or invalid");
+            return false;
+        }
+        if (!editor.draft.source || editor.draft.source==packSource)
+        {
+            if (!applyPack<Storage>(self,editor,reference)) { strcpy_s(t.status,editor.message()); return false; }
             t.dirty=false;
             t.show(TitleMenu::Room);
             return true;
         }
-        share::Bytes reference,nativeReplay;
         if (!Storage::currentReplay(nativeReplay))
         {
             strcpy_s(t.status,"Cannot read replay.rep. Check file and retry.");
             return false;
         }
-        wchar_t path[MAX_PATH]{};
-        if (t.reference && (!beside(self,t.references[t.reference-1].c_str(),path) || !share::read(path,reference)))
-        {
-            strcpy_s(t.status,"Replay unavailable or invalid");
-            return false;
-        }
         saves::Transfer snapshot;
-        editor.result=Storage::prepare(self,editor.draft,snapshot);
+        editor.result=Storage::prepare(editor.draft,snapshot);
         if (editor.result!=saves::Result::Loaded)
         {
             strcpy_s(t.status,editor.message());
@@ -574,7 +581,7 @@ class Live
         else if (files.installed) sprintf_s(t.readiness,"%s   %d/%d synced   %d ready",
             files.offer.native ? "Save + replay.rep" : "Save (no replay.rep)",syncedPlayers,runners,votes);
         else if (menu.selected.first || (!host && clock.segment.first))
-            strcpy_s(t.readiness,"Prepare the segment in the pause menu");
+            strcpy_s(t.readiness,host ? "Share the segment before starting" : "Waiting for host to share the save");
         else sprintf_s(t.readiness,"%d of %d ready",votes,runners);
     }
     template<class Storage>
@@ -850,7 +857,7 @@ public:
         if (!net.online()) return nullptr;
         if (net.publication.nativeError) return "Check replay.rep and retry in GhostRun.";
         if (net.publication.failed) return menu.result==saves::Result::Protected ?
-            "Slot 8 protected. Back it up and retry." : "Transfer failed. Retry with Prepare slot 8.";
+            "Slot 8 protected. Back it up and retry." : "Transfer failed. Retry with Download host's save.";
         if (net.publication.offer.length && !net.publication.installed)
             return net.publication.verified ? "Files verified. Waiting for the run to end." : "Receiving shared files...";
         if (!hostOnly && !hooksReady) return "Countdown unavailable: hook conflict";
@@ -903,7 +910,7 @@ public:
         const auto& sel=menu.selected;
         c.canPrepare=sel.first && !lobby.active() && !menu.mismatch &&
             (!net.publication.offer.length || net.publication.failed);
-        c.download=net.online() && net.slot>0 && sel.source;
+        c.download=net.online() && net.slot>0 && sel.first;
         c.sharing=net.online() && net.slot==0 && sel.source;
         c.prepared=menu.confirmed;
         if (c.canPrepare && menu.result!=saves::Result::None && menu.result!=saves::Result::Loaded &&
@@ -1024,21 +1031,21 @@ public:
             if (net.slot>0 && host.active(now))
                 receive<Storage>(host.current.control,prepareSlot || (pressed&SegmentMenu::Apply),
                     host.current.control.runners!=0 || (native && screen!=Screen::GhostRun));
-            const bool ownSave=net.slot<=0 && !lobby.active() && screen!=Screen::Paused &&
-                (prepareSlot ? menu.selected.source!=0 :
-                 menu.visible && !menu.editingOrder && menu.draft.source && (pressed&SegmentMenu::Apply) &&
-                 !(pressed&(SegmentMenu::Menu|SegmentMenu::Order|SegmentMenu::Left|SegmentMenu::Right)));
-            const bool packed=ownSave && (prepareSlot ? menu.selected : menu.draft).source==packSource &&
-                (!net.online() || (pressed&SegmentMenu::Ctrl));
+            const auto& plan=prepareSlot ? menu.selected : menu.draft;
+            const bool ownSave=net.slot<=0 && !lobby.active() && screen!=Screen::Paused && plan.first &&
+                (prepareSlot || (menu.visible && !menu.editingOrder && (pressed&SegmentMenu::Apply) &&
+                 !(pressed&(SegmentMenu::Menu|SegmentMenu::Order|SegmentMenu::Left|SegmentMenu::Right))));
+            const bool packed=ownSave && (!plan.source ||
+                (plan.source==packSource && (!net.online() || (pressed&SegmentMenu::Ctrl))));
             const bool sharing=ownSave && !packed && net.slot==0 && !mirror.active() && (pressed&SegmentMenu::Ctrl);
             share::Bytes nativeReplay;
             const bool readable=!sharing || Storage::currentReplay(nativeReplay);
             if (!readable) say(now,"Cannot read replay.rep. Check file and retry.");
-            bool changed=!packed && screen!=Screen::Paused && !shared && readable && menu.apply(self,pressed,net.transfer,prepareSlot);
+            bool changed=!packed && screen!=Screen::Paused && !shared && readable && menu.apply(pressed,net.transfer,prepareSlot);
             if (packed)
             {
                 if (prepareSlot) { menu.draft=menu.selected; menu.choice=menu.selectedChoice; }
-                changed=applyPack<Storage>(menu);
+                changed=applyPack<Storage>(self,menu);
             }
             else if (sharing && readable && menu.confirmed && net.transfer.verified && net.transfer.block)
             {

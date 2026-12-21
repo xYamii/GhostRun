@@ -130,6 +130,15 @@ inline constexpr Goal goals[]={
 };
 
 using SaveHash=std::array<BYTE,32>;
+struct V1Replay { int number; const char* path; const char* sha256; };
+inline constexpr V1Replay v1Replays[]={
+#include "V1Replays.inc"
+};
+inline constexpr const V1Replay* v1Replay(int number)
+{
+    for (const auto& entry:v1Replays) if (entry.number==number) return &entry;
+    return nullptr;
+}
 // Only this marker and the selected save's hash travel in a Segment.
 // Pack filenames and entry numbers are local to the person choosing them.
 constexpr BYTE packSource=255;
@@ -198,10 +207,8 @@ inline bool digestBytes(const BYTE* data,DWORD length,SaveHash& result)
 }
 
 inline bool digest(const Block& block,SaveHash& result) { return digestBytes(block.data(),size,result); }
-inline bool digest(const Block& block, char (&text)[65])
+inline void hexDigest(const SaveHash& result,char (&text)[65])
 {
-    SaveHash result{};
-    if (!digest(block,result)) return false;
     constexpr char hex[]="0123456789abcdef";
     for (unsigned i=0;i<32;++i)
     {
@@ -209,6 +216,12 @@ inline bool digest(const Block& block, char (&text)[65])
         text[2*i+1]=hex[result[i]&15];
     }
     text[64]=0;
+}
+inline bool digest(const Block& block, char (&text)[65])
+{
+    SaveHash result{};
+    if (!digest(block,result)) return false;
+    hexDigest(result,text);
     return true;
 }
 
@@ -345,34 +358,6 @@ inline Result commit(const wchar_t* slot,const Block& data,const SaveHash* custo
     return Result::Failed;
 }
 
-inline Result stage(const wchar_t* pack, const wchar_t* slot, Segment segment,std::unique_ptr<Block>* snapshot=nullptr)
-{
-    if (!segment.valid() || !segment.first || segment.source) return Result::Unavailable;
-    const auto* cp=lookup(segment.satchel!=0,segment.first);
-    if (!cp) return Result::Unavailable;
-    File src;
-    src.h=CreateFileW(pack,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
-        FILE_ATTRIBUTE_NORMAL,nullptr);
-    if (src.h==INVALID_HANDLE_VALUE) return Result::Missing;
-    auto data=std::make_unique<Block>();
-    char hex[65]{};
-    LARGE_INTEGER length{};
-    if (!GetFileSizeEx(src.h,&length) || length.QuadPart!=size*std::size(checkpoints))
-        return Result::Corrupt;
-    // Verify the whole pack before opening the destination. Retain the
-    // selected block from this pass, with no second read or path lookup.
-    auto scratch=std::make_unique<Block>();
-    for (const auto& entry:checkpoints)
-    {
-        Block& block=(&entry==cp) ? *data : *scratch;
-        if (!src.read(block) || !digest(block,hex) || strcmp(hex,entry.sha256))
-            return Result::Corrupt;
-    }
-    auto result=commit(slot,*data,nullptr);
-    if (snapshot && result==Result::Loaded) *snapshot=std::move(data);
-    return result;
-}
-
 inline bool practiceSlot(const char* path)
 {
     const char* name=path;
@@ -504,18 +489,10 @@ inline bool slotPath(wchar_t (&slot)[MAX_PATH])
     wcscat_s(slot,suffix);
     return true;
 }
-inline Result stageLocal(HMODULE module,Segment& plan,bool guest,Transfer& transfer,bool snapshot=false)
+inline Result stageLocal(Segment& plan,bool guest,Transfer& transfer)
 {
-    if (!plan.valid() || !plan.first) return Result::Unavailable;
-    wchar_t pack[MAX_PATH]{},slot[MAX_PATH]{};
-    if (!slotPath(slot)) return Result::Failed;
-    if (plan.source) return stageCustom(slot,plan,guest,transfer);
-    auto n=GetModuleFileNameW(module,pack,MAX_PATH);
-    if (!n || n>=MAX_PATH) return Result::Missing;
-    auto slash=wcsrchr(pack,L'\\');
-    if (!slash || (slash-pack)+20>=MAX_PATH) return Result::Missing;
-    wcscpy_s(slash+1,MAX_PATH-(slash+1-pack),L"GhostRunSA.v1");
-    return stage(pack,slot,plan,snapshot ? &transfer.block : nullptr);
+    wchar_t slot[MAX_PATH]{};
+    return slotPath(slot) ? stageCustom(slot,plan,guest,transfer) : Result::Failed;
 }
 }
 
@@ -741,14 +718,14 @@ struct SegmentMenu
     // Apply comes from Enter in the setup page; prepare from the main menu,
     // which uses the current selection. A guest's first press downloads
     // the host's save and slot 8 is written as soon as it is verified.
-    bool apply(HMODULE module,unsigned keys,saves::Transfer& transfer,bool prepare=false)
+    bool apply(unsigned keys,saves::Transfer& transfer,bool prepare=false)
     {
         track(transfer);
         if (prepare && !visible) { draft=selected; choice=selectedChoice; }
         const bool pressed=prepare || (visible && !editingOrder && (keys&Apply) &&
             !(keys&(Menu|Order|Left|Right)));
         const bool arrived=autoApply && downloaded==100;
-        if ((!pressed && !arrived) || locked || mismatch || !draft.first || draft.source==packSource)
+        if ((!pressed && !arrived) || locked || mismatch || !draft.first || !draft.source || draft.source==packSource)
             return false;
         if (draft.source && guest && downloaded!=100)
         {
@@ -759,9 +736,8 @@ struct SegmentMenu
         }
         autoApply=false;
         if (draft.source && online && !guest && !(keys&Ctrl)) return false;
-        result=saves::stageLocal(module,draft,guest,transfer);
+        result=saves::stageLocal(draft,guest,transfer);
         confirmed=result==saves::Result::Loaded;
-        if (confirmed && !draft.source) transfer={};
         if (!confirmed || guest || selected==draft) return false;
         selected=draft;
         selectedChoice=choice;
@@ -776,10 +752,10 @@ struct SegmentMenu
         {
         case saves::Result::Loaded: return "Slot 8 ready. Use GTA's Load Game menu.";
         case saves::Result::Missing: return draft.source==packSource ? "Pack changed. Reopen setup and select again." :
-            "GhostRunSA.v1 missing beside the plugin.";
+            "V1.grpack missing beside the plugin.";
         case saves::Result::Unavailable: return "Save unavailable. Check the segment and retry.";
         case saves::Result::Corrupt: return draft.source==packSource ? "Invalid pack entry. Rebuild the pack." :
-            draft.source ? "Check the selected save and its checksum." : "Save check failed. Rebuild GhostRunSA.v1.";
+            draft.source ? "Check the selected save and its checksum." : "Invalid V1.grpack. Check saves and replays.";
         case saves::Result::Protected: return "Slot 8 protected. No changes made.";
         case saves::Result::ReplayFailed: return "Cannot replace replay.rep. Check file and retry.";
         case saves::Result::Failed: return "Could not write slot 8. Check the save folder.";

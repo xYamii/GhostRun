@@ -74,7 +74,8 @@ struct PauseMenu
                     segment.draft.source==packSource && !segment.guest ?
                         (segment.online ? "Share pack entry and prepare slot 8" : "Apply pack entry to slot 8") :
                     segment.draft.source && segment.online && !segment.guest ? "Share my save and prepare slot 8" :
-                    segment.guest && segment.draft.source ? "Download host's save" : "Apply and prepare slot 8");
+                    segment.guest ? "Download host's save" :
+                    segment.online ? "Share V1 and prepare slot 8" : "Apply and prepare slot 8");
             }
             if (segment.locked || segment.mismatch || segment.result!=saves::Result::None)
                 prompt=c.hostOnly && segment.result==saves::Result::Loaded ? "Segment prepared" : segment.message();
@@ -83,7 +84,10 @@ struct PauseMenu
                 prompt=segment.packed() && segment.packed()->native ? "Includes the pack's F3 replay" :
                     "No F3 replay. Local replay.rep stays in place.";
             else if (root && !row && segment.packs && !segment.packs->empty())
-                prompt="Left from checkpoint pack for custom saves";
+                prompt="Left from V1 for custom packs";
+            else if (root && !segment.draft.source && (row==2 || row==6))
+                prompt=v1Replay(segment.draft.first) ? "Includes the V1 replay for F3" :
+                    "No F3 replay. Local replay.rep stays in place.";
             else if (form.page==TitleMenu::OrderPage && segment.orderWarning()) prompt=segment.orderWarning();
             else prompt="Left and right to change. Shift for larger steps.";
         }

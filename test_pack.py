@@ -87,6 +87,28 @@ class PackTests(unittest.TestCase):
         self.pack.write_bytes(bad)
         self.tool("--check", self.pack, ok=False)
 
+    def test_reserved_v1(self):
+        (self.folder / "1.b").write_bytes(save(1))
+        target = self.pack.with_name("V1.grpack")
+        self.tool("--build", self.folder, target, ok=False)
+        self.assertFalse(target.exists())
+
+    @unittest.skipUnless((HERE / "build/V1.grpack").is_file(), "Build the V1 catalogue first")
+    def test_v1_replay_mapping(self):
+        data = bytearray((HERE / "build/V1.grpack").read_bytes())
+        target = self.pack.with_name("V1.grpack")
+        target.write_bytes(data)
+        self.tool("--check", target)
+        # A structurally valid pack with a different F3 replay is not V1.
+        start = 44 + 80 * 131
+        data[start + SAVE + 8] ^= 1
+        data[92:124] = hashlib.sha256(data[start:start + SAVE + len(REP)]).digest()
+        data[12:44] = hashlib.sha256(data[44:start]).digest()
+        target.write_bytes(data)
+        self.tool("--check", target, ok=False)
+        self.pack.write_bytes(data)
+        self.tool("--check", self.pack)
+
 
 if __name__ == "__main__":
     unittest.main()

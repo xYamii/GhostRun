@@ -28,6 +28,7 @@ struct Record
     }
 };
 static_assert(sizeof(Header)==44 && sizeof(Record)==80);
+inline constexpr wchar_t v1Name[]=L"V1.grpack";
 
 inline bool readBytes(HANDLE h,void* data,DWORD size)
 {
@@ -75,12 +76,58 @@ struct Reader
         if (!SetFilePointerEx(file.h,offset,nullptr,FILE_BEGIN) || !file.read(*save) ||
             (entry.native && !readBytes(file.h,native.data(),entry.native)) ||
             (entry.reference && !readBytes(file.h,reference.data(),entry.reference)) ||
-            !next.publish(*save,reference,native) || next.hash!=entry.hash || !saves::digest(*save,saveHash))
+            !next.publish(*save,reference,native) || next.hash!=entry.hash)
             return false;
+        if (native.empty() && reference.empty()) saveHash=next.hash;
+        else if (!saves::digest(*save,saveHash)) return false;
         output=std::move(next);
         return true;
     }
 };
+
+// V1 is a GRPACK1 in catalogue order. Verify every save and attachment
+// against our own digests before touching slot 8 or the user's replay.
+inline saves::Result prepareV1(const wchar_t* path,const Segment& plan,share::Publication& output,
+                              const share::Bytes& reference={})
+{
+    const auto* selected=lookup(plan.satchel!=0,plan.first);
+    if (!selected || plan.source || !plan.valid()) return saves::Result::Unavailable;
+    Reader reader;
+    if (!reader.open(path))
+        return reader.file.h==INVALID_HANDLE_VALUE ? saves::Result::Missing : saves::Result::Corrupt;
+    if (reader.records.size()!=std::size(checkpoints)) return saves::Result::Corrupt;
+    share::Publication chosen;
+    for (DWORD i=0;i<reader.header.count;++i)
+    {
+        const auto& cp=checkpoints[i];
+        const auto* rep=cp.satchel ? nullptr : v1Replay(cp.number);
+        const auto& record=reader.records[i];
+        if (record.reference || bool(record.native)!=bool(rep)) return saves::Result::Corrupt;
+        share::Publication files;
+        SaveHash hash{};
+        char hex[65]{};
+        if (!reader.load(i,files,hash)) return saves::Result::Corrupt;
+        saves::hexDigest(hash,hex);
+        if (strcmp(hex,cp.sha256)) return saves::Result::Corrupt;
+        if (rep)
+        {
+            if (!saves::digestBytes(files.data.data()+saves::size,record.native,hash))
+                return saves::Result::Corrupt;
+            saves::hexDigest(hash,hex);
+            if (strcmp(hex,rep->sha256)) return saves::Result::Corrupt;
+        }
+        if (&cp==selected) chosen=std::move(files);
+    }
+    if (!reference.empty())
+    {
+        auto save=std::make_unique<saves::Block>();
+        memcpy(save->data(),chosen.data.data(),save->size());
+        const share::Bytes native(chosen.data.begin()+saves::size,chosen.data.end());
+        if (!chosen.publish(*save,reference,native)) return saves::Result::Corrupt;
+    }
+    output=std::move(chosen);
+    return saves::Result::Loaded;
+}
 
 inline std::string display(const std::wstring& name)
 {
@@ -128,7 +175,8 @@ inline void refresh(HMODULE self,SegmentMenu& menu)
         struct Close { HANDLE h; ~Close() { FindClose(h); } } close{search};
         do
         {
-            if (!(entry.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)))
+            if (_wcsicmp(entry.cFileName,v1Name) &&
+                !(entry.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)))
                 paths.emplace_back(folder+entry.cFileName);
         } while (paths.size()<64 && FindNextFileW(search,&entry));
     }

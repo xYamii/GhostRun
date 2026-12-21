@@ -323,7 +323,7 @@ inline void testSnapshot(ghost::lan::Session& host,ghost::lan::Session& guest)
     SegmentMenu menu;
     menu.update(SegmentMenu::Menu,1,false,plan);
     auto& download=guest.transfer;
-    assert(!menu.apply(nullptr,SegmentMenu::Apply,download) && download.request()==1);
+    assert(!menu.apply(SegmentMenu::Apply,download) && download.request()==1);
     exchange(); // No request yet on the wire.
     assert(!download.count);
     g.control.request=1;
