@@ -1,5 +1,6 @@
 #pragma once
 #include "Menu.h"
+#include "core/ui/LobbyBrowser.h"
 #include <string>
 #include <vector>
 
@@ -29,9 +30,11 @@ inline bool titleMouseColumn(int x,int width)
 
 struct TitleMenu
 {
-    enum Page { Closed, Home, Join, Room, Players, Setup, ConditionsPage, OrderPage };
+    enum Page { Closed, Home, Join, Room, Players, Directory, Setup, ConditionsPage, OrderPage };
     enum Action { None, Create, Paste, Connect, Copy, Leave, ToggleReady, Edit, Publish, Retry,
                   ToggleRole, Start, Reset, Stop, Solo };
+    LobbyBrowser browser;
+    char lobbyName[25]{};
     SegmentMenu editor{};
     bool dirty{},edited{},retry{},hasReference{};
     std::vector<std::wstring> references;
@@ -60,6 +63,7 @@ struct TitleMenu
     void show(Page next)
     {
         clearCode();
+        if (next!=Directory) browser.close();
         waiting=false;
         page=next;
         row=0;
@@ -89,7 +93,13 @@ struct TitleMenu
     void open() { show(connected || busy ? Room : Home); }
     void back()
     {
-        if (page==Join) { show(Home); row=1; }
+        if (page==Directory)
+        {
+            browser.back();
+            if (!browser.open()) show(Home);
+            else row=browser.row;
+        }
+        else if (page==Join) { show(Home); row=3; }
         else if (page==Players) { show(Room); row=host ? 1 : 0; }
         else if (page==Setup) { show(Room); row=host ? 2 : 1; }
         else if (page==ConditionsPage || page==OrderPage)
@@ -110,6 +120,8 @@ struct TitleMenu
     int rows() const
     {
         if (page==Closed) return 0;
+        if (page==Home) return 5;
+        if (page==Directory) return browser.rows();
         if (page==Players) return players+1;
         if (page==Room) return busy ? 2 : host ? (restartable() ? 8 : 7) : 5;
         if (page==Setup) return (host ? 9 : 8)-(editor.draft.activity ? 2 : 0);
@@ -118,6 +130,7 @@ struct TitleMenu
     }
     const char* heading() const
     {
+        if (page==Directory) return browser.heading();
         if (page==Setup) return "Segment";
         if (page==ConditionsPage) return "Loadout";
         if (page==OrderPage) return "Splits";
@@ -125,9 +138,10 @@ struct TitleMenu
     }
     const char* prompt() const
     {
+        if (page==Directory) return browser.hint();
         if (page==Players) return hostOnly && running ? "Finish times appear next to each runner" : "A plus marks a ready player";
         if (*status) return status;
-        if (page==Home) return "Create or join a room";
+        if (page==Home) return row>=2 && row<=3 ? "Private rooms stay out of the lobby list." : "Create or browse lobbies";
         if (page==Room && solo() && row==4)
             return soloSlot ? "Load the selected save and start the countdown" : "Choose a game, then press F10 in gameplay";
         if (page==Join) return code.empty() && !waiting ? "Trusted rooms only. Shared files download automatically." : "Joining accepts automatic save and replay downloads";
@@ -153,12 +167,14 @@ struct TitleMenu
     {
         if (i<0 || i>=rows()) return "";
         if (i==rows()-1) return page==Room ? "Back to main menu" : "Back";
-        if (page==Home) return i ? "Join room" : "Create room";
+        if (page==Home) return i==0 ? "Create lobby" : i==1 ? "Browse lobbies" :
+            i==2 ? "Create private room" : "Join with code";
+        if (page==Directory) return browser.label(i);
         if (page==Join) return i ? "Join room" : code.empty() && !waiting ? "Paste room code" : "Room code   ********";
         if (page==Players) return roster[i];
         if (page==Setup || page==ConditionsPage || page==OrderPage) return setupRows[setupItem(i)];
         if (busy) return "Cancel connection";
-        if (host && !i) return "Copy room code";
+        if (host && !i) return *lobbyName ? lobbyName : "Copy room code";
         if (host && i==2) return racing ? "Segment setup (locked)" : "Segment setup";
         if (host && i==3) return hostOnly ? "Role   Host only" : "Role   Host and runner";
         if (solo() && i==4) return "Start solo   F10";
@@ -282,8 +298,18 @@ struct TitleMenu
         if (i==rows()-1) { back(); return None; }
         if (page==Home)
         {
-            if (!i) return Create;
-            show(Join);
+            if (i<2)
+            {
+                show(Directory);
+                browser.start(!i);
+            }
+            else if (i==2) return Create;
+            else show(Join);
+        }
+        else if (page==Directory)
+        {
+            browser.input(i);
+            row=browser.row;
         }
         else if (page==Join) return i ? Connect : Paste;
         else if (page==Setup || page==ConditionsPage || page==OrderPage)
@@ -293,7 +319,7 @@ struct TitleMenu
         }
         else if (page==Room)
         {
-            if (host && !i) return Copy;
+            if (host && !i) return *lobbyName ? None : Copy;
             if (i==rows()-2) return Leave;
             if (host && i==2) return racing ? None : Edit;
             if (host && i==3) return racing ? None : ToggleRole;

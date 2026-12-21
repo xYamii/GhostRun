@@ -72,7 +72,7 @@ SETTINGS_INI = """; Copy to GhostRunSA.ini beside GhostRunSA.asi and set your na
 Name=Player
 
 [Host]
-; Only the host needs this section. Internet room through relay.py:
+; For Internet browsing set the same updated relay on every PC.
 ;Relay=relay.example.com:29571
 ; LAN room: leave Relay out. Address defaults to this PC's LAN IP.
 ;Address=192.168.1.25
@@ -166,19 +166,22 @@ as usual. The host can stay in the lobby. Once all runners are ready,
 choose Start race or press F10. See Players for finish times.
 This mode supports one to seven runners. Keep the host connected.
 
-Join a friend's room
-1. Copy the room code your friend sent you (it starts with GR2-).
-2. In GTA, open Esc > GhostRun > Room and
-   choose "Join copied room code" with Enter.
-3. You see JOINING ROOM..., then your name and JOINED.
-   No router or firewall settings are needed.
+Create and browse lobbies
+Open GhostRun on the title screen or Esc > GhostRun > Room in gameplay.
+Choose Create lobby, set Name and optionally Password, then Create lobby.
+Type or paste with Ctrl+V. Enter saves a field. Esc cancels an edit.
+Guests choose Browse lobbies. Select a lobby by name and player count.
+LOCK means a password is required. Choose Join lobby to accept downloads.
+Use Refresh to update player counts. Next page cycles through the list.
 
-Host a room yourself (in gameplay, disconnected):
-  Host:  set [Host] Relay= (or nothing for LAN), then Esc > GhostRun > Room > "Create new
-         room". You host it at once. The room code is copied to the
-         clipboard and saved in GhostRunRoomCode.txt ("Copy room code" in
-         Room copies it again). Share it privately.
-  Guest: copy the code, then Esc > GhostRun > Room > "Join copied room code".
+Network defaults to LAN unless you configure Relay in GhostRunSA.ini.
+For Internet browsing every PC needs the same [Host] Relay=address:port
+and the server must run the updated tools/relay/relay.py. LAN discovery
+needs the same broadcast network. Open lobbies let anyone on that LAN or
+relay join and download shared files. Use a unique password for friends.
+
+To stay unlisted, use Create private room and Join with code.
+Reconnect only applies to saved private rooms.
 
 Controls
 Esc > GhostRun   above Quit Game in the pause menu
@@ -217,11 +220,11 @@ Internet rooms go through the host's relay: no router port forwarding.
 If joining fails
 - "CLOCKS DIFFER BY .. S": Windows Settings > Time & language >
   Date & time > Sync now, on both PCs. Clocks must agree within 10 s.
-- "NO ANSWER. IS THE HOST ONLINE?": the host must be in the room (Room >
-  Reconnect to last room), and you need their newest room code.
+- "NO ANSWER. IS THE HOST ONLINE?": check that the host is still online.
+  Refresh the browser or request the newest code for a private room.
 - "RELAY NOT ANSWERING": the relay is down or blocked; try again later.
 - LAN rooms (no Relay=): the host's Windows Firewall must allow inbound
-  UDP 29570 on a Private network.
+  UDP 29572 for discovery and UDP 29570 for gameplay on a Private network.
 Never port-forward a direct LAN room to the Internet.
 See README.md in the repository for the full guide.
 

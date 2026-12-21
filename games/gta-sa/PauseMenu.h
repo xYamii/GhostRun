@@ -26,20 +26,25 @@ inline bool insertPauseEntry(NativeScreen& screen)
 // frame so a connection change cannot turn a click into a different action.
 struct PauseMenu
 {
-    enum Page { Closed, Home, Room, Players, Setup, Results };
+    enum Page { Closed, Home, Room, Players, Setup, Results, Directory };
     Page page=Closed;
     int row{},count{},returnRow{};
     MainMenu actions;
     MainMenu::Item items[8]{};
     TitleMenu form;
     char lines[8][80]{},hint[96]{};
-    bool canStart{};
+    bool canStart{},canBrowse{};
 
     bool open() const { return page!=Closed; }
-    void show(Page next) { page=next; row=0; count=0; }
+    void show(Page next)
+    {
+        if (next!=Directory && form.browser.open()) form.browser.close();
+        page=next; row=0; count=0;
+    }
     int rows() const { return count+1; }
     const char* heading() const
     {
+        if (page==Directory) return form.browser.heading();
         return page==Setup ? form.heading() : page==Room ? "Room" : page==Players ? "Players" :
             page==Results ? "Results" : "GhostRun";
     }
@@ -57,10 +62,17 @@ struct PauseMenu
                const char* network,const char* race,DWORD now)
     {
         count=0;
+        canBrowse=page==Room && c.link==MenuContext::Offline;
         canStart=c.canStart && (c.hostOnly || c.autoLoad);
         const char* prompt=race && *race ? race : network && *network ? network :
             "F6 in game for recording and playback";
-        if (page==Setup)
+        if (page==Directory)
+        {
+            count=form.browser.rows()-1;
+            for (int i=0;i<count;++i) strcpy_s(lines[i],form.browser.label(i));
+            prompt=form.browser.hint();
+        }
+        else if (page==Setup)
         {
             form.editor=segment;
             form.host=!segment.guest && !segment.locked;
@@ -130,6 +142,13 @@ struct PauseMenu
                     c.link==MenuContext::Connecting ? "Room   Connecting" : c.hostOnly ? "Room   Host only" :
                     c.host ? "Room   Host" : "Room   Joined");
             }
+            if (canBrowse)
+            {
+                items[count]=MainMenu::itemCount;
+                strcpy_s(lines[count++],"Create lobby");
+                items[count]=MainMenu::itemCount;
+                strcpy_s(lines[count++],"Browse lobbies");
+            }
             actions.build(c);
             for (int i=0;i<actions.count && count<8;++i)
             {
@@ -144,6 +163,8 @@ struct PauseMenu
                 char value[40]{};
                 actions.describe(item,c,now,name,value);
                 if (item==MainMenu::Results) name="Results";
+                if (item==MainMenu::Create) name="Create private room";
+                if (item==MainMenu::Join) name="Join with code";
                 if (item==MainMenu::Prepare && c.prepareError) prompt=c.prepareError;
                 items[count]=item;
                 sprintf_s(lines[count++],"%s%s%s",name,*value ? "   " : "",value);
@@ -155,6 +176,13 @@ struct PauseMenu
     }
     unsigned back()
     {
+        if (page==Directory)
+        {
+            form.browser.back();
+            if (!form.browser.open()) show(Room);
+            else row=form.browser.row;
+            return 0;
+        }
         if (page==Players) { show(Room); return 0; }
         if (page==Setup && form.page!=TitleMenu::Setup)
         {
@@ -172,6 +200,12 @@ struct PauseMenu
         if (i<0 || i>count) return 0;
         if (i==count) return direction ? 0 : back();
         if (page==Results || page==Players) return 0;
+        if (page==Directory)
+        {
+            if (!direction) form.browser.input(i);
+            row=form.browser.row;
+            return 0;
+        }
         if (page==Setup)
         {
             if (form.page==TitleMenu::Setup && i==count-1)
@@ -196,7 +230,16 @@ struct PauseMenu
         const auto item=items[i];
         if (direction && item!=MainMenu::Role && item!=MainMenu::Hud && item!=MainMenu::Details) return 0;
         if (page==Home) returnRow=i;
-        if (item==MainMenu::itemCount) { show(page==Room ? Players : Room); return 0; }
+        if (item==MainMenu::itemCount)
+        {
+            if (canBrowse)
+            {
+                show(Directory);
+                form.browser.start(!i);
+            }
+            else show(page==Room ? Players : Room);
+            return 0;
+        }
         if (item==MainMenu::Results) { show(Results); return 0; }
         if (item==MainMenu::SetupItem)
         {

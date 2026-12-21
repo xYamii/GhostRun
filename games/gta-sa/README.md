@@ -8,14 +8,36 @@ The lower left of the main menu, pause menu and GhostRun pages shows the
 release version and build ID. Compare the ID with the ZIP name or the first
 line of `INSTALL.txt` to check that everyone has the same build.
 
-## Main-menu lobby preview
+## Lobby browser
 
 On the GTA title screen, select **GhostRun** in the bottom-right corner
 or press F4. GTA draws the entry and the GhostRun submenus. F4 also works
 when another mod occupies the fourth slot but the submenu hooks are available.
-Choose **Create room** and use **Copy room code** to invite friends. Guests
-choose **Join room**, paste the code with Ctrl+V or the Paste button, then
-select **Join room** again. The field masks the code. Choose **Players**
+The same actions are available from **Esc > GhostRun > Room** in gameplay.
+
+1. Choose **Create lobby**. Select **Name**, type a name such as
+   **ALL MISSIONS RUN**, and press Enter. Ctrl+V pastes and Esc cancels an
+   edit. Names accept up to 24 printable ASCII characters excluding % and ~.
+2. Select **Password** for a friends-only lobby. Enter up to 32 printable
+   ASCII characters. Leave it empty to let anyone on this network join.
+   Names, player counts and the LOCK indicator are visible in both cases.
+3. Choose **Network** and select **Create lobby**. LAN works with other
+   PCs on the same broadcast network. For Relay, all players need the
+   same relay address in GhostRunSA.ini and the server needs the updated
+   [relay.py](../../tools/relay/relay.py). The browser defaults to Relay
+   when an address is configured. Otherwise it defaults to LAN.
+4. Guests choose **Browse lobbies**, select the same network and choose a
+   lobby. The count includes the host, even in Host only mode. Use
+   **Refresh** to update counts and **Next page** to cycle through results.
+   For a locked lobby enter the password, then choose **Join lobby**.
+   Only join a host you trust. Shared saves and replays download automatically.
+
+Listed sessions keep their credentials in memory. Joining a listed lobby
+does not overwrite a saved private room. To return to a listed lobby,
+browse again. Use **Create private room** and **Join with code** to keep a
+room out of the list. Never share a room code publicly.
+
+Choose **Players**
 in the lobby to see who is connected. Use **Ready** or **Unready** to
 change your vote. A plus sign marks ready players in the list. The lobby
 shows the total and resets votes when the host changes the setup.
@@ -108,9 +130,9 @@ The following steps cover the built-in checkpoints and personal slots.
    `-no-pack` ZIP works for guests, personal saves and custom packs.
 2. Set your name in `GhostRunSA.ini`. Start GTA as usual and load a save.
    Open **Esc > GhostRun > Room** in gameplay. Try **Demo room** on a fresh install, or have
-   one player choose **Create new room** and share the copied code privately.
-   Guests copy it and choose **Join copied room code**. Internet hosts
-   [configure a relay](#rooms-from-inside-the-game-no-python) first.
+   one player choose **Create lobby**. Guests choose **Browse lobbies**.
+   For Internet browsing, everyone should
+   [configure the same relay](#rooms-from-inside-the-game-no-python) first.
 3. The host chooses **Segment setup** and shares a start. Guests receive
    the selected save and any included replay automatically. Only accept saves from
    trusted hosts. If slot 8 is protected, back up your own save before
@@ -197,7 +219,7 @@ Every player puts a `GhostRunSA.ini` beside the ASI with their own name:
 Name=Kacper
 
 [Host]
-; Only the host needs this. Internet room through relay.py:
+; For browsing, set this on every PC using the same updated relay.
 Relay=relay.example.com:29571
 ; LAN room instead: leave Relay out. Address defaults to this PC's LAN IP.
 ;Address=192.168.1.25
@@ -208,15 +230,22 @@ Names are 1 to 12 ASCII characters without parentheses. Everyone sees
 the name each player chose. Equal names get a number in slot order,
 for example Jeff and Jeff(2). Names only label the HUD.
 
-1. **Host:** in gameplay, while disconnected, open **Esc > GhostRun > Room** and choose **Create
-   new room**. A new room replaces your previous one. The plugin
+For LAN browsing, allow the host to receive UDP 29572 for discovery and
+UDP 29570 (or the configured port) for gameplay on the private network.
+Discovery broadcasts do not cross a VirtualBox NAT boundary. Use a bridged
+adapter or browse through the same relay. A host that vanishes can stay
+listed on the relay for up to 12 seconds. Refresh to see the current list.
+
+### Private rooms with codes
+
+1. In gameplay the host chooses **Esc > GhostRun > Room > Create private room**. A new room replaces your previous one. The plugin
    creates a new room, saves your GhostRunLAN.ini and
    GhostRunRoomCode.txt, copies the room code (`GR2-…`) to the clipboard
    and starts hosting. **Copy room code** copies it again later.
 2. Paste the room code to your friends, for example in a private group
    chat. Everyone with the code can join, so treat it like a password.
 3. **Guest:** copy the room code, go into gameplay while disconnected,
-   open **Esc > GhostRun > Room** and choose **Join copied room code**. The host (or the
+   open **Esc > GhostRun > Room** and choose **Join with code**. The host (or the
    relay) gives you the next free seat; the HUD shows JOINING ROOM until
    then. Up to seven guests.
 
@@ -281,8 +310,10 @@ host's UDP port. For players on different networks use the relay below.
 
 `relay.py` is a small UDP forwarder for a Linux VPS. Players connect out
 to it, so nobody needs port forwarding and players only see the relay's
-address, not each other's. The relay never receives game keys. Positions,
-splits and shared saves stay AES-256-GCM encrypted between host and guest.
+address, not each other's. Open lobbies publish guest credentials to everyone browsing,
+including the relay. Password-protected lobbies publish encrypted guest
+credentials. Use a strong, unique lobby password. Private rooms exchange
+guest credentials separately. Game traffic uses AES-256-GCM.
 
 1. On the VPS (Python 3.8+, no packages), open UDP and TCP 29571 and run
    `python3 tools/relay/relay.py --port 29571`, or install `deploy/ghostrun-relay.service`
@@ -298,7 +329,8 @@ splits and shared saves stay AES-256-GCM encrypted between host and guest.
    UDP stays first. Force a choice with `RelayTransport=tcp` or `udp` under
    `[Player]` in GhostRunSA.ini. `--no-tcp` serves UDP only. If the HUD
    shows `NO RELAY`, neither transport reached the relay.
-2. Create the room in game with `[Host] Relay=` in GhostRunSA.ini (see
+2. For browsing, everyone sets the same relay address. Private rooms only
+   require this on the host. Create the room in game with `[Host] Relay=` in GhostRunSA.ini (see
    above), or generate it with room.py. Use a DNS name, an IPv4 address,
    or an IPv6 address in brackets:
 

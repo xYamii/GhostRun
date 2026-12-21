@@ -48,6 +48,48 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(self.send(self.hello(), 0), [(relay.ACK, self.addr[0])])
         self.assertIn(self.room, self.relay.rooms)
 
+    def browse(self, protocol=25, cursor=0):
+        request = relay.PAGE.pack(b"GRLQ", protocol, 0, cursor, 123).ljust(relay.PAGE_BYTES, b"\0")
+        [(reply, addr)] = self.send(request, 1)
+        self.assertEqual(len(reply), len(request))
+        self.assertEqual(addr, self.addr[1])
+        magic, game, count, more, nonce = relay.PAGE.unpack_from(reply)
+        self.assertEqual((magic, game, nonce), (b"GRLA", protocol, 123))
+        self.assertNotIn(self.host, reply)
+        return count, more
+
+    def listing(self, key, name=b"ALL MISSIONS RUN", count=2):
+        return relay.LISTING.pack(key, name, 25, 1, 1, bytes(12), bytes(16), bytes(48), count)
+
+    def test_lobby_visibility(self):
+        self.open_room()
+        self.assertEqual(self.browse(), (0, 0))
+        for bad in (self.listing(self.room, b"~bad"), self.listing(self.room, count=9),
+                    self.listing(bytes(16)), self.listing(self.room)[:-1]):
+            self.assertFalse(self.send(self.hello() + bad, 0))
+        self.assertEqual(self.browse(), (0, 0))
+        self.assertTrue(self.send(self.hello() + self.listing(self.room), 0))
+        self.assertEqual(self.browse(), (1, 0))
+        self.assertEqual(self.browse(24), (0, 0))
+        self.clock.now += relay.LISTING_TTL + 1
+        self.assertEqual(self.browse(), (0, 0))
+
+    def test_lobby_pages(self):
+        for i in range(10):
+            token = secrets.token_bytes(16)
+            key = room_id(token)
+            packet = UP.pack(b"GRRL", 1, 0, HELLO, 0, key, token) + bytes(REGISTRY) + self.listing(key)
+            self.assertTrue(self.relay.handle(packet, ("192.0.2.%d" % (i + 1), 7000)))
+        self.assertEqual(self.browse(), (8, 8))
+        self.assertEqual(self.browse(cursor=8), (2, 0))
+
+    def test_replaced_seat_no_longer_receives_updates(self):
+        self.open_room()
+        self.assertTrue(self.send(self.packet(1, 0), 1))
+        self.assertTrue(self.send(self.packet(0, 1), 0))
+        self.send(self.hello(registry=bytes(REGISTRY)), 0)
+        self.assertEqual(self.send(self.packet(0, 1), 0), [])
+
     def test_guest_reaches_host_and_back(self):
         self.open_room()
         out = self.send(self.packet(1, 0), 1)

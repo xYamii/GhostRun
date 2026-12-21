@@ -1,6 +1,7 @@
 """GhostRun Internet relay prototype. Forwards end-to-end encrypted UDP.
 
-The relay never holds game keys. It routes datagrams between a room's host
+Private and password-protected room keys stay on clients. An open listing
+grants guest access to anyone browsing. The relay routes between a room's host
 (slot 0) and guests (slots 1-7) by a 128-bit room ID. The room ID commits to
 the host's private token, so only the host can open a room. The host's hello
 registers a digest of each guest token; guests must present their token.
@@ -64,6 +65,22 @@ TCP_IDLE = 60.0         # seconds without a frame before a TCP client is closed
 TCP_QUEUE = 65536       # bytes queued to one TCP client before packets drop
 
 
+# Matches core/network/Directory.h. A full-size request bounds the reply.
+LISTING = struct.Struct("<16s25sBBB12s16s48sB")
+PAGE = struct.Struct("<4sBBHQ")
+PAGE_BYTES = PAGE.size + 8 * LISTING.size
+LISTING_TTL = 12.0
+
+
+def valid_listing(raw, room_key):
+    identity, name, protocol, locked, relay, _, _, _, count = LISTING.unpack(raw)
+    label, end, padding = name.partition(b"\0")
+    return (identity == room_key and protocol and locked <= 1 and relay == 1
+            and 1 <= count <= SLOTS and end and not any(padding)
+            and label.strip() == label and label
+            and all(32 <= c <= 125 and c != 37 for c in label))
+
+
 class Bucket:
     __slots__ = ("tokens", "stamp", "rate", "burst")
 
@@ -104,6 +121,7 @@ class Room:
         self.last = [0.0] * SLOTS
         self.buckets = [Bucket(RATE, BURST, now) for _ in range(SLOTS)]
         self.seen = now
+        self.listing = b""
         self.owner = None                 # source IP of the host that opened it
 
 
@@ -113,6 +131,7 @@ class Relay:
     def __init__(self, clock=time.monotonic):
         self.rooms = {}
         self.strangers = {}
+        self.browsers = {}
         self.sources = {}
         self.clock = clock
         self.forwarded = self.dropped = 0
@@ -120,6 +139,8 @@ class Relay:
     def expire(self, now):
         for room in [r for r, v in self.rooms.items() if now - v.seen > ROOM_IDLE]:
             del self.rooms[room]
+        for ip in [i for i, b in self.browsers.items() if now - b.stamp > 60]:
+            del self.browsers[ip]
         for ip in [i for i, b in self.strangers.items() if now - b.stamp > 60]:
             del self.strangers[ip]
         for ip in [i for i, b in self.sources.items() if now - b.stamp > 60]:
@@ -131,6 +152,24 @@ class Relay:
         bucket.take(now)
         return []
 
+    def browse(self, data, address, now):
+        _, protocol, count, cursor, request = PAGE.unpack_from(data)
+        if not protocol or count or cursor >= MAX_ROOMS:
+            return self.reject(address, now)
+        ip = source_ip(address)
+        if ip not in self.browsers:
+            if len(self.browsers) >= MAX_ROOMS * 4:
+                return self.reject(address, now)
+            self.browsers[ip] = Bucket(20, 72, now)
+        if not self.browsers[ip].take(now):
+            return []
+        rows = [r.listing for r in self.rooms.values()
+                if r.listing and r.listing[41] == protocol and now - r.last[0] < LISTING_TTL]
+        entries = rows[cursor:cursor + 8]
+        more = cursor + 8 if cursor + 8 < len(rows) else 0
+        head = PAGE.pack(b"GRLA", protocol, len(entries), more, request)
+        return [((head + b"".join(entries)).ljust(PAGE_BYTES, b"\0"), address)]
+
     def handle(self, data, address):
         now = self.clock()
         bucket = self.strangers.get(source_ip(address))
@@ -139,11 +178,15 @@ class Relay:
             return []
         if not UP.size < len(data) <= UP.size + MAX_INNER:
             return self.reject(address, now)
+        if len(data) == PAGE_BYTES and data.startswith(b"GRLQ"):
+            return self.browse(data, address, now)
         magic, version, sender, to, zero, room_key, token = UP.unpack_from(data)
         # The relay is independent of the game protocol: only hellos have a
         # fixed size. Game datagrams are opaque and end-to-end encrypted.
         hello = to == HELLO
-        if hello and len(data) != UP.size + REGISTRY:
+        listing = data[UP.size + REGISTRY:] if hello else b""
+        if hello and (len(data) < UP.size + REGISTRY or
+                      (listing and (len(listing) != LISTING.size or not valid_listing(listing, room_key)))):
             return self.reject(address, now)
         joining = sender == JOIN
         if (magic != b"GRRL" or version != VERSION or zero or (sender >= SLOTS and not joining) or
@@ -171,10 +214,6 @@ class Relay:
                         return self.reject(address, now)
                 room = self.rooms[room_key] = Room(now)
                 room.owner = ip
-            if hello:
-                registry = data[UP.size:]
-                room.digests = [None] + [registry[i:i + 16] if any(registry[i:i + 16]) else None
-                                         for i in range(0, REGISTRY, 16)]
         elif joining:
             if room is None:
                 self.dropped += 1
@@ -215,7 +254,18 @@ class Relay:
         room.last[sender] = now
         room.seen = now
         if hello:
-            return [(ACK, address)]
+            registry = data[UP.size:UP.size + REGISTRY]
+            for seat in range(1, SLOTS):
+                raw = registry[(seat - 1) * 16:seat * 16]
+                digest = raw if any(raw) else None
+                if digest != room.digests[seat]:
+                    room.addresses[seat] = None
+                    room.last[seat] = 0.0
+                    room.digests[seat] = digest
+            withdrawing = room.listing and not listing
+            room.listing = listing
+            # The withdrawing host has already closed its receive socket.
+            return [] if withdrawing else [(ACK, address)]
         replies = [(ACK, address)] if joining else []
         target = room.addresses[to]
         if target is None:
@@ -275,6 +325,10 @@ class Server:
             pass
         finally:
             del self.streams[key]
+            # A disconnected TCP host cannot answer a new join.
+            for room in self.relay.rooms.values():
+                if room.addresses[0] == key:
+                    room.listing = b""
             writer.close()
 
 

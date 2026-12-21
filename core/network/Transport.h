@@ -56,8 +56,8 @@ public:
                 (PUCHAR)BCRYPT_CHAIN_MODE_GCM,sizeof(BCRYPT_CHAIN_MODE_GCM),0)>=0 &&
             BCryptGenerateSymmetricKey(provider,&key,nullptr,0,secret.data(),32,0)>=0;
     }
-    template<class Payload>
-    bool crypt(Datagram& d, Payload& s, bool send) const
+    template<class Packet,class Payload>
+    bool crypt(Packet& d, Payload& s, bool send) const
     {
         static_assert(sizeof(Payload)==sizeof(d.payload));
         if (!key || (send && BCryptGenRandom(nullptr,d.nonce,sizeof(d.nonce),BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0))
@@ -90,8 +90,8 @@ inline uint64_t wallTime()
     return (uint64_t(t.dwHighDateTime)<<32)|t.dwLowDateTime;
 }
 
-// Internet relay (relay.py). The relay only routes: game keys never leave
-// the INI. RelayRoom commits to the host's token. The host's hello lists a
+// Internet relay (relay.py). RelayRoom commits to the host's token.
+// The host's hello lists a
 // digest of each guest token so only invited guests can use their slot.
 using RelayId=std::array<BYTE,16>;
 struct RelayConfig

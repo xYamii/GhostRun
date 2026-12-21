@@ -172,6 +172,57 @@ static void tcpFallback(int port)
     sharedSave(port,true);
 }
 
+static void browseLobby(int port,bool tcp)
+{
+    invite::Settings settings;
+    settings.relay=L"localhost:"+std::to_wstring(port);
+    settings.transport=tcp ? RelayConfig::tcpOnly : RelayConfig::automatic;
+    const std::string password=tcp ? "" : "a test password";
+    directory::Entry entry{};
+    strcpy_s(entry.listing.header.name,"ALL MISSIONS RUN");
+    Config h{},g{};
+    assert(!directory::configure(h,settings,protocol,entry,password,true));
+    Session host,guest;
+    assert(host.open(h) && host.advertise(entry.listing));
+    for (DWORD t=100;t<600;t+=50) { host.poll(t); Sleep(10); }
+    auto browse=[&]() {
+        Session search;
+        std::vector<directory::Entry> results;
+        assert(search.browse(h.relay,results));
+        return results;
+    };
+    auto list=browse();
+    assert(list.size()==1 && list[0].listing.players==1 && list[0].listing.header.locked==!password.empty());
+    assert(!strcmp(list[0].listing.header.name,"ALL MISSIONS RUN"));
+    if (!password.empty())
+    {
+        assert(directory::configure(g,settings,protocol,list[0],"wrong",false));
+        assert(g.keys[0]==Secret{});
+        assert(directory::configure(g,settings,protocol,list[0],"",false));
+        auto altered=list[0];
+        altered.listing.header.name[0]='X';
+        assert(directory::configure(g,settings,protocol,altered,password,false));
+    }
+    assert(!directory::configure(g,settings,protocol,list[0],password,false));
+    assert(g.keys[0]==h.keys[0] && guest.open(g));
+    State state{};
+    state.actor.right.x=state.actor.forward.y=state.actor.up.z=1;
+    for (DWORD t=600;t<=2400;t+=50)
+    {
+        host.poll(t); host.sendState(t,state);
+        guest.poll(t); guest.sendState(t,state);
+        Sleep(10);
+    }
+    assert(guest.slot==1 && host.tracks[1].active(2400));
+    list=browse();
+    assert(list.size()==1 && list[0].listing.players==2);
+    guest.close();
+    host.close();
+    Sleep(50);
+    assert(browse().empty());
+    printf("Lobby browser over %s: name, access, seats, count and withdrawal passed\n",tcp ? "TCP" : "UDP");
+}
+
 int main(int argc,char** argv)
 {
     if (argc==5) { (void)atoi(argv[1]); roomFiles(argv+2); return 0; }
@@ -336,6 +387,8 @@ int main(int argc,char** argv)
     assert(!strcmp(shown[0].data(),"Jeff") && !strcmp(shown[coded[1].slot].data(),"Jeff(2)"));
     for (auto& c:coded) c.close();
     sharedSave(port,false);
+    browseLobby(port,false);
+    browseLobby(port,true);
     DeleteFileW(hostIni.c_str());
     DeleteFileW(guestIni.c_str());
     puts("Room code through the relay by DNS name: 3 seated, stranger refused, Jeff(2) passed");

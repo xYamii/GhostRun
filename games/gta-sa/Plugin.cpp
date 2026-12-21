@@ -444,6 +444,59 @@ void checkNativeLoad(BYTE* manager)
     }
 }
 
+// Only capture keys while a lobby field is explicitly being edited. GTA
+// would otherwise treat spaces and movement keys as native menu actions.
+bool editLobby(ghost::LobbyBrowser& browser)
+{
+    static BYTE previous[256]{};
+    static bool typing{},release{};
+    DWORD pid{};
+    GetWindowThreadProcessId(GetForegroundWindow(),&pid);
+    if (!browser.editing() && !release) { typing=false; return false; }
+    if (pid!=GetCurrentProcessId()) { typing=false; return true; }
+    BYTE keys[256]{};
+    for (int i=VK_BACK;i<256;++i) keys[i]=GetAsyncKeyState(i)<0 ? 0x80 : 0;
+    keys[VK_CAPITAL]|=GetKeyState(VK_CAPITAL)&1;
+    if (release)
+    {
+        if (!keys[VK_ESCAPE] && !keys[VK_RETURN]) release=false;
+        return true;
+    }
+    if (typing)
+    {
+        for (int i=VK_BACK;i<256;++i)
+        {
+            if (!(keys[i]&0x80) || (previous[i]&0x80)) continue;
+            if (i==VK_RETURN || i==VK_ESCAPE)
+            {
+                browser.finishEdit(i==VK_RETURN);
+                typing=false;
+                release=true;
+                return true;
+            }
+            if (i==VK_BACK) browser.type('\b');
+            else if (keys[VK_CONTROL] && i=='V')
+            {
+                std::string clip;
+                if (ghost::lan::invite::readClipboard(clip))
+                {
+                    for (char c:clip) if (c>=' ' && c<='~') browser.type(c);
+                    SecureZeroMemory(clip.data(),clip.size());
+                }
+            }
+            else if (!keys[VK_CONTROL] && !keys[VK_MENU] && i>=VK_SPACE)
+            {
+                WCHAR text[4]{};
+                if (ToUnicode(i,MapVirtualKeyW(i,MAPVK_VK_TO_VSC),keys,text,4,0)==1 &&
+                    text[0]>=32 && text[0]<127) browser.type(char(text[0]));
+            }
+        }
+    }
+    memcpy(previous,keys,sizeof(keys));
+    typing=true;
+    return true;
+}
+
 void __fastcall titleProcess(BYTE* manager,void*)
 {
     using namespace ghost;
@@ -461,6 +514,7 @@ void __fastcall titleProcess(BYTE* manager,void*)
     previous=keys;
     if (screen!=1 && titleMenu.page!=TitleMenu::Closed) titleMenu.show(TitleMenu::Closed);
     const auto before=titleMenu.page;
+    if (before==TitleMenu::Directory && editLobby(titleMenu.browser)) return;
     activated=-1;
     {
         ScopedTitleScreen layout(before!=TitleMenu::Closed ? startScreen : nullptr,titleMenu);
@@ -475,6 +529,7 @@ void __fastcall titleProcess(BYTE* manager,void*)
         else
         {
             titleMenu.row=selected-1;
+            if (before==TitleMenu::Directory) titleMenu.browser.row=titleMenu.row;
             if ((pressed&(KeyLeft|KeyRight)) && before>=TitleMenu::Setup)
                 titleMenu.adjust(titleMenu.row,(pressed&KeyRight) ? 1 : -1,
                     GetAsyncKeyState(VK_SHIFT)<0,GetAsyncKeyState(VK_CONTROL)<0);
@@ -532,6 +587,12 @@ void __fastcall pauseProcess(BYTE* manager,void*)
     // frontend is closed. Let GTA open it and perform normal pause setup.
     if (pauseHooks && lanGame.loadRequested() && !manager[0x5C] && !manager[0x32]) manager[0x33]=1;
     const bool before=pauseHooks && pauseMenu.open() && manager[0x5C] && screen==1;
+    if (before && pauseMenu.page==PauseMenu::Directory && editLobby(pauseMenu.form.browser))
+    {
+        pauseMenu.build(lanGame.context(replay,hud,overlay.detailsOn()),lanGame.menu,lanGame.feed,
+            lanGame.label(),lanGame.raceLabel(),GetTickCount());
+        return;
+    }
     activated=-1;
     {
         ScopedTitleScreen layout(before ? startScreen : nullptr,pauseMenu.rows(),pauseScreen,pauseSlot);
@@ -568,6 +629,7 @@ void __fastcall pauseProcess(BYTE* manager,void*)
     else if (before && screen==1)
     {
         pauseMenu.row=selected-1;
+        if (pauseMenu.page==PauseMenu::Directory) pauseMenu.form.browser.row=pauseMenu.row;
         const int direction=int(bool(pressed&KeyRight))-int(bool(pressed&KeyLeft));
         if (activated>=0 || direction)
             command=pauseMenu.input(activated>=0 ? activated : pauseMenu.row,activated>=0 ? 0 : direction,
@@ -579,6 +641,11 @@ void __fastcall pauseProcess(BYTE* manager,void*)
     {
         pauseMenu.show(PauseMenu::Closed);
         lanGame.menu.visible=false;
+    }
+    if (pauseMenu.page==PauseMenu::Directory)
+    {
+        if (lanGame.browseFrame(moduleHandle,pauseMenu.form.browser)) pauseMenu.show(PauseMenu::Room);
+        else pauseMenu.row=pauseMenu.form.browser.row;
     }
     if (command&CmdHud) hud=!hud;
     if (command&CmdDetails) overlay.toggleDetails();

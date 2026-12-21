@@ -129,6 +129,7 @@ class Live : private RoomFiles
     RelayConfig::Transport pendingTransport=RelayConfig::automatic;
     DWORD pendingSince{};
     // The game thread finishes what the worker loaded.
+    char lobbyName[25]{};
     void finishConnect()
     {
         auto& cfg=pending->cfg;
@@ -136,6 +137,15 @@ class Live : private RoomFiles
         // The player's own choice wins over the room file.
         if (!failed && pendingTransport!=RelayConfig::automatic) cfg.relay.transport=pendingTransport;
         failed=failed || !net.open(cfg);
+        if (!failed && pending->listing.players)
+        {
+            if (!cfg.join && !net.advertise(pending->listing))
+            {
+                net.close();
+                failed=true;
+            }
+            else strcpy_s(lobbyName,pending->listing.header.name);
+        }
         if (!failed) names=cfg.names;
         // A V1 start prepared offline has no publication in a new room.
         // Keep the route but require the host to share it before readying.
@@ -158,8 +168,9 @@ class Live : private RoomFiles
         haveState=false;
         notice=nullptr;
     }
-    void toggle(HMODULE self)
+    void toggle(HMODULE self,std::shared_ptr<ConfigJob> listed={})
     {
+        lobbyName[0]=0;
         retryRound=0;
         editingSetup=hostOnly=mayLaunch=finishPending=false;
         launch={};
@@ -195,6 +206,13 @@ class Live : private RoomFiles
         { failed=true; return; }
         const auto player=invite::loadSettings(settings);
         me=player.name;
+        if (listed)
+        {
+            pending=std::move(listed);
+            pendingTransport=player.transport;
+            pendingSince=GetTickCount();
+            return;
+        }
         if (GetFileAttributesW(file)==INVALID_FILE_ATTRIBUTES && GetLastError()==ERROR_FILE_NOT_FOUND)
         {
             failed=!mirror.open(net);
@@ -713,6 +731,16 @@ public:
         launch.pending=false;
         say(now,"Cannot load the selected slot 8.");
     }
+    bool browseFrame(HMODULE self,LobbyBrowser& browser)
+    {
+        if (!browser.open() || net.online() || pending) return false;
+        wchar_t settings[MAX_PATH]{};
+        if (!beside(self,L"GhostRunSA.ini",settings)) return false;
+        auto job=browser.pump<Session>(settings,protocol);
+        if (!job) return false;
+        toggle(self,std::move(job));
+        return true;
+    }
     void pausePlayers(DWORD now,TitleMenu& t,const RunnerNames& roster) const
     {
         t.players=0;
@@ -725,6 +753,16 @@ public:
     {
         try
         {
+            if (t.page==TitleMenu::Directory)
+            {
+                if (!browseFrame(self,t.browser))
+                {
+                    t.row=t.browser.row;
+                    return;
+                }
+                t.show(TitleMenu::Room);
+                t.beginConnection(now);
+            }
             if (action==TitleMenu::Paste)
             {
                 t.clearCode();
@@ -760,6 +798,7 @@ public:
             const bool host=t.connected && net.slot==0;
             if (!t.waiting && (host!=t.host || wasBusy!=t.busy)) t.row=0;
             t.host=host;
+            strcpy_s(t.lobbyName,lobbyName);
             t.players=0;
             if (!net.joining()) joinStarted=0;
             else if (!joinStarted) joinStarted=now;
@@ -1034,7 +1073,7 @@ public:
         c.canChangeRole=canChangeRole();
         c.hostOnly=hostOnly;
         c.roomFile=roomFile;
-        c.roomCode=roomCode;
+        c.roomCode=roomCode && !*lobbyName;
         c.copyStatus=copyStatus;
         c.racing=lobby.active();
         c.running=lobby.inRace();

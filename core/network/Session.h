@@ -1,5 +1,5 @@
 #pragma once
-#include "Transport.h"
+#include "Directory.h"
 #include <type_traits>
 #include "core/packs/Transfer.h"
 #include "core/packs/Publication.h"
@@ -345,13 +345,42 @@ class RoomSession
     }
     // The host announces its address and the invited guest digests about
     // once a second, so guests can reach it before any state was sent.
+    SOCKET discovery=INVALID_SOCKET;
+    directory::Listing listing{};
+    void announce(DWORD now)
+    {
+        if (!listed()) return;
+        listing.players=1;
+        for (int i=1;i<capacity;++i) if (tracks[i].active(now)) ++listing.players;
+        if (discovery==INVALID_SOCKET) return;
+        for (int i=0;i<4;++i)
+        {
+            directory::Packet request{};
+            sockaddr_in source{};
+            int length=sizeof(source);
+            const int size=recvfrom(discovery,reinterpret_cast<char*>(&request),sizeof(request),0,
+                reinterpret_cast<sockaddr*>(&source),&length);
+            if (size==SOCKET_ERROR) break;
+            if (size!=sizeof(request) || request.magic!=directory::queryMagic || request.protocol!=protocol ||
+                !privateAddress(source.sin_addr) || ntohs(source.sin_port)<1024) continue;
+            directory::Packet reply{};
+            reply.magic=directory::replyMagic;
+            reply.protocol=protocol;
+            reply.request=request.request;
+            reply.count=1;
+            reply.entries[0]=listing;
+            sendto(sock,reinterpret_cast<char*>(&reply),sizeof(reply),0,
+                reinterpret_cast<sockaddr*>(&source),length);
+        }
+    }
     void hello(DWORD now)
     {
         if (!relay.enabled || slot || (helloSent && now-lastHello<1000)) return;
-        struct { RelayUp head; RelayId guests[capacity-1]; } out{};
+        struct { RelayUp head; RelayId guests[capacity-1]; directory::Listing listing; } out{};
         out.head={relayUpMagic,relayVersion,0,relayHello,0,relay.room,relay.token};
         for (int i=1;i<capacity;++i) out.guests[i-1]=relay.guests[i];
-        relaySend(&out,sizeof(out));
+        out.listing=listing;
+        relaySend(&out,listed() ? sizeof(out) : offsetof(decltype(out),listing));
         lastHello=now;
         helloSent=true;
     }
@@ -360,6 +389,105 @@ public:
     Track tracks[capacity]{};
     typename Codec::Transfer transfer;
     typename Codec::Publication publication;
+    // Browse on an isolated worker session. Reuse the game's relay framing
+    // and UDP-to-TCP fallback. No game keys or seats are needed to browse.
+    bool browse(const RelayConfig& target,std::vector<directory::Entry>& found,bool localOnly=false)
+    {
+        using namespace directory;
+        if (started) return false;
+        WSADATA wsa{};
+        if (WSAStartup(MAKEWORD(2,2),&wsa)) return false;
+        started=true;
+        struct Cleanup { RoomSession& owner; ~Cleanup() { owner.close(); } } cleanup{*this};
+        relay=target;
+        sock=socket(relay.enabled ? relay.address.si_family : AF_INET,SOCK_DGRAM,IPPROTO_UDP);
+        u_long nonblocking=1;
+        BOOL broadcast=TRUE;
+        if (sock==INVALID_SOCKET || ioctlsocket(sock,FIONBIO,&nonblocking) ||
+            (!relay.enabled && setsockopt(sock,SOL_SOCKET,SO_BROADCAST,reinterpret_cast<char*>(&broadcast),sizeof(broadcast))))
+            return false;
+        sockaddr_in lan{};
+        lan.sin_family=AF_INET;
+        lan.sin_port=htons(discoveryPort);
+        lan.sin_addr.s_addr=localOnly ? htonl(INADDR_LOOPBACK) : INADDR_BROADCAST;
+        Packet ask{};
+        ask.magic=queryMagic;
+        ask.protocol=protocol;
+        if (!invite::random(&ask.request,sizeof(ask.request))) return false;
+        const DWORD start=GetTickCount();
+        DWORD last=start-500;
+        bool sentQuery=false;
+        while (GetTickCount()-start<(relay.enabled ? 6500u : 1100u))
+        {
+            const DWORD now=GetTickCount();
+            tend(now);
+            if (now-last>=400)
+            {
+                if (relay.enabled) relaySend(&ask,sizeof(ask));
+                else if (sendto(sock,reinterpret_cast<char*>(&ask),sizeof(ask),0,
+                    reinterpret_cast<sockaddr*>(&lan),sizeof(lan))==sizeof(ask)) sentQuery=true;
+                last=now;
+            }
+            for (int i=0;i<32;++i)
+            {
+                Packet reply{};
+                SOCKADDR_INET peer{};
+                int len=sizeof(peer);
+                const int size=relayReceive(reinterpret_cast<char*>(&reply),sizeof(reply),peer,len);
+                if (size==SOCKET_ERROR) break;
+                if (size!=sizeof(reply) || reply.magic!=replyMagic || reply.request!=ask.request ||
+                    reply.protocol!=protocol || reply.count>8) continue;
+                if (relay.enabled)
+                {
+                    if (!sameAddress(peer,relay.address) || (reply.cursor &&
+                        (reply.cursor!=ask.cursor+reply.count || !reply.count || reply.cursor>512))) continue;
+                    relayHeard=true;
+                }
+                else if (peer.si_family!=AF_INET || !privateAddress(peer.Ipv4.sin_addr) ||
+                    ntohs(peer.Ipv4.sin_port)<1024 || reply.count!=1) continue;
+                for (int j=0;j<reply.count && found.size()<512;++j)
+                {
+                    const auto& item=reply.entries[j];
+                    if (!directory::valid(item,protocol,relay.enabled) ||
+                        std::any_of(found.begin(),found.end(),[&](const Entry& e) {
+                            return e.listing.header.id==item.header.id;
+                        })) continue;
+                    found.push_back({item,peer.Ipv4.sin_addr,ntohs(peer.Ipv4.sin_port)});
+                }
+                if (!relay.enabled) continue;
+                if (!reply.cursor || found.size()>=512) return true;
+                ask.cursor=reply.cursor;
+                if (!invite::random(&ask.request,sizeof(ask.request))) return false;
+                last=now-500;
+                break;
+            }
+            Sleep(10);
+        }
+        return relay.enabled ? !found.empty() : sentQuery;
+    }
+    bool advertise(const directory::Listing& item)
+    {
+        if (slot || !directory::valid(item,protocol,relay.enabled) ||
+            (relay.enabled && item.header.id!=relay.room)) return false;
+        if (!relay.enabled)
+        {
+            discovery=socket(AF_INET,SOCK_DGRAM,IPPROTO_UDP);
+            sockaddr_in address{};
+            address.sin_family=AF_INET;
+            address.sin_port=htons(directory::discoveryPort);
+            sockaddr_in bound{};
+            int length=sizeof(bound);
+            if (getsockname(sock,reinterpret_cast<sockaddr*>(&bound),&length)) return false;
+            if (ntohl(bound.sin_addr.s_addr)>>24==127) address.sin_addr=bound.sin_addr;
+            u_long nonblocking=1;
+            if (discovery==INVALID_SOCKET || ioctlsocket(discovery,FIONBIO,&nonblocking) ||
+                bind(discovery,reinterpret_cast<sockaddr*>(&address),sizeof(address))) return false;
+        }
+        listing=item;
+        helloSent=false;
+        return true;
+    }
+    bool listed() const { return listing.players!=0; }
     int localPort() const
     {
         sockaddr_in bound{};
@@ -383,6 +511,15 @@ public:
     }
     void close()
     {
+        if (discovery!=INVALID_SOCKET) closesocket(discovery);
+        discovery=INVALID_SOCKET;
+        if (listed() && relay.enabled)
+        {
+            listing={};
+            helloSent=false;
+            hello(GetTickCount()); // Withdraw promptly. Idle listings also expire.
+        }
+        listing={};
         if (sock!=INVALID_SOCKET) closesocket(sock);
         sock=INVALID_SOCKET;
         dropStream(0);
@@ -531,6 +668,7 @@ public:
     {
         if (!online()) return;
         tend(now);
+        announce(now);
         hello(now);
         requestSeat(now);
         // Bound both validation work and amplification even on a busy LAN.

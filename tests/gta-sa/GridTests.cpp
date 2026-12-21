@@ -235,6 +235,49 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     auto menuStep=[&](lan::Live& g,TitleMenu& m,TitleMenu::Action action=TitleMenu::None) {
         g.titleFrame<TestClipboard,TestLobbyStorage>(nullptr,t,m,action);
     };
+    // Listed rooms use in-memory credentials. Exercise the title browser
+    // and real LAN discovery on loopback without touching the old invite.
+    {
+        const auto previousCode=TestClipboard::contents;
+        auto fill=[](TitleMenu& form,int field,const std::string& value) {
+            form.activate(field);
+            assert(form.browser.editing());
+            for (char c:value) form.browser.type(c);
+            form.browser.finishEdit(true);
+        };
+        host.activate(0);
+        menuStep(hostGame,host);
+        fill(host,0,"ALL MISSIONS RUN");
+        fill(host,1,"friends only");
+        host.activate(3);
+        for (int n=0;n<1000 && !host.host;++n) { Sleep(5); t+=10; menuStep(hostGame,host); }
+        assert(host.host && !strcmp(host.label(0),"ALL MISSIONS RUN") && host.activate(0)==TitleMenu::None);
+        guest.show(TitleMenu::Home);
+        guest.activate(1);
+        auto pump=[&] {
+            Sleep(5); t+=10;
+            menuStep(hostGame,host);
+            menuStep(guestGame,guest);
+        };
+        for (int n=0;n<1000 && guest.browser.busy();++n) pump();
+        assert(strstr(guest.label(1),"1/8") && strstr(guest.label(1),"LOCK") &&
+            strstr(guest.label(1),"ALL MISSIONS RUN"));
+        guest.activate(1);
+        fill(guest,1,"wrong");
+        guest.activate(2);
+        for (int n=0;n<1000 && guest.browser.busy();++n) pump();
+        assert(strstr(guest.prompt(),"Wrong password") && !guest.connected && host.players==1);
+        fill(guest,1,"friends only");
+        guest.activate(2);
+        for (int n=0;n<1000 && (host.players!=2 || guest.players!=2);++n) pump();
+        assert(host.players==2 && guest.players==2 && guest.connected && !guest.host);
+        assert(previousCode==TestClipboard::contents && GetFileAttributesW(codeFile.c_str())==INVALID_FILE_ATTRIBUTES);
+        menuStep(guestGame,guest,TitleMenu::Leave);
+        menuStep(hostGame,host,TitleMenu::Leave);
+        host.show(TitleMenu::Home);
+        guest.show(TitleMenu::Join);
+        puts("Named LAN lobby from the title menu, wrong password, join and leave passed");
+    }
     t+=100;
     menuStep(hostGame,host,TitleMenu::Create);
     for (int n=0;n<100 && !host.host;++n) { Sleep(5); t+=50; menuStep(hostGame,host); }

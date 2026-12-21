@@ -1,5 +1,5 @@
 #pragma once
-#include "Invite.h"
+#include "Directory.h"
 #include <thread>
 #include <memory>
 
@@ -12,6 +12,7 @@ struct ConfigJob
 {
     std::wstring path;
     Config cfg{};
+    directory::Listing listing{};
     bool ok{};
     volatile LONG done{};
     ConfigJob()=default;

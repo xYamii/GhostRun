@@ -1,3 +1,21 @@
+# GhostRunSA 0.0.5-alfa | Lobby browser
+
+**Protocol 25 | GTA San Andreas 1.0 US | Win32**
+
+- Choose **Create lobby** on the title screen or under **Esc > GhostRun >
+  Room**. Name your lobby, pick LAN or Relay and optionally add a password.
+- **Browse lobbies** shows names, occupied seats out of eight and a LOCK
+  indicator. Select a lobby to join without exchanging codes. Use **Refresh**
+  for a new snapshot and **Next page** to see more.
+- Private rooms stay unlisted. Creating or joining a listed lobby leaves
+  the clipboard and your saved private room alone.
+
+For Internet browsing, update the server to this build's
+`tools/relay/relay.py` and set the same relay on every PC. LAN discovery
+uses UDP 29572 alongside the host's game port. Open lobbies let anyone
+on that network or relay join and receive shared files. Only join trusted
+hosts. Use a unique password for a friends-only session.
+
 # GhostRunSA 0.0.4-alfa | Race starts and retries
 
 **Protocol 25 | GTA San Andreas 1.0 US | Win32**
