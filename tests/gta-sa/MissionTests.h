@@ -50,6 +50,10 @@ inline void testMissions()
     t.ingest(route,{"INTRO_2",true},4200);
     t.ingest(route,{"INTRO_2",false},4500);
     assert(t.current().completed==1 && t.current().split==4200);
+    t.retry(5000);
+    assert(t.current().completed==1 && t.current().split==4200 && t.current().failures==1);
+    t.ingest(route,{"SWEET_1",false},5100); // Stale pass from the restored save.
+    assert(t.current().completed==1 && !t.current().active);
     t.ingest(route,{"INTRO_2",true},6000);
     t.ingest(route,{"SWEET_1",false},7000);
     assert(t.current().completed==2);

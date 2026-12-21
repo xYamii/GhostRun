@@ -128,8 +128,8 @@ gameplay. Resume to see a simulated P2. Choose Leave room to stop.
 
 Solo runs
 Create a room as Host and runner. Share a segment, select Start solo
-or press F10 and confirm slot 8 in GTA. The three-second countdown
-starts after the verified load. With no segment, choose a game first
+or press F10. GTA loads slot 8 automatically and shows a centered
+3, 2, 1, GO! after the verified load. With no segment, choose a game first
 and press F10 during gameplay. When alone, you can skip F9.
 
 Main menu lobby
@@ -144,8 +144,9 @@ as replay.rep.<hash>.grbak. Only play files from trusted hosts.
 The optional Ghost row is for recordings exported from the pause menu.
 Guests: wait for sync. A protected slot 8 must be backed up and freed
 before Retry download. Use Players to see the roster and ready marks.
-Back to main menu keeps the room connected. Load a save manually for now.
-Loading clears your vote. Press F9 to ready in game.
+Choose Ready once synced. The host chooses Start race or presses F10.
+GTA loads slot 8 for all runners. The countdown waits for everyone.
+Back to main menu keeps the room connected.
 
 Custom packs
 Drag a folder onto GhostRunPack.exe or double-click it to pick a folder.
@@ -161,9 +162,8 @@ is untouched and never attached to the entry. Only load trusted packs.
 
 Hosting without racing
 Select Role in the lobby or Esc > GhostRun > Room. Choose Host only and share the save
-as usual. The host can stay in the lobby. Only the runners load slot 8
-and press F9 in game. Once all runners are ready, choose Start countdown
-or press F10. See Players for finish times and Reset race for another run.
+as usual. The host can stay in the lobby. Once all runners are ready,
+choose Start race or press F10. See Players for finish times.
 This mode supports one to seven runners. Keep the host connected.
 
 Join a friend's room
@@ -201,8 +201,15 @@ Alternative race setup during gameplay
    To share a personal save, choose slot 1-7 and Share my save.
 2. Guests automatically receive the selected save and any included replay.
    An unrelated or edited save in slot 8 is protected.
-3. Each runner loads slot 8 through GTA and presses F9. The host presses
-   F10 to start the countdown. Enter the first mission normally at GO.
+3. Synced guests press F9. The host presses F10 to load the segment.
+   Enter the first mission normally at GO.
+
+During a race
+Reset race reloads the same segment for all runners. Stop race releases
+controls for free roam and keeps the room open. After a race finishes,
+the host can choose a new segment immediately. After a failed mission,
+reload the same slot 8 to continue with the same clock and splits.
+A different save or New Game moves you to WATCH.
 When you finish you see your time and place; when everyone is done a
 results table appears (F6 closes it).
 Internet rooms go through the host's relay: no router port forwarding.

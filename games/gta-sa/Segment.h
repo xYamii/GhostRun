@@ -193,6 +193,21 @@ inline bool readSource(const wchar_t* path,Block& block,SaveHash& hash)
         info.nFileSizeLow==size && file.read(block) && validSave(block) && digest(block,hash);
 }
 
+// Check the exact file before leaving the current game. GenericLoad verifies
+// the bytes GTA actually consumed again, including padding.
+inline bool matchesSlot(const wchar_t* path,const Segment& plan)
+{
+    if (!plan.first || !plan.valid()) return false;
+    auto data=std::unique_ptr<Block>(new(std::nothrow) Block);
+    SaveHash hash{};
+    if (!data || !readSource(path,*data,hash)) return false;
+    if (plan.source) return plan.hash==hash;
+    const auto* entry=lookup(plan.satchel!=0,plan.first);
+    char hex[65]{};
+    hexDigest(hash,hex);
+    return entry && !strcmp(hex,entry->sha256);
+}
+
 // A local receipt lets a later session distinguish our last custom copy
 // from an unrelated slot. Never replace a foreign or linked receipt.
 class Receipt
@@ -677,7 +692,7 @@ struct SegmentMenu
     const char* message() const
     {
         if (mismatch) return "Route mismatch. Match the host's ASI and pack.";
-        if (locked) return "Reset the race clock to change saves.";
+        if (locked) return "Stop the race to change saves.";
         if (!draft.first) return "Waiting for the host to select a segment.";
         switch (result)
         {

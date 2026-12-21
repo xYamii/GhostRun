@@ -378,25 +378,28 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     assert(strstr(host.roster[0],"host only") && !host.canStart);
     t+=50;
     menuStep(guestGame,guest,TitleMenu::ToggleReady);
-    t+=50;
-    menuStep(hostGame,host,TitleMenu::Start);
-    assert(guest.ready && !host.racing && !host.canStart);
-    guestGame.restarting(t+1);
-    guestGame.loaded(t+10,true);
-    for (int n=0;n<12;++n)
+    for (int n=0;n<12 && !host.canStart;++n)
     {
         t+=50;
         menuStep(hostGame,host);
-        step(guestGame,t,n==4 ? CmdReady : 0);
+        menuStep(guestGame,guest);
     }
-    assert(host.canStart && guestGame.frozen(t) && !hostGame.frozen(t));
-    assert(strstr(guestGame.raceLabel(),"1/1 READY"));
-    for (int n=0;n<65;++n)
+    assert(host.canStart && guest.ready);
+    t+=50;
+    menuStep(hostGame,host,TitleMenu::Start);
+    assert(guest.ready && !host.racing && host.preparing && !hostGame.loadRequested());
+    t+=50;
+    menuStep(guestGame,guest);
+    assert(guestGame.takeLoadRequest() && !guestGame.takeLoadRequest());
+    assert(saves::matchesSlot(testSlot.c_str(),guestGame.menu.selected));
+    guestGame.restarting(t+1);
+    guestGame.loaded(t+10,true);
+    for (int n=0;n<72;++n)
     {
         t+=50;
-        menuStep(hostGame,host,n==0 ? TitleMenu::Start : n==1 ? TitleMenu::ToggleRole : TitleMenu::None);
+        menuStep(hostGame,host);
         step(guestGame,t,0);
-        assert(host.hostOnly && host.racing && !hostGame.frozen(t));
+        assert(host.hostOnly && !hostGame.frozen(t));
     }
     assert(host.running && guestGame.gate.applied() && !guestGame.frozen(t));
     // The reconnect may get a different seat while the previous one expires.
@@ -410,13 +413,13 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     }
     assert(hostGame.feed.results && hostGame.feed.lineCount==1 && hostGame.feed.lines[0].slot==runner);
     assert(strstr(host.roster[1],"00:00.") && strstr(host.readiness,"Race over"));
+    assert(!host.racing && !host.running && host.activate(2)==TitleMenu::Edit);
+    assert(!guestGame.context(replay,true,false).racing && !guestGame.frozen(t));
     t+=50;
-    step(hostGame,t,CmdReady|CmdRole);
-    assert(hostGame.standings.count==1 && hostGame.standings.rows[0].slot==runner && !hostGame.gate.applied());
-    t+=50;
-    menuStep(hostGame,host,TitleMenu::Reset);
-    step(guestGame,t,0);
-    assert(host.hostOnly && !host.racing && !guestGame.context(replay,true,false).racing);
+    menuStep(hostGame,host,TitleMenu::Edit);
+    assert(host.page==TitleMenu::Setup && hostGame.feed.results);
+    host.back();
+    puts("Natural finish unlocked the next segment without erasing results");
     auto paused=[&](lan::Live& g,unsigned command=0) {
         g.frame<TestWeapons,TestClipboard>(nullptr,t,command,{},0,overlay,replay,true,lan::Live::Screen::GhostRun);
     };
@@ -457,14 +460,101 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     }
     assert(hostGame.standings.count==1 && !hostGame.standings.rows[0].offline && clock!=hostGame.raceLabel());
     t+=50;
+    const auto originalPlan=guestGame.menu.selected;
     paused(hostGame,CmdReset);
     step(guestGame,t,0);
-    assert(!guestGame.context(replay,true,false).racing);
+    assert(!guestGame.context(replay,true,false).racing && !guestGame.frozen(t));
+    assert(!hostGame.loadRequested() && guestGame.takeLoadRequest());
+    guestGame.restarting(t+1);
+    guestGame.loaded(t+10,true);
+    for (int n=0;n<12;++n)
+    {
+        t+=50;
+        step(guestGame,t,0);
+        paused(hostGame);
+    }
+    assert(guestGame.menu.selected==originalPlan && guestGame.frozen(t) && guestGame.context(replay,true,false).racing);
+    t+=50;
+    paused(hostGame,CmdStop);
+    // Miss the first Stop packet. A later snapshot still releases the grid.
+    t+=100;
+    paused(hostGame);
+    step(guestGame,t,0);
+    assert(!guestGame.frozen(t) && !guestGame.blockingMovement() &&
+        !guestGame.context(replay,true,false).racing && guestGame.menu.selected==originalPlan);
+    assert(!hostGame.frozen(t) && !hostGame.context(replay,true,false).racing);
     puts("Paused host start, paused runner withdrawal, grid hold and race clock passed");
     t+=50;
     step(hostGame,t,CmdRole);
     assert(!hostGame.context(replay,true,false).hostOnly && hostGame.expectsLoad());
     puts("Host-only start from title lobby, runner-only standings and reset passed");
+    // Host and runner + guest, both still at the title screen. A slow
+    // load exceeds the normal peer timeout and must not become a solo GO.
+    host.show(TitleMenu::Room);
+    guest.show(TitleMenu::Room);
+    for (int n=0;n<12;++n)
+    {
+        t+=50;
+        menuStep(hostGame,host);
+        menuStep(guestGame,guest,n==3 ? TitleMenu::ToggleReady : TitleMenu::None);
+    }
+    assert(host.canStart && guest.ready && host.activate(4)==TitleMenu::Start);
+    t+=50;
+    menuStep(hostGame,host,TitleMenu::Start);
+    menuStep(guestGame,guest);
+    assert(hostGame.takeLoadRequest() && guestGame.takeLoadRequest());
+    hostGame.restarting(t+1);
+    guestGame.restarting(t+2);
+    hostGame.loaded(t+20,true);
+    for (int n=0;n<55;++n)
+    {
+        t+=50;
+        step(hostGame,t,0);
+        assert(!hostGame.context(replay,true,false).racing);
+    }
+    assert(hostGame.frozen(t));
+    guestGame.loaded(t+20,true);
+    for (int n=0;n<84;++n)
+    {
+        t+=50;
+        step(guestGame,t,0);
+        step(hostGame,t,0);
+    }
+    assert(hostGame.gate.applied() && guestGame.gate.applied());
+    assert(hostGame.standings.count==2 && !hostGame.frozen(t) && !guestGame.frozen(t));
+    const auto retrySlot=guestGame.standings.local;
+    t+=50;
+    // A regular snapshot and the one-shot reload notice can arrive in the
+    // same host frame, just before the guest blocks in GenericLoad.
+    step(guestGame,t,0);
+    guestGame.restarting(t+1);
+    assert(guestGame.expectsLoad());
+    for (int n=0;n<55;++n)
+    {
+        t+=50;
+        step(hostGame,t,0);
+    }
+    assert(hostGame.standings.count==2 && !hostGame.standings.rows[1].offline);
+    guestGame.loaded(t,true);
+    for (int n=0;n<5;++n)
+    {
+        t+=50;
+        step(guestGame,t,0);
+        step(hostGame,t,0);
+    }
+    assert(guestGame.standings.local==retrySlot && guestGame.gate.applied() &&
+        guestGame.context(replay,true,false).ready && guestGame.countdown(t)==-1 && !guestGame.frozen(t));
+    guestGame.restarting(t+1);
+    guestGame.loaded(t+10,false);
+    t+=50;
+    step(guestGame,t,0);
+    assert(!guestGame.context(replay,true,false).ready && !guestGame.gate.applied());
+    t+=50;
+    step(hostGame,t,CmdStop);
+    step(guestGame,t,0);
+    host.show(TitleMenu::Room);
+    guest.show(TitleMenu::Room);
+    puts("Racing host, slow guest load, same-save retry and wrong-save withdrawal passed");
     int backups=0;
     for (const auto& entry:fs::directory_iterator(scratch))
         if (entry.path().extension()==".grbak")
@@ -590,7 +680,8 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         assert(host.activate(4)==TitleMenu::Solo);
         title(TitleMenu::Solo);
         assert(host.page==TitleMenu::Closed && !host.racing);
-        if (cancel) hostGame.cancelSoloLoad();
+        assert(hostGame.takeLoadRequest() && !hostGame.takeLoadRequest());
+        if (cancel) hostGame.loadFailed(t);
         hostGame.restarting(t+1);
         hostGame.loaded(t+10,match);
         for (int n=0;n<4;++n)
@@ -604,13 +695,24 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     solo(true,true);
     solo(false,false);
     solo(false,true);
-    assert(hostGame.frozen(t));
+    assert(hostGame.frozen(t) && hostGame.countdown(t)==3);
+    assert(hostGame.countdown(t+1000)==2 && hostGame.countdown(t+2000)==1);
     for (int n=0;n<65;++n) { t+=50; step(hostGame,t,0); }
     assert(hostGame.context(replay,true,false).running && hostGame.gate.applied());
     assert(hostGame.standings.count==1 && hostGame.standings.rows[0].slot==0);
     t+=50;
+    assert(hostGame.countdown(t)==0 && hostGame.countdown(t+1000)==-1);
+    const auto sameSolo=hostGame.menu.selected;
     step(hostGame,t,CmdReset);
-    puts("Solo title launch, cancelled or wrong load, fade, GO and one runner passed");
+    assert(!hostGame.frozen(t) && hostGame.takeLoadRequest() && hostGame.menu.selected==sameSolo);
+    hostGame.restarting(t+1);
+    hostGame.loaded(t+10,true);
+    for (int n=0;n<70;++n) { t+=50; step(hostGame,t,0); }
+    assert(hostGame.context(replay,true,false).running && hostGame.gate.applied());
+    t+=50;
+    step(hostGame,t,CmdStop);
+    assert(!hostGame.frozen(t) && !hostGame.context(replay,true,false).racing);
+    puts("Solo auto-load, cancelled or wrong load, fade, GO, same-segment reset and stop passed");
     menuStep(hostGame,host,TitleMenu::Leave);
     // Apply the same entry in offline practice. Removing the pack before
     // Prepare must not fall through to a personal save or replay.

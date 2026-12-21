@@ -193,6 +193,8 @@ if (main && main->page==MainMenu::Setup && view->segment && view->segment->visib
                 panel.details ? equippedWeapon() : WeaponChoice{});
         if (view && view->feed && !(main && main->open()))
             panel.drawFeed(*view->feed,now,int(port.Width),int(port.Height),hud,fill);
+        if (view && view->countdown>=0 && !(main && main->open()))
+            panel.drawCountdown(int(port.Width),int(port.Height),view->countdown,fill);
         if (panel.spots && view->pointer)
             panel.drawPointer(*view->pointer,fill);
         panel.spots=nullptr;

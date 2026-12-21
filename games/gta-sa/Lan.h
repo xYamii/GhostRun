@@ -9,7 +9,7 @@
 namespace ghost::lan
 {
 constexpr int maxBones=42;
-constexpr BYTE protocol=24;
+constexpr BYTE protocol=25;
 
 // FNV-1a identifies accidental setup differences. The local SHA-256 checks
 // still authenticate each checkpoint against the compiled catalogue.
@@ -77,6 +77,8 @@ inline bool sameRoom(BYTE area,WORD door,BYTE peerArea,WORD peerDoor)
     return area==peerArea && (!door || !peerDoor || door==peerDoor);
 }
 
+// Announce the same command until the whole roster has loaded or the host stops.
+enum class RunSignal : BYTE { None, Stop, NeedsLoad, Failed, Retrying };
 struct State
 {
     Pose actor, target;
@@ -88,7 +90,8 @@ struct State
     // The entry/exit the runner came in through, as a pool index + 1,
     // or 0 outside and after a scripted teleport. Same index on every PC.
     WORD door;
-    BYTE retired[2];    // once the host's weather; always zero
+    BYTE loadMask;       // fixed set of runners for this load epoch
+    RunSignal signal;
     RunnerName name;    // sender's chosen name, NUL padded; empty for none
 };
 static_assert(sizeof(Header)==16 && sizeof(Pose)==52 && sizeof(State)==1356);
@@ -109,7 +112,11 @@ inline bool valid(const State& s)
     const auto& c=s.control;
     if (!validControl(c,s.presence)) return false;
     const bool organizer=s.presence==Presence::Organizer;
-    if (s.retired[0] || s.retired[1] || s.door>maxDoor || (s.door && !s.actor.area) ||
+    if (s.signal>RunSignal::Retrying || (s.loadMask && (s.signal!=RunSignal::None ||
+        !c.epoch || c.runners || !c.segment.first || bool(s.loadMask&1)==organizer)) ||
+        (s.signal==RunSignal::Stop && (!c.epoch || c.runners)) ||
+        (s.signal==RunSignal::Retrying && (!c.ready || !s.holding || !c.epoch || s.presence!=Presence::World)) ||
+        (s.signal==RunSignal::Failed && c.ready) || s.door>maxDoor || (s.door && !s.actor.area) ||
         !s.progress.valid() || !c.segment.valid() || c.request>saves::chunks ||
         (c.segment.source && c.segment.hash==SaveHash{}) ||
         (c.segment.source==packSource && !c.files.length))
@@ -155,7 +162,20 @@ inline Transform unpackBone(const Bone& b)
     return {vec(0),vec(3),vec(6),vec(9)};
 }
 
-using Track=VehicleTrack<PeerHistory<State>>;
+struct Track : VehicleTrack<PeerHistory<State>>
+{
+    bool urgent(const State& next) const
+    {
+        return next.signal==RunSignal::Retrying && current.signal!=RunSignal::Retrying &&
+            next.control.epoch==current.control.epoch && current.control.ready;
+    }
+    // GenericLoad blocks the main thread. During a verified race retry
+    // reserve this runner's seat instead of immediately declaring a DNF.
+    bool active(DWORD now) const
+    {
+        return stamp && now-arrived<(current.signal==RunSignal::Retrying ? 30000u : timeout);
+    }
+};
 
 struct SaProtocol
 {
@@ -174,6 +194,8 @@ struct SaProtocol
     static const SaveHash& saveHash(const Segment& plan) { return plan.hash; }
     static void offsetDemo(State& reply)
     {
+        reply.signal=RunSignal::None;
+        reply.loadMask=0;
         reply.actor.position.x+=4;
         if (reply.entering) reply.target.position.x+=4;
     }

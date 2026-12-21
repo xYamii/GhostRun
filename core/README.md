@@ -41,7 +41,7 @@ map ID, a two-step route, a 2 KiB save and a one-dimensional pose.
 
 - [RoomSession](network/Session.h) uses an authenticated protocol byte,
   eight seats and a fixed 1,356-byte snapshot inside a 1,400-byte datagram.
-  SA owns protocol 24. Assign a distinct byte to a new incompatible game
+  SA uses protocol 25 and previously used 24. Assign a distinct byte to a new incompatible game
   before connecting clients. Zero unused bytes and validate the sender,
   plan, pose and progress before use. The relay forwards opaque traffic.
 - [Bundle](packs/Publication.h) tracks revisions, chunk assembly and hash

@@ -20,6 +20,7 @@ struct MenuView
     const FinishFeed* feed{};
     Hotspots* spots{};
     const Pointer* pointer{};
+    int countdown=-1;
 
 };
 

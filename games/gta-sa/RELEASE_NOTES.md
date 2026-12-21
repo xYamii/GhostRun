@@ -1,3 +1,25 @@
+# GhostRunSA 0.0.4-alfa | Race starts and retries
+
+**Protocol 25 | GTA San Andreas 1.0 US | Win32**
+
+Everyone in a room needs the same build. Protocol 24 players can keep
+playing together on 0.0.3-alfa.
+
+- **Start race** now loads the selected slot 8 automatically from the
+  lobby or pause menu. After sync, guests choose **Ready**. The host
+  starts with **F10**. Solo runners can skip Ready. A **Host only**
+  organizer stays in the lobby.
+- A large **3, 2, 1** appears at screen center once all runners have
+  loaded. A green **GO!** marks the start and disappears after a second.
+- **Reset race** reloads the same segment for everyone racing.
+  **Stop race** releases controls and keeps the room open for free roam.
+  Both actions are available from the host's race controls, including F6.
+- Finishing a race unlocks **Segment setup** immediately. You can review
+  results and pick the next segment without resetting.
+- Failed a mission? Reload the same slot 8 to continue racing. The clock
+  keeps running through the load and completed splits stay recorded.
+  A different save or New Game puts you in WATCH.
+
 # GhostRunSA 0.0.3-alfa · Custom packs, Host only and the GTA pause menu
 
 **Protocol 24 · GTA San Andreas 1.0 US · Win32**

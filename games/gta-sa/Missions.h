@@ -157,7 +157,6 @@ using SplitLog=SplitHistory<missionCount>;
 using Board=Standings<Route,missionCount>;
 using FinishFeed=ResultsFeed<Board>;
 static_assert(sizeof(Progress)==12);
-static_assert(sizeof(Progress)==12);
 
 class MissionTracker
 {
@@ -241,6 +240,21 @@ public:
         int ids[missionCount]{};
         for (unsigned i=0;i<route.count;++i) ids[i]=route.steps[i]->checkpoint;
         if (route.count) race.start(ids,route.count,0);
+    }
+    void retry(DWORD elapsed)
+    {
+        // Leave the completed route and clock intact, but never compare a
+        // pre-load script, pass key or strand counter with the new world.
+        const Route route(selected);
+        if (!selected.activity && race.phase()==Race::State::Active && race.passedCount()<route.count)
+        {
+            const auto& step=*route.steps[race.passedCount()];
+            if (!step.event()) race.leave(step.checkpoint,false,elapsed);
+        }
+        baseline=strandBase=armed=false;
+        early=flagStep=side.active=0;
+        flagBefore=-1;
+        previous[0]=script[0]=0;
     }
     void ingest(const Route& route,const Observation& obs,DWORD elapsed)
     {

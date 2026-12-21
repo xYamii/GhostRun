@@ -29,6 +29,7 @@ struct PeerHistory
     uint64_t stamp{};
     DWORD arrived{}, span{};
     bool active(DWORD now) const { return stamp && now-arrived<timeout; }
+    bool urgent(const State&) const { return false; }
     void update(const State& s, uint64_t time, DWORD now)
     {
         const auto dt=now-arrived;
@@ -625,9 +626,10 @@ public:
                     transfer.accept(part.hash,part.index,part.bytes);
                 continue;
             }
-            if (h.stamp<=(std::max)(track.stamp,floor[h.runner]) ||
-                (track.active(now) && now-track.arrived<15 && !slot))
-                continue;
+            if (h.stamp<=(std::max)(track.stamp,floor[h.runner])) continue;
+            // A one-shot transition before a blocking load can arrive in
+            // the same poll as a normal snapshot. Throttle ordinary repeats.
+            const bool rapid=!slot && track.active(now) && now-track.arrived<15;
             State state{};
             if (!channels[slot ? slot : h.runner].crypt(d,state,false) || !Codec::valid(state) ||
                 (!h.runner && (state.control.countdownAck || state.control.request || state.control.files.request ||
@@ -635,6 +637,7 @@ public:
                 (h.runner!=0 && (state.presence==Presence::Organizer || state.control.phase!=Phase::Lobby ||
                     state.control.runners || Codec::selected(state.control.segment))))
                 continue;
+            if (rapid && !track.urgent(state)) continue;
             track.update(state,h.stamp,now);
             if (!slot)
             {

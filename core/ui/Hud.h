@@ -11,6 +11,7 @@ protected:
     using Font=HudFont<24>;
     Font normal,clock;
     HudFont<52> big;
+    HudFont<104> digits;
     static constexpr DWORD mint=0xFF76F1D9, white=0xFFF9FCFF, muted=0xFFB5C9D8,
         amber=0xFFFFBB91, gold=0xFFFFD66E;
     // A small push button that the pointer can click.
@@ -39,6 +40,28 @@ protected:
         }
     }
 public:
+    template<class Rect>
+    void drawCountdown(int width,int height,int step,Rect rect)
+    {
+        if (step<0 || step>3 || !digits.init(72,FW_HEAVY,L"Impact")) return;
+        const char* text=step==3 ? "3" : step==2 ? "2" : step==1 ? "1" : "GO!";
+        const DWORD ink=step ? 0xFFFFB23F : 0xFF76E04A;
+        // Scale endpoints together to keep adjacent runs of pixels joined.
+        const int unit=(std::max)(540,(std::min)(height,width));
+        const int left=(width-digits.width(text)*unit/540)/2;
+        const int stroke=(std::max)(2,unit/180);
+        auto draw=[&](DWORD color,int border,int offset) {
+            auto span=[&](int x,int y,int w,int h,DWORD rgba) {
+                const int x0=x*unit/540,y0=y*unit/540;
+                rect(left+x0-border+offset,height/2+y0-border+offset,
+                    (x+w)*unit/540-x0+2*border,(y+h)*unit/540-y0+2*border,rgba);
+            };
+            digits.draw(0,0,text,color,span);
+        };
+        draw(0xE0000000,stroke,stroke);
+        draw(0xFF18110C,stroke,0);
+        draw(ink,0,0);
+    }
     bool details{};
     // Set by the overlay while a menu is open; tests leave it empty.
     Hotspots* spots{};

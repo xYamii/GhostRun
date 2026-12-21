@@ -65,8 +65,9 @@ void drawPlayback(DWORD now, const ghost::Sample& viewer, bool showHud)
     if (lanGame.referencePose(now,viewer.area,shared) && ghost::readAt(0xC97C28,0,device) && device)
         overlay.draw(device,replay,now,viewer,&shared,false,models);
     const bool visible = replay.pose(now,viewer.area,pose,&target);
-    const ghost::MenuView view{&ui,&uiContext,&lanGame.menu,&lanGame.feed,&hotspots,&pointer};
-    const bool shown=ui.open() || (lanGame.feed.results && lanGame.feed.shown);
+    const ghost::MenuView view{&ui,&uiContext,&lanGame.menu,&lanGame.feed,&hotspots,&pointer,
+        lanGame.countdown(now)};
+    const bool shown=view.countdown>=0 || ui.open() || (lanGame.feed.results && lanGame.feed.shown);
     if ((!showHud && !visible && !shown) || !ghost::readAt(0xC97C28,0,device) || !device)
         return;
     if (visible && target.riding)
@@ -76,7 +77,7 @@ void drawPlayback(DWORD now, const ghost::Sample& viewer, bool showHud)
 
 // The timer and simulation get the same decision for this frame. Code pause
 // is restored before rendering, so input polling, the HUD and LAN stay alive.
-bool freezeFrame{};
+bool freezeFrame{},awaitingNativeLoad{};
 ghost::saves::LoadCheck loadCheck;
 using ReadFileFn=DWORD(__cdecl*)(void*,BYTE*,DWORD);
 const auto gameRead=reinterpret_cast<ReadFileFn>(0x538950);
@@ -84,7 +85,7 @@ const auto gameRead=reinterpret_cast<ReadFileFn>(0x538950);
 void __cdecl restartTimer()
 {
     // Both New Game and Load Game pass here before GenericLoad.
-    freezeFrame=false;
+    freezeFrame=awaitingNativeLoad=false;
     pauseMenu.show(ghost::PauseMenu::Closed);
     ui.close();
     lanGame.restarting();
@@ -237,6 +238,7 @@ void __cdecl drawFrame()
         ui.close();
         replay.nativePlayback(now);
         lanGame.frame(moduleHandle,now,0,lastLive,0,overlay,replay,false);
+        if (lanGame.loadRequested()) lanGame.loadFailed(now);
         drawPlayback(now,lastLive,false);
         return;
     }
@@ -278,6 +280,7 @@ void __cdecl drawFrame()
     if (replay.due(now))
         recordFrame(now,entity,s,false);
     lanGame.frame(moduleHandle,now,command,s,entity,overlay,replay,hud);
+    if (!pauseHooks && lanGame.loadRequested()) lanGame.loadFailed(now);
     if (ui.page==MainMenu::Main)
     {
         uiContext=lanGame.context(replay,hud,overlay.detailsOn());
@@ -402,6 +405,45 @@ void installTitleEntry()
     nativeEntry=true;
 }
 
+// Use the original loading screen. ProcessFileActions checks the selected
+// zero-based slot and sets up the restart on its next two frontend ticks.
+bool dispatchLoad(BYTE* manager)
+{
+    using namespace ghost;
+    if (!manager[0x5C] || !lanGame.takeLoadRequest()) return false;
+    NativeScreen load{},confirm{},loading{};
+    auto page=[](BYTE id,NativeScreen& out) {
+        return readAt(0x8CE008+id*sizeof(NativeScreen),0,out);
+    };
+    wchar_t slot[MAX_PATH]{};
+    if (lanGame.expectsLoad() && page(loadScreen,load) && page(confirmLoadScreen,confirm) &&
+        page(loadingScreen,loading) && canAutoLoad(*startScreen,load,confirm,loading) &&
+        saves::slotPath(slot) && saves::matchesSlot(slot,lanGame.menu.selected))
+    {
+        manager[0x15F]=practiceEntry-1;
+        switchScreen(manager,loadingScreen);
+        if (manager[0x15D]==loadingScreen)
+        {
+            awaitingNativeLoad=true;
+            pauseMenu.show(PauseMenu::Closed);
+            titleMenu.show(TitleMenu::Closed);
+            ui.close();
+            return true;
+        }
+    }
+    lanGame.loadFailed(GetTickCount());
+    return false;
+}
+
+void checkNativeLoad(BYTE* manager)
+{
+    if (awaitingNativeLoad && manager[0x5C] && manager[0x15D]!=ghost::loadingScreen && !manager[0x60])
+    {
+        awaitingNativeLoad=false;
+        lanGame.loadFailed(GetTickCount());
+    }
+}
+
 void __fastcall titleProcess(BYTE* manager,void*)
 {
     using namespace ghost;
@@ -418,9 +460,6 @@ void __fastcall titleProcess(BYTE* manager,void*)
     const unsigned pressed=focus ? keys & ~previous : 0;
     previous=keys;
     if (screen!=1 && titleMenu.page!=TitleMenu::Closed) titleMenu.show(TitleMenu::Closed);
-    // Cancel a queued solo start on backing out of Load Game, its
-    // confirmation (11) or its loading screen (13).
-    if (screen!=loadScreen && screen!=11 && screen!=13) lanGame.cancelSoloLoad();
     const auto before=titleMenu.page;
     activated=-1;
     {
@@ -442,30 +481,21 @@ void __fastcall titleProcess(BYTE* manager,void*)
             else if (activated>=0) action=titleMenu.activate(activated);
             else if (before==TitleMenu::Room && titleMenu.solo() && (pressed&KeyStart))
                 action=TitleMenu::Solo;
-            else if (before==TitleMenu::Room && titleMenu.hostOnly && titleMenu.canStart && (pressed&KeyStart))
+            else if (before==TitleMenu::Room && titleMenu.host && titleMenu.canStart && (pressed&KeyStart))
                 action=TitleMenu::Start;
             else if (!titleMenu.waiting && before==TitleMenu::Join && (pressed&KeyInsert)) action=TitleMenu::Paste;
         }
     }
     else if (nativePages && screen==34 && (pressed&KeyMenu)) titleMenu.open();
     lanGame.titleFrame(moduleHandle,GetTickCount(),titleMenu,action);
-    if (action==TitleMenu::Solo && titleMenu.page==TitleMenu::Closed)
+    checkNativeLoad(manager);
+    if (lanGame.loadRequested())
     {
-        // ScopedTitleScreen has restored the real Start Game page. Let GTA
-        // perform its normal slot scan and ask the player to confirm.
-        NativeScreen load{};
-        if (titleMenu.soloSlot && readAt(0x8CE008+loadScreen*sizeof(NativeScreen),0,load) &&
-            canOpenPracticeSlot(*startScreen,load))
-        {
-            switchScreen(manager,loadScreen);
-            if (screen==loadScreen) selected=practiceEntry;
-        }
-        else
-        {
-            lanGame.cancelSoloLoad();
-            selected=1;
-        }
+        if (dispatchLoad(manager)) return;
+        titleMenu.show(TitleMenu::Room);
+        strcpy_s(titleMenu.status,"Could not verify slot 8. Prepare the segment again.");
     }
+    if (action==TitleMenu::Solo && titleMenu.page==TitleMenu::Closed) selected=1;
     else if (titleMenu.page!=TitleMenu::Closed)
     {
         // All GhostRun pages share GTA's screen 1. Re-entering it resets
@@ -498,6 +528,9 @@ void __fastcall pauseProcess(BYTE* manager,void*)
     using namespace ghost;
     auto& screen=manager[0x15D];
     auto& selected=*reinterpret_cast<int*>(manager+0x54);
+    // A quick-menu command or a remote host can request a load while the
+    // frontend is closed. Let GTA open it and perform normal pause setup.
+    if (pauseHooks && lanGame.loadRequested() && !manager[0x5C] && !manager[0x32]) manager[0x33]=1;
     const bool before=pauseHooks && pauseMenu.open() && manager[0x5C] && screen==1;
     activated=-1;
     {
@@ -505,6 +538,8 @@ void __fastcall pauseProcess(BYTE* manager,void*)
         reinterpret_cast<NativeMenu>(0x57B440)(manager);
     }
     if (!pauseHooks) return;
+    checkNativeLoad(manager);
+    if (lanGame.loadRequested() && dispatchLoad(manager)) return;
     if (!manager[0x5C])
     {
         if (pauseMenu.open())
@@ -551,6 +586,14 @@ void __fastcall pauseProcess(BYTE* manager,void*)
     // no world sample, model capture or rendering inside CGame::Process.
     lanGame.frame(moduleHandle,now,command,{},0,overlay,replay,hud,
         pauseMenu.open() ? lan::Live::Screen::GhostRun : lan::Live::Screen::Paused);
+    if (lanGame.loadRequested() && dispatchLoad(manager)) return;
+    if (command&CmdStop)
+    {
+        pauseMenu.show(PauseMenu::Closed);
+        switchScreen(manager,pauseScreen);
+        manager[0x32]=1;
+        return;
+    }
     if (!pauseMenu.open()) return;
     if (pauseMenu.page==PauseMenu::Players) lanGame.pausePlayers(now,pauseMenu.form,overlay.names);
     pauseMenu.build(lanGame.context(replay,hud,overlay.detailsOn()),lanGame.menu,lanGame.feed,

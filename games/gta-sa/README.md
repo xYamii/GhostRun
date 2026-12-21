@@ -24,10 +24,9 @@ shows the total and resets votes when the host changes the setup.
 
 Create a room and keep **Role → Host and runner**. With no guests, the
 title lobby shows **Start solo** in the Ready row. Choose a segment, share
-its save, then select **Start solo** or press **F10**. Confirm slot 8 on
-GTA's Load Game screen. After the plugin verifies the load and the fade
-clears, the three-second countdown starts. Loading a different save or
-backing out cancels the queued start.
+its save, then select **Start solo** or press **F10**. GTA loads slot 8
+automatically. After GhostRun verifies the save and the fade clears, the
+three-second countdown starts. A changed or protected slot blocks the start.
 
 Without a segment, **Start solo** opens GTA's Start Game page. Pick a game,
 then press **F10** in gameplay. A lone host can also press **F10** after
@@ -45,13 +44,11 @@ readiness and results. The host sends no ghost or radar marker.
 1. Choose **Segment setup** and **Share save** as usual. Sharing still
    prepares the host's slot 8. The host can stay in the lobby without
    loading it or pressing F9.
-2. Each runner loads slot 8 in GTA and presses **F9** in the game.
-   A ready vote from the title menu alone cannot start the race.
-3. Choose **Start countdown** or press **F10** in the lobby. The host
-   can cancel during the countdown, check finish times under **Players**
-   and use **Reset race** to set up the next run. Keep GTA open.
-   The role stays locked until cancellation or reset. Reconnecting
-   restores **Host and runner**.
+2. Guests wait for the save to sync, then choose **Ready** in the lobby
+   or press **F9** in gameplay.
+3. Choose **Start race** or press **F10**. Only runners load the save.
+   Check finish times under **Players**. Keep GTA open as host.
+   Reconnecting restores **Host and runner**.
 
 ### Sharing a segment
 
@@ -77,7 +74,7 @@ The following steps cover the built-in checkpoints and personal slots.
 3. Everyone, including late arrivals, receives the same snapshot automatically.
    Guests can check **View segment**. If the transfer fails, correct the
    issue and choose **Retry download**. During a run, late arrivals download
-   immediately and wait for the run to reset before activating the save.
+   immediately and wait for the race to end before activating the save.
 4. The plugin verifies the files before preparing slot 8. It protects
    unrelated saves and keeps a copy of each replaced practice save beside
    slot 8 as `GTASAsf8.b.<hash>.grbak`. The guest's GTA replay is backed
@@ -85,14 +82,27 @@ The following steps cover the built-in checkpoints and personal slots.
    replay, the guest's existing file stays in place. Use GTA's F3 to play
    the native replay. Only use files from hosts you trust. Header, size
    and transfer checks cannot guarantee a replay is safe to play.
-5. Once synced, runners choose **Back to main menu** to stay connected
-   and load slot 8 manually in GTA. Loading clears the lobby vote.
-   Runners press F9 in the world and the host presses F10. The shared reference
-   follows the race clock from GO. **Leave room** disconnects.
+5. Once synced, guests choose **Ready** to allow the host to start the
+   segment. The host chooses **Start race** or presses **F10**. Runners
+   load slot 8 automatically and wait for each other. The shared reference
+   follows the clock from GO. **Back to main menu** keeps the room connected.
+   **Leave room** disconnects.
+
+### Restarting, stopping and finishing
+
+- **Reset race** reloads the same segment for the current runners and
+  starts another countdown. Guests do not need to vote again.
+- **Stop race** cancels a start or ends a race and releases everyone to
+  free roam. The room stays open and the selected segment stays available.
+- When the race finishes, **Segment setup** unlocks automatically. The
+  last results remain available. Choose the next segment and share it.
+- After a failed mission, load the same slot 8 to retry. GhostRun checks
+  the save contents. Time spent loading counts and completed splits stay
+  recorded. A different save or New Game moves you to WATCH.
 
 ## Quick start
 
-1. Use the same **Protocol 24** build on every PC. Close GTA, extract the
+1. Use the same **Protocol 25** build on every PC. Close GTA, extract the
    ZIP and follow `INSTALL.txt`. You need an ASI loader. The full ZIP includes
    `V1.grpack` with 131 checkpoints and five F3 replays. The smaller
    `-no-pack` ZIP works for guests, personal saves and custom packs.
@@ -105,8 +115,9 @@ The following steps cover the built-in checkpoints and personal slots.
    the selected save and any included replay automatically. Only accept saves from
    trusted hosts. If slot 8 is protected, back up your own save before
    making that slot available.
-4. Each runner loads slot 8 in GTA and presses **F9**. The host presses
-   **F10** for the countdown. At GO, enter the first mission normally.
+4. Guests press **F9** when synced. The host presses **F10** to load
+   the segment for everyone racing. Wait for the centered **3, 2, 1, GO!**
+   before entering the first mission.
 
 The Win32 plugin checks the US signature and expected Render2dStuff call
 before installing its game-thread callback. A conflicting hook at that
@@ -118,11 +129,10 @@ During gameplay press **Esc** and choose **GhostRun** just above **Quit Game**.
 **Room** contains Create, Join,
 Reconnect, Demo, Copy room code, Players, Role and Leave. The main GhostRun page
 has Segment setup, save preparation, results, replay export, HUD and Details.
-A host can reset a race here. In **Host only** mode the host can start
-and cancel a countdown here too. Rows appear when available.
+Hosts can start, reset and stop races here. Rows appear when available.
 
 **F6** opens a quick menu during gameplay. Use it for ready and start,
-manual finish, host reset, results, recording, playback and HUD visibility.
+manual finish, reset, stop, results, recording, playback and HUD visibility.
 The game keeps running while the quick menu is open. If a mod occupies
 the pause entry or a required menu hook is unavailable, F6 opens the
 full in-game menu. F4 only opens GhostRun on the title screen.
@@ -242,7 +252,7 @@ roster, shown on the standings, status line and ghost tags. A name a
 player sets in GhostRunSA.ini takes priority. Without either, players
 show as P1 to P8.
 
-1. Install the same **protocol 24** GhostRunSA.asi on every PC. Older
+1. Install the same **protocol 25** GhostRunSA.asi on every PC. Older
    builds will not appear in the room. Existing room INIs still work.
    The generator prints a fresh folder inside rooms. Keep the host
    folder private. Copy its GhostRunLAN.ini beside the host ASI.
@@ -366,25 +376,22 @@ in place and never attach it to the shared save.
 3. GhostRunSA creates slot 8 if empty. It replaces only a known V1
    checkpoint or an unchanged custom copy it previously prepared.
    Unknown or modified saves are protected.
-   For a timed run, join the room before loading. Use GTA's Load Game
-   menu to load slot 8 on each machine. A save title can be the previous
-   mission, for example Big Smoke for Ryder. GhostRunSA checks the slot
-   name and the SHA-256 of the bytes from GTA's open save stream.
+   For a timed run, join the room before loading. Starting the segment
+   loads slot 8 automatically. A save title can be the previous mission,
+   for example Big Smoke for Ryder. GhostRunSA checks the slot name and
+   the SHA-256 of the bytes from GTA's open save stream.
 4. Online, movement is blocked while the load fades in. GTA's clock and
-   scripts run until the view clears, then gameplay freezes. F9 toggles
-   readiness. Unreadying or cancelling keeps everyone at the start.
-   F10 starts the countdown once all runners are ready. GO releases everyone.
-   Leaving the room releases the hold. After disconnecting or resetting a
-   started race, reload slot 8 before readying up. Offline practice and
-   races without a selected checkpoint remain free to move before countdown.
+   scripts run until the view clears, then gameplay freezes until GO.
+   **Stop race** or leaving the room releases the hold. Offline practice
+   and races without a selected checkpoint allow movement before countdown.
    Enter mission markers normally. Every main checkpoint ends on an
    automatic split; F6 > Finish now is only needed for a repeat tournament win.
 
 If the fade never clears within 15 seconds or the grid loses visible
 gameplay for three seconds, the plugin releases controls and clears
-readiness. Reload slot 8 to retry. New Game or loading a save clears
-readiness too. During a race this moves that runner to WATCH until
-the host resets. Normal deaths and mission retries keep the timer running.
+readiness. Check the save and start again. During a race, normal deaths
+and mission retries keep the timer running, including a verified reload
+of the same slot 8.
 
 ## Custom save and replay packs
 
@@ -409,7 +416,7 @@ The filename `V1.grpack` is reserved for the official 2025 V1 catalogue.
    to advance, or hold Shift for larger steps. Set the route, start and
    finish yourself. A filename does not select missions.
 4. Choose **Share pack entry** as host or **Apply pack entry to slot 8**
-   offline. Runners load slot 8 manually. Guests receive only the selected
+   offline. Offline practice requires a manual load. Guests receive only the selected
    save and its attachments. They do not need the pack.
 
 **+REP** is a GTA F3 replay. Applying it on the host or a runner replaces
@@ -441,12 +448,12 @@ The plugin leaves the source alone and uses slot 8 for practice.
    prepares slot 8 without sharing. A new connection clears custom
    selections. Reapply to share a newer version. After joining or leaving
    a room the HUD shows **Custom save cleared** and F9 stays blocked until
-   you share it again, then reload slot 8. Leave and rejoin to race
+   you share it again. Leave and rejoin to race
    without a checkpoint instead.
 3. Each guest receives the save and any included replay.rep automatically.
    The one-PC demo mirrors P1 and skips the download.
-4. Wait for the transfer to finish. Runners return to GTA's pause menu,
-   load slot 8, then ready with F9. P1 presses F10 for the countdown.
+4. Wait for sync. Guests choose **Ready** or press F9 in gameplay.
+   P1 presses F10 to load slot 8 and start the countdown.
    Enter the mission or start the activity after GO.
 
 Use trusted rooms and compatible saves only. Anyone with a valid guest
@@ -484,7 +491,7 @@ early, the standings flag it and keep waiting for the expected mission.
 Reset and reload if that pass can no longer be earned in order.
 
 The host sends the ordered list with the setup. Applying a changed order
-clears readiness and requires everyone to prepare and load slot 8 again.
+clears readiness and requires a fresh sync before starting.
 
 ## Side activities
 
@@ -591,7 +598,7 @@ replaces the draft choices for all five rows. Edit any row to customize it.
   Ctrl changes ammo by one and Ctrl + Shift by a hundred. The range is 1 to 999 total rounds,
   including the loaded magazine. Changing weapons selects a default count.
 - Apply the segment to confirm the list. Changing any item or ammo count requires
-  every guest to confirm and load slot 8 again.
+  every guest to confirm the new setup.
 
 The plugin requests local models while the checkpoint loads. If a check
 fails, try Original and reload the checkpoint. Online grants happen once
@@ -608,7 +615,8 @@ round. For segments, each runner sends a fingerprint of the checkpoint
 catalogue, mission mapping, split order, route and settings. If P1 sees a setup
 mismatch, check the indicated player's ASI and pack, then prepare again.
 
-F10 starts a three-second countdown. Each guest automatically confirms
+For a prepared segment, F10 loads slot 8 and waits up to 30 seconds for
+all runners. A centered three-second countdown starts once everyone is ready. Each guest automatically confirms
 the countdown. P1 cancels if a guest hasn't confirmed by the last half
 second, the roster changes, an update goes stale or someone unreadies
 with F9. These checks run through the host's first frame at GO. After a
@@ -618,8 +626,8 @@ hold stays in place unless the setup changes or the hold times out.
 Guests wait for the host's GO packet. If the first one is lost, the next
 race update can confirm the start. Missing the countdown, falling over
 1.5 seconds behind at GO, or reconnecting mid-race puts a guest in WATCH.
-The host can use F6 > Reset race. For a started segment,
-reload slot 8 before readying again. Leaving the room releases the hold.
+The host can use **F6 > Reset race** to reload a prepared segment or
+**Stop race** to release all runners. Leaving the room releases the hold.
 
 The top HUD timer follows host elapsed time between network updates.
 Guests can lag by network and frame delay. The clock keeps running through

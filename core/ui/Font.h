@@ -13,7 +13,7 @@ class HudFont
     Glyph glyphs[95]{};
     int height{};
 public:
-    bool init(int size,int weight=FW_NORMAL)
+    bool init(int size,int weight=FW_NORMAL,const wchar_t* family=L"Segoe UI")
     {
         if (height) return true;
         HDC dc=CreateCompatibleDC(nullptr);
@@ -27,7 +27,7 @@ public:
         void* data{};
         HBITMAP image=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&data,nullptr,0);
         HFONT font=CreateFontW(-size,0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+            OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,family);
         if (image && data && font)
         {
             auto oldImage=SelectObject(dc,image);

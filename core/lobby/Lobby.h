@@ -37,7 +37,17 @@ public:
         // A guest can predict the countdown, but only the host commits GO.
         return runners && !running && ms>=0 ? -1 : ms;
     }
+    // Values 3..1 are whole seconds remaining. Zero marks a confirmed GO.
+    int countdown(DWORD now,int slot) const
+    {
+        if (!ready || unsigned(slot)>=capacity || !(runners & (1<<slot))) return -1;
+        const LONG ms=elapsedAt(now);
+        if (!running) return ms<-2000 ? 3 : ms<-1000 ? 2 : 1;
+        return ms>=0 && ms<1000 ? 0 : -1;
+    }
     BYTE participants() const { return runners; }
+    DWORD round() const { return epoch; }
+    DWORD selection() const { return revision; }
     bool inRace() const { return running; }
     bool isReady() const { return ready; }
     // The host could start the countdown now.
@@ -48,10 +58,19 @@ public:
         ready=false;
         if (!slot && active() && !running) reset(epoch+1);
     }
+    // Only the adapter that verified the save can restore a runner after
+    // a local load. Never grant a seat in a new round or to a spectator.
+    bool resumeRunner(DWORD id,int slot)
+    {
+        if (!running || epoch!=id || unsigned(slot)>=capacity || !(runners & (1<<slot))) return false;
+        ready=true;
+        return true;
+    }
     const char* label() const { return line; }
     Control update(DWORD now, int slot, const Track (&tracks)[capacity],
                    bool toggleReady, bool startKey, bool resetKey, bool eligible=true,
-                   Segment selected={},Presence presence=Presence::World,bool republish=false,Offer files={})
+                   Segment selected={},Presence presence=Presence::World,bool republish=false,Offer files={},
+                   bool preparing=false)
     {
         const auto& host=tracks[0];
         const auto setup=Rules::setupId(selected);
@@ -133,7 +152,7 @@ public:
         // Check the final transition too, even if a slow frame crossed GO.
         const bool missedAck=elapsed>=-500 && !acknowledged;
         const bool cancel=runners ? present!=runners || !all || missedAck || elapsed>startGraceMs :
-            lostPeer && (ready || organizer);
+            !preparing && lostPeer && (ready || organizer);
         if (!slot && !running && cancel)
         {
             reset(epoch+1);

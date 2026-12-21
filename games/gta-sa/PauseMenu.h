@@ -57,7 +57,7 @@ struct PauseMenu
                const char* network,const char* race,DWORD now)
     {
         count=0;
-        canStart=c.hostOnly && c.canStart;
+        canStart=c.canStart && (c.hostOnly || c.autoLoad);
         const char* prompt=race && *race ? race : network && *network ? network :
             "F6 in game for recording and playback";
         if (page==Setup)
@@ -138,13 +138,12 @@ struct PauseMenu
                 // Runners ready up and start in the world. Recording and
                 // playback also need a live frame, available through F6.
                 if (item==MainMenu::Ready || item==MainMenu::Finish || item==MainMenu::Record ||
-                    item==MainMenu::Play || (item==MainMenu::Start && !c.hostOnly) ||
+                    item==MainMenu::Play || (item==MainMenu::Start && !c.hostOnly && !c.autoLoad) ||
                     (item==MainMenu::Reset && !c.racing)) continue;
                 const char* name{};
                 char value[40]{};
                 actions.describe(item,c,now,name,value);
                 if (item==MainMenu::Results) name="Results";
-                if (item==MainMenu::Reset && !c.running) name="Cancel countdown";
                 if (item==MainMenu::Prepare && c.prepareError) prompt=c.prepareError;
                 items[count]=item;
                 sprintf_s(lines[count++],"%s%s%s",name,*value ? "   " : "",value);

@@ -165,6 +165,12 @@ int main()
         NativeScreen load{"FET_LG",1,1,{}};
         load.items[8]={13,"FEM_SL8",8,0,0,80,290,1,0};
         assert(canOpenPracticeSlot(start,load));
+        NativeScreen confirm{"FET_LG",9,1,{}},loading{"FET_LG",11,0,{}};
+        confirm.items[0]={1,"FESZ_QL"};
+        confirm.items[2]={3,"FEM_YES",11,13};
+        assert(canAutoLoad(start,load,confirm,loading));
+        confirm.items[2].target=14; // Delete is never a valid load destination.
+        assert(!canAutoLoad(start,load,confirm,loading));
         strcpy_s(load.heading,"FES_DEL");
         assert(!canOpenPracticeSlot(start,load));
         const auto original=start;
@@ -204,7 +210,10 @@ int main()
         assert(t.activate(4)==TitleMenu::Start);
         t.racing=true;
         assert(t.activate(3)==TitleMenu::None && t.activate(2)==TitleMenu::None);
-        assert(t.activate(4)==TitleMenu::Reset && strstr(t.label(4),"Cancel"));
+        assert(t.activate(4)==TitleMenu::Stop && strstr(t.label(4),"Stop"));
+        t.soloSlot=true;
+        assert(t.rows()==8 && t.activate(4)==TitleMenu::Reset && t.activate(5)==TitleMenu::Stop);
+        assert(t.activate(6)==TitleMenu::Leave);
         t.running=true;
         assert(strstr(t.label(4),"Reset"));
         t.hostOnly=t.racing=t.running=t.canStart=false;
@@ -301,8 +310,24 @@ int main()
         if (height==1) ++ink;
     };
     static Hud hud;
-    const BuildLabel fallback(nullptr,24),build(GetModuleHandleW(nullptr),24);
-    assert(strstr(fallback.text,modVersion) && strstr(fallback.text,"  p24"));
+    for (int digit=-1;digit<=3;++digit)
+    {
+        int left=1920,rightEdge=0,top=1080,low=0,drawn=0;
+        bool inked=false;
+        hud.drawCountdown(1920,1080,digit,[&](int x,int y,int w,int h,DWORD color) {
+            left=(std::min)(left,x);
+            rightEdge=(std::max)(rightEdge,x+w);
+            top=(std::min)(top,y);
+            low=(std::max)(low,y+h);
+            inked|=(color&0xffffff)==(digit ? 0xFFB23Fu : 0x76E04Au);
+            ++drawn;
+        });
+        if (digit<0) assert(!drawn);
+        else assert(inked && drawn>100 && drawn<12000 && abs(left+rightEdge-1920)<45 &&
+            abs(top+low-1080)<50 && low-top>80);
+    }
+    const BuildLabel fallback(nullptr,25),build(GetModuleHandleW(nullptr),25);
+    assert(strstr(fallback.text,modVersion) && strstr(fallback.text,"  p25"));
     const size_t prefix=strlen(fallback.text);
     assert(!strncmp(fallback.text,build.text,prefix) && build.text[prefix]=='-');
     assert(strlen(build.text)==prefix+9 && strspn(build.text+prefix+1,"0123456789ABCDEF")==8);
@@ -418,7 +443,7 @@ int main()
     assert(ink>100 && main.count==7);
     context.link=MenuContext::Online;
     context.host=context.roomCode=context.racing=context.ready=context.finishable=true;
-    context.results=context.take=true;
+    context.results=context.take=context.prepared=true;
     strcpy_s(context.segment,"002 - 005");
     main.build(context);
     main.focus=main.count-1;
@@ -430,7 +455,11 @@ int main()
     hud.drawMain(main,context,3000,"P1   HOST   3 ONLINE","RACE  01:02.003",rect);
     assert(ink>100);
     // One Enter (or click) acts at once.
-    assert(main.update(KeyEnter,KeyEnter,3500,context,menu)==CmdReset && main.open());
+    assert(main.update(KeyEnter,KeyEnter,3500,context,menu)==CmdReset && !main.open());
+    main.page=MainMenu::Main;
+    main.build(context);
+    main.focus=int(std::find(main.items,main.items+main.count,MainMenu::Stop)-main.items);
+    assert(main.focus<main.count && main.update(KeyEnter,0,3510,context,menu)==CmdStop && !main.open());
     // Mouse: rows record where they were drawn; hovering selects, a click chooses.
     {
         Hotspots spots;

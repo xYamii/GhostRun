@@ -31,7 +31,7 @@ struct TitleMenu
 {
     enum Page { Closed, Home, Join, Room, Players, Setup, ConditionsPage, OrderPage };
     enum Action { None, Create, Paste, Connect, Copy, Leave, ToggleReady, Edit, Publish, Retry,
-                  ToggleRole, Start, Reset, Solo };
+                  ToggleRole, Start, Reset, Stop, Solo };
     SegmentMenu editor{};
     bool dirty{},edited{},retry{},hasReference{};
     std::vector<std::wstring> references;
@@ -41,8 +41,10 @@ struct TitleMenu
     int row{};
     bool connected{},host{},busy{};
     bool ready{},canReady{},hostOnly{},canStart{},racing{},running{};
-    bool soloSlot{};
-    bool solo() const { return host && !hostOnly && players==1 && canReady && !racing && !busy; }
+    bool soloSlot{},preparing{};
+    bool restartable() const { return host && racing && soloSlot; }
+    bool startRow() const { return host && !solo() && (hostOnly || (soloSlot && players>1)); }
+    bool solo() const { return host && !hostOnly && players==1 && canReady && !preparing && !racing && !busy; }
     char readiness[64]{};
     bool waiting{};
     DWORD requestedAt{};
@@ -109,7 +111,7 @@ struct TitleMenu
     {
         if (page==Closed) return 0;
         if (page==Players) return players+1;
-        if (page==Room) return busy ? 2 : host ? 7 : 5;
+        if (page==Room) return busy ? 2 : host ? (restartable() ? 8 : 7) : 5;
         if (page==Setup) return (host ? 9 : 8)-(editor.draft.activity ? 2 : 0);
         if (page==ConditionsPage || page==OrderPage) return 9;
         return 3;
@@ -127,7 +129,7 @@ struct TitleMenu
         if (*status) return status;
         if (page==Home) return "Create or join a room";
         if (page==Room && solo() && row==4)
-            return soloSlot ? "Confirm slot 8 to start a solo countdown" : "Choose a game, then press F10 in gameplay";
+            return soloSlot ? "Load the selected save and start the countdown" : "Choose a game, then press F10 in gameplay";
         if (page==Join) return code.empty() && !waiting ? "Trusted rooms only. Shared files download automatically." : "Joining accepts automatic save and replay downloads";
         if (page==Setup && host && editor.draft.source==packSource)
             return editor.packed() && editor.packed()->native ? "Uses the pack's replay.rep for F3" :
@@ -160,9 +162,10 @@ struct TitleMenu
         if (host && i==2) return racing ? "Segment setup (locked)" : "Segment setup";
         if (host && i==3) return hostOnly ? "Role   Host only" : "Role   Host and runner";
         if (solo() && i==4) return "Start solo   F10";
-        if (hostOnly && i==4)
-            return racing ? (running ? "Reset race" : "Cancel countdown") :
-                canStart ? "Start countdown   F10" : "Waiting for runners";
+        if (restartable() && i==5) return "Stop race";
+        if (startRow() && i==4)
+            return racing ? (restartable() ? "Reset race" : "Stop race") :
+                preparing ? "Stop race" : canStart ? "Start race   F10" : "Waiting for runners";
         if (!host && i==1) return retry ? "Retry download" : "View segment";
         if (i==rows()-3) return ready ? "Unready" : canReady ? "Ready" : "Ready (unavailable)";
         return i==rows()-2 ? "Leave room" : "Players";
@@ -295,7 +298,9 @@ struct TitleMenu
             if (host && i==2) return racing ? None : Edit;
             if (host && i==3) return racing ? None : ToggleRole;
             if (solo() && i==4) return Solo;
-            if (hostOnly && i==4) return racing ? Reset : canStart ? Start : None;
+            if (restartable() && i==5) return Stop;
+            if (startRow() && i==4) return racing ? (restartable() ? Reset : Stop) :
+                preparing ? Stop : canStart ? Start : None;
             if (i==rows()-3) return canReady ? ToggleReady : None;
             if (!host && i==1) return retry ? Retry : Edit;
             if (connected) show(Players);
@@ -322,6 +327,16 @@ inline bool canOpenPracticeSlot(const NativeScreen& start,const NativeScreen& lo
     return link.action==5 && link.target==loadScreen && !memcmp(link.key,"FES_LOA",8) &&
         !memcmp(load.heading,"FET_LG",7) && load.parent==1 &&
         slot.action==13 && slot.type==8 && !memcmp(slot.key,"FEM_SL8",8);
+}
+
+constexpr BYTE confirmLoadScreen=11, loadingScreen=13;
+inline bool canAutoLoad(const NativeScreen& start,const NativeScreen& load,
+                        const NativeScreen& confirm,const NativeScreen& loading)
+{
+    const auto& yes=confirm.items[2];
+    return canOpenPracticeSlot(start,load) && !memcmp(confirm.heading,"FET_LG",7) &&
+        !memcmp(confirm.items[0].key,"FESZ_QL",8) && !memcmp(yes.key,"FEM_YES",8) &&
+        yes.action==3 && yes.target==loadingScreen && !memcmp(loading.heading,"FET_LG",7);
 }
 
 // GTA reads the same screen table for input and drawing. Borrow the Start

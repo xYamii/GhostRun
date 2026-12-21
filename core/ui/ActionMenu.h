@@ -13,7 +13,7 @@ public:
     enum Item : BYTE
     {
         Join, Create, Reconnect, Demo, Cancel, CopyCode, Role, Leave,
-        SetupItem, Prepare, Ready, Start, Finish, Reset, Results,
+        SetupItem, Prepare, Ready, Start, Finish, Reset, Stop, Results,
         Record, Export, Play, Hud, Details, itemCount
     };
     enum Section : BYTE { RoomSection, RaceSection, GhostSection, ViewSection };
@@ -22,8 +22,6 @@ public:
     int count{}, focus{};
     // The order editor carries the selected step with Up and Down.
     bool grabbed{},quick{};
-    DWORD flashAt{};
-    Item flashed=itemCount;
 
     static Section section(Item item)
     {
@@ -44,7 +42,7 @@ public:
         count=0;
         auto add=[&](Item item) {
             if (quick && item!=Ready && item!=Start && item!=Finish && item!=Results &&
-                item!=Record && item!=Play && item!=Hud && !(item==Reset && c.racing)) return;
+                item!=Record && item!=Play && item!=Hud && !(item==Reset && c.racing) && item!=Stop) return;
             items[count++]=item;
         };
         if (c.link==MenuContext::Offline)
@@ -65,9 +63,10 @@ public:
         if (c.link==MenuContext::Online)
         {
             if (!c.hostOnly && (!c.racing || (!c.running && c.ready))) add(Ready);
-            if (c.host && !c.racing) add(Start);
+            if (c.host && !c.racing && !c.preparing) add(Start);
             if (c.finishable) add(Finish);
-            if (c.host) add(Reset);
+            if (c.host && c.racing && c.prepared) add(Reset);
+            if (c.host && (c.racing || c.canStop || c.preparing)) add(Stop);
         }
         if (c.results) add(Results);
         add(Record);
@@ -81,17 +80,18 @@ public:
     }
 
     // Text for one row: its name and its value or state on the right.
-    void describe(Item item,const MenuContext& c,DWORD now,const char*& name,char (&value)[40]) const
+    void describe(Item item,const MenuContext& c,DWORD,const char*& name,char (&value)[40]) const
     {
         value[0]=0;
         static constexpr const char* names[]={
             "Join copied room code","Create new room","Reconnect to last room","Demo room (solo test)",
             "Cancel connecting","Copy room code","Role","Leave room",
-            "Segment setup",Text::prepare,"Ready","Start countdown","Finish now","Reset race","Show results",
+            "Segment setup",Text::prepare,"Ready","Start countdown","Finish now","Reset race","Stop race","Show results",
             "Record ghost","Save reference replay","Play last take","HUD","Details"
         };
         static_assert(std::size(names)==itemCount);
         name=names[item];
+        if (item==Start && c.autoLoad) name="Start race";
         if (item==Record && c.recording) name="Stop recording";
         if (item==Play && c.playing) name="Stop playback";
         if (item==Results && c.resultsShown) name="Hide results";
@@ -99,7 +99,6 @@ public:
         else if (item==Ready && c.ready) name="Unready";
         if (item==Prepare && c.download) name="Download host's save";
         if (item==Prepare && c.sharing) name=Text::share;
-        if (flashed==item && now-flashAt<2000) { strcpy_s(value,"Done"); return; }
         switch (item)
         {
         case CopyCode: if (c.copyStatus) strcpy_s(value,c.copyStatus); break;
@@ -142,9 +141,11 @@ public:
             c.canReady ? "Ready up for the next countdown." :
             c.prepared ? Text::loadHint :
             Text::readyHint;
-        case Start: return "Starts a 3 s countdown once everyone is ready.";
+        case Start: return c.autoLoad ? "Load the selected save and start the countdown." :
+            "Starts a 3 s countdown once everyone is ready.";
         case Finish: return "For routes that end without an automatic split.";
-        case Reset: return "Stops the clock for everyone in the room.";
+        case Reset: return "Reload the same segment for all runners.";
+        case Stop: return "Free everyone to play. Keep the room and segment.";
         case Record: return c.recording ? "Stop and keep this take until you record again." :
             "Record your own run as a ghost to race offline.";
         case Play: return c.playing ? "Stop the current ghost playback." : "Replay your last recorded run.";
@@ -156,7 +157,7 @@ public:
         }
     }
 
-    unsigned activate(Item item,DWORD now)
+    unsigned activate(Item item,DWORD)
     {
         unsigned out=0;
         bool done=true;
@@ -174,7 +175,8 @@ public:
         case Ready: out=CmdReady; break;
         case Start: out=CmdStart; break;
         case Finish: out=CmdFinish; break;
-        case Reset: out=CmdReset; done=false; flashed=item; flashAt=now; break;
+        case Reset: out=CmdReset; break;
+        case Stop: out=CmdStop; break;
         case Results: out=CmdResults; break;
         case Record: out=CmdRecord; break;
         case Play: out=CmdPlay; break;
