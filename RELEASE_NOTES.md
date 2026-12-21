@@ -3,8 +3,9 @@
 **Protocol 23 · GTA San Andreas 1.0 US · Win32**
 
 You can now organize a race for up to seven runners without joining it.
-During gameplay, open **Esc → GhostRun** to set up a room or change the
-segment. **F6** opens quick actions while you play. Pressing F4 alongside
+During gameplay, press **Esc** and choose **GhostRun** between **Options**
+and **Quit Game** to set up a room or change the segment.
+**F6** opens quick actions while you play. Pressing F4 alongside
 GTA's F3 replay key no longer opens a GhostRun menu during gameplay.
 
 ## Bring your own saves and replays

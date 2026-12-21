@@ -4,16 +4,22 @@
 
 namespace ghost
 {
-inline constexpr BYTE pauseScreen=41, pauseSlot=7;
-inline constexpr NativeMenuEntry pauseEntry{5,"GR_PAUS",11,pauseScreen,0,320,350,3,0};
-inline bool freePauseSlot(const NativeScreen& screen)
+inline constexpr BYTE pauseScreen=41, pauseSlot=6;
+inline bool insertPauseEntry(NativeScreen& screen)
 {
     const char keys[][8]={"FEP_RES","FEH_SGA","FEH_MAP","FEP_STA","FEH_BRI","FEP_OPT","FEP_QUI"};
     if (memcmp(screen.heading,"FET_PAU",8)) return false;
-    for (int i=0;i<pauseSlot;++i)
+    for (int i=0;i<=pauseSlot;++i)
         if (memcmp(screen.items[i].key,keys[i],8)) return false;
     const NativeMenuEntry empty{};
-    return !memcmp(&screen.items[pauseSlot],&empty,sizeof(empty));
+    auto& quit=screen.items[pauseSlot];
+    auto& last=screen.items[pauseSlot+1];
+    if (quit.action!=5 || quit.target!=35 || quit.x || quit.y || memcmp(&last,&empty,sizeof(empty)))
+        return false;
+    // Zero coordinates let GTA lay out both rows below Options.
+    last=quit;
+    quit={5,"GR_PAUS",11,pauseScreen,0,0,0,3,0};
+    return true;
 }
 
 // GTA draws and navigates these rows. Keep the commands from the drawn

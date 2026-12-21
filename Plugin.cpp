@@ -536,11 +536,12 @@ void __fastcall pauseDraw(BYTE* manager,void*)
 
 void installPauseEntry()
 {
-    ghost::NativeScreen original{};
-    if (!nativePages || !ghost::readAt(uintptr_t(pauseRoot),0,original) || !ghost::freePauseSlot(original) ||
+    ghost::NativeScreen layout{};
+    if (!nativePages || !ghost::readAt(uintptr_t(pauseRoot),0,layout) || !ghost::insertPauseEntry(layout) ||
         !replaceCall(0x53EB8C,0x57C290,uintptr_t(&pauseDraw)) ||
         !replaceCall(0x53BF44,0x57B440,uintptr_t(&pauseProcess))) return;
-    pauseRoot->items[ghost::pauseSlot]=ghost::pauseEntry;
+    pauseRoot->items[ghost::pauseSlot+1]=layout.items[ghost::pauseSlot+1];
+    pauseRoot->items[ghost::pauseSlot]=layout.items[ghost::pauseSlot];
     pauseHooks=ui.quick=true;
 }
 

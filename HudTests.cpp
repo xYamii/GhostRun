@@ -9,12 +9,22 @@ static void testPauseMenu()
     int n=0;
     for (auto key:{"FEP_RES","FEH_SGA","FEH_MAP","FEP_STA","FEH_BRI","FEP_OPT","FEP_QUI"})
         strcpy_s(root.items[n++].key,key);
-    assert(freePauseSlot(root));
-    root.items[7]=pauseEntry;
-    assert(!freePauseSlot(root) && root.items[7].target==41);
-    root.items[7]={};
+    root.items[6]={5,"FEP_QUI",11,35,0,0,0,3,0};
+    const auto original=root;
+    assert(insertPauseEntry(root));
+    assert(!strcmp(root.items[5].key,"FEP_OPT") && !strcmp(root.items[6].key,"GR_PAUS"));
+    assert(root.items[6].target==41 && !root.items[6].x && !root.items[6].y);
+    assert(!memcmp(&root.items[7],&original.items[6],sizeof(NativeMenuEntry)));
+    assert(!insertPauseEntry(root));
+    root=original;
+    root.items[7].action=5;
+    assert(!insertPauseEntry(root) && root.items[6].target==35);
+    root=original;
+    root.items[6].y=350;
+    assert(!insertPauseEntry(root));
+    root=original;
     root.items[4].key[0]='X';
-    assert(!freePauseSlot(root));
+    assert(!insertPauseEntry(root));
     PauseMenu p;
     MenuContext c;
     SegmentMenu s;
@@ -27,7 +37,7 @@ static void testPauseMenu()
         const auto saved=start;
         {
             ScopedTitleScreen layout(&start,p.rows(),pauseScreen,pauseSlot);
-            assert(start.parent==41 && start.selection==7 && start.items[p.rows()].action==2);
+            assert(start.parent==41 && start.selection==6 && start.items[p.rows()].action==2);
             for (int i=1;i<p.rows();++i)
                 assert(start.items[i].action==5 && start.items[i].y+26<start.items[i+1].y);
         }

@@ -95,7 +95,8 @@ call site disables the plugin. Networking starts from the title lobby or pause m
 
 ## Controls
 
-Use **Esc > GhostRun** during gameplay. **Room** contains Create, Join,
+During gameplay press **Esc** and choose **GhostRun** just above **Quit Game**.
+**Room** contains Create, Join,
 Reconnect, Demo, Copy room code, Players, Role and Leave. The main GhostRun page
 has Segment setup, save preparation, results, replay export, HUD and Details.
 A host can reset a race here. In **Host only** mode the host can start

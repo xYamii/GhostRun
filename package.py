@@ -142,7 +142,8 @@ Host a room yourself (in gameplay, disconnected):
   Guest: copy the code, then Esc > GhostRun > Room > "Join copied room code".
 
 Controls
-Esc > GhostRun   room, setup, results, replay export, HUD and Details
+Esc > GhostRun   above Quit Game in the pause menu
+                 room, setup, results, replay export, HUD and Details
 F6               quick menu for racing, record, playback and HUD
 F9               ready / unready during gameplay
 F10              host starts the countdown
