@@ -16,6 +16,26 @@ in the lobby to see who is connected. Use **Ready** or **Unready** to
 change your vote. A plus sign marks ready players in the list. The lobby
 shows the total and resets votes when the host changes the setup.
 
+### Hosting without racing
+
+After creating a room, select **Role** to switch from **Host and runner**
+to **Host only**. This option is also in F4 during gameplay. The host
+keeps P1 and can start one to seven guests. Only runners count toward
+readiness and results. The host sends no ghost or radar marker.
+
+1. Choose **Segment setup** and **Share save** as usual. Sharing still
+   prepares the host's slot 8. The host can stay in the lobby without
+   loading it or pressing F9.
+2. Each runner loads slot 8 in GTA and presses **F9** in the game.
+   A ready vote from the title menu alone cannot start the race.
+3. Choose **Start countdown** or press **F10** in the lobby. The host
+   can cancel during the countdown, check finish times under **Players**
+   and use **Reset race** to set up the next run. Keep GTA open.
+   The role stays locked until cancellation or reset. Reconnecting
+   restores **Host and runner**.
+
+### Sharing a segment
+
 **Only join trusted rooms.** Joining allows automatic download of files
 published through the title lobby. A checksum checks the transfer. It
 cannot establish that a stranger's save is safe to load.
@@ -43,14 +63,14 @@ cannot establish that a stranger's save is safe to load.
    replay, the guest's existing file stays in place. Use GTA's F3 to play
    the native replay. Only use files from hosts you trust. Header, size
    and transfer checks cannot guarantee a replay is safe to play.
-5. Once synced, choose **Back to main menu** to stay connected. Everyone
-   still loads slot 8 manually in GTA. Loading clears the lobby vote.
-   Press F9 in the world and have the host press F10. The shared reference
+5. Once synced, runners choose **Back to main menu** to stay connected
+   and load slot 8 manually in GTA. Loading clears the lobby vote.
+   Runners press F9 in the world and the host presses F10. The shared reference
    follows the race clock from GO. **Leave room** disconnects.
 
 ## Quick start
 
-1. Use the same **Protocol 19** build on every PC. Close GTA, extract the
+1. Use the same **Protocol 22** build on every PC. Close GTA, extract the
    ZIP and follow `INSTALL.txt`. You need an ASI loader. The full ZIP includes
    131 V1 checkpoints. The smaller `-no-pack` ZIP works with personal saves.
 2. Set your name in `GhostRunSA.ini`. Start GTA as usual and load a save.
@@ -63,7 +83,7 @@ cannot establish that a stranger's save is safe to load.
    the host's current replay.rep download automatically. Only accept saves from
    trusted hosts. If slot 8 is protected, back up your own save before
    making that slot available.
-4. Everyone loads slot 8 in GTA and presses **F9**. The host presses
+4. Each runner loads slot 8 in GTA and presses **F9**. The host presses
    **F10** for the countdown. At GO, enter the first mission normally.
 
 The Win32 plugin checks the US signature and expected Render2dStuff call
@@ -89,7 +109,7 @@ selected; the mission order has buttons for its actions.
 | F10 | Host: start the countdown |
 
 The menu has four groups. **Room**: Join copied room code, Create new
-room, Reconnect to last room, Copy room code, Leave room. **Race**:
+room, Reconnect to last room, Copy room code, Role, Leave room. **Race**:
 Segment setup, Prepare slot 8 (for guests of a host sharing a save:
 Download host's save), Ready, Start countdown, Finish now, Reset race,
 Show results. **Ghost**: Record ghost, Play last take. **View**: HUD and
@@ -195,7 +215,7 @@ roster, shown on the standings, status line and ghost tags. A name a
 player sets in GhostRunSA.ini takes priority. Without either, players
 show as P1 to P8.
 
-1. Install the same **protocol 19** GhostRunSA.asi on every PC. Older
+1. Install the same **protocol 22** GhostRunSA.asi on every PC. Older
    builds will not appear in the room. Existing room INIs still work.
    The generator prints a fresh folder inside rooms. Keep the host
    folder private. Copy its GhostRunLAN.ini beside the host ASI.
@@ -348,8 +368,8 @@ The plugin leaves the source alone and uses slot 8 for practice.
    without a checkpoint instead.
 3. Each guest receives the save and any included replay.rep automatically.
    The one-PC demo mirrors P1 and skips the download.
-4. Compare the eight digits beside the save on each PC. Close F4, load
-   slot 8 through GTA, then ready with F9. P1 presses F10 for the countdown.
+4. Compare the eight digits beside the save on each PC. Runners close F4,
+   load slot 8 through GTA, then ready with F9. P1 presses F10 for the countdown.
    Enter the mission or start the activity after GO.
 
 Use trusted rooms and compatible saves only. Anyone with a valid guest

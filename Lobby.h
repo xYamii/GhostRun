@@ -49,6 +49,7 @@ public:
         const auto& host=tracks[0];
         const auto setup=setupId(selected);
         const auto& clock=host.current.control;
+        const bool organizer=!slot && presence==Presence::Organizer;
         const bool returning=!slot && resetKey && active();
         if (presence==Presence::Loading || files.request) eligible=false;
         if (slot==0)
@@ -88,17 +89,19 @@ public:
             runners=clock.runners;
         }
         const LONG elapsed=LONG(now-start);
-        if (!running && !eligible) ready=false;
-        if (eligible && toggleReady && !running && (!runners || (ready && elapsed<0)) &&
+        if (organizer || (!running && !eligible)) ready=false;
+        if (!organizer && eligible && toggleReady && !running && (!runners || (ready && elapsed<0)) &&
             (slot || !resetKey))
             ready=!ready;
-        int connected=1, confirmed=ready ? 1 : 0;
-        BYTE present=BYTE(1<<slot);
+        // The organizer occupies slot zero but has no vote or starting place.
+        int connected=organizer ? 0 : 1, confirmed=ready ? 1 : 0;
+        BYTE present=organizer ? 0 : BYTE(1<<slot);
         int mismatch=-1;
-        bool acknowledged=true,allLoaded=presence==Presence::World;
+        bool acknowledged=true,allLoaded=organizer ? eligible : presence==Presence::World;
         for (int i=0;i<capacity;++i)
         {
             if (i==slot || !tracks[i].active(now)) continue;
+            if (!i && tracks[i].current.presence==Presence::Organizer) continue;
             present|=BYTE(1<<i);
             ++connected;
             auto& peer=tracks[i].current.control;
@@ -109,13 +112,13 @@ public:
             if (peer.ready && now-tracks[i].arrived<readyTimeout) ++confirmed;
             if (!peer.countdownAck) acknowledged=false;
         }
-        const bool all=connected>=2 && confirmed==connected && allLoaded;
-        const bool lostPeer=(lastPresent & ~present)!=0;
+        const bool all=(present & ~1)!=0 && confirmed==connected && allLoaded;
+        const bool lostPeer=(lastPresent & ~present & ~1)!=0;
         lastPresent=present;
         // Check the final transition too, even if a slow frame crossed GO.
         const bool missedAck=elapsed>=-500 && !acknowledged;
         const bool cancel=runners ? present!=runners || !all || missedAck || elapsed>startGraceMs :
-            lostPeer && ready;
+            lostPeer && (ready || organizer);
         if (!slot && !running && cancel)
         {
             reset(epoch+1);
@@ -131,13 +134,15 @@ public:
         running=runners && ms>=0 && (!slot || clock.elapsed>=0);
         if (!runners && mismatch>=0 && !slot)
             sprintf_s(line,"P%d setup mismatch. Check ASI and pack.",mismatch+1);
+        else if (!runners && organizer && !connected)
+            strcpy_s(line,"WAITING FOR RUNNERS");
         else if (!runners)
             sprintf_s(line,"%d/%d READY%s",confirmed,connected,
-                !slot && all ? "  F10 START" : ready ? "  F9 UNREADY" : "  F9 READY");
+                canStart ? "  F10 START" : organizer ? "" : ready ? "  F9 UNREADY" : "  F9 READY");
         else if (!running && ms>=0)
             strcpy_s(line,"WAITING FOR GO");
         else if (ms<0)
-            sprintf_s(line,"START IN %ld  F9 CANCEL",(-ms+999)/1000);
+            sprintf_s(line,"START IN %ld%s",(-ms+999)/1000,organizer ? "" : "  F9 CANCEL");
         else
         {
             const bool spectator=!ready || (runners & (1<<slot))==0;

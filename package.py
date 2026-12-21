@@ -172,6 +172,13 @@ before Retry download. Use Players to see the roster and ready marks.
 Back to main menu keeps the room connected. Load a save manually for now.
 Loading clears your vote. Use F4 for segment setup and F9 to ready in game.
 
+Hosting without racing
+In the lobby or F4, select Role to switch to Host only. Share the save
+as usual. The host can stay in the lobby. Only the runners load slot 8
+and press F9 in game. Once all runners are ready, choose Start countdown
+or press F10. See Players for finish times and Reset race for another run.
+This mode supports one to seven runners. Keep the host connected.
+
 Join a friend's room
 1. Copy the room code your friend sent you (it starts with GR2-).
 2. In GTA, during gameplay (not in the pause menu), press F4 and
@@ -208,7 +215,7 @@ Alternative race setup during gameplay
 2. Guests choose Prepare slot 8 for local checkpoints. Personal save
    shares download automatically and include replay.rep when present.
    An unrelated or edited save in slot 8 is protected.
-3. Everyone loads slot 8 through GTA and presses F9. The host presses
+3. Each runner loads slot 8 through GTA and presses F9. The host presses
    F10 to start the countdown. Enter the first mission normally at GO.
 When you finish you see your time and place; when everyone is done a
 results table appears (F4 closes it).

@@ -3,6 +3,55 @@
 #include <cassert>
 #include <limits>
 
+inline void testOrganizer()
+{
+    using namespace ghost::lan;
+    Track tracks[capacity]{};
+    Lobby host,guest;
+    State h{},g{};
+    h.presence=Presence::Organizer;
+    h.holding=1;
+    auto publish=[&](DWORD now,bool start=false,bool eligible=true) {
+        h.control=host.update(now,0,tracks,true,start,false,eligible,{},h.presence);
+        assert(valid(h) && !h.control.ready && !(h.control.runners&1));
+        tracks[0].update(h,now,now);
+    };
+    auto respond=[&](DWORD now,bool ready=false) {
+        g.control=guest.update(now,7,tracks,ready,false,false);
+        tracks[7].update(g,now,now);
+    };
+    publish(100,true);
+    assert(!host.startable() && !host.active());
+    g.presence=Presence::Title;
+    respond(110,true);
+    publish(120,true);
+    assert(g.control.ready && !host.active());
+    g.presence=Presence::World;
+    respond(130);
+    publish(140,true,false);
+    assert(!host.active());
+    publish(650,true);
+    assert(!host.active()); // stale vote
+    respond(660);
+    publish(670,true);
+    assert(h.control.runners==128 && !strstr(host.label(),"F9"));
+    State bad=h;
+    bad.control.runners|=1;
+    assert(!valid(bad));
+    bad=h;
+    bad.control.ready=1;
+    assert(!valid(bad));
+    bad=h;
+    bad.presence=Presence::Title;
+    assert(!valid(bad));
+    respond(680);
+    assert(g.control.countdownAck);
+    tracks[2].update(g,690,690);
+    publish(700);
+    assert(!host.active()); // roster changed during countdown
+    puts("Host-only roster and start checks passed");
+}
+
 inline void testStartRecovery()
 {
     using namespace ghost;
@@ -566,6 +615,15 @@ inline void testReplayAndReset()
     host.poll(950);
     assert(!host.tracks[1].active(950));
     s.control.phase=Phase::Lobby;
+    const State original=s;
+    s={};
+    s.presence=Presence::Organizer;
+    s.holding=1;
+    assert(valid(s));
+    deliver(guest,seal(wallTime()));
+    host.poll(980);
+    assert(!host.tracks[1].active(980));
+    s=original;
     const auto captured=seal(wallTime());
     deliver(guest,captured);
     host.poll(1000);
@@ -602,6 +660,7 @@ inline void testLan()
 {
     using namespace ghost;
     using namespace ghost::lan;
+    testOrganizer();
     testStartRecovery();
     testReplayAndReset();
     testMalformedTraffic();

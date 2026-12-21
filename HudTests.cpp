@@ -46,7 +46,18 @@ int main()
         t.canReady=true;
         assert(t.activate(2)==TitleMenu::ToggleReady);
         t.host=true;
-        assert(t.activate(0)==TitleMenu::Copy && t.activate(3)==TitleMenu::ToggleReady && t.activate(4)==TitleMenu::Leave);
+        assert(t.activate(0)==TitleMenu::Copy && t.activate(4)==TitleMenu::ToggleReady && t.activate(5)==TitleMenu::Leave);
+        assert(t.activate(3)==TitleMenu::ToggleRole);
+        t.hostOnly=true;
+        assert(strstr(t.label(3),"Host only") && t.activate(4)==TitleMenu::None);
+        t.canStart=true;
+        assert(t.activate(4)==TitleMenu::Start);
+        t.racing=true;
+        assert(t.activate(3)==TitleMenu::None && t.activate(2)==TitleMenu::None);
+        assert(t.activate(4)==TitleMenu::Reset && strstr(t.label(4),"Cancel"));
+        t.running=true;
+        assert(strstr(t.label(4),"Reset"));
+        t.hostOnly=t.racing=t.running=t.canStart=false;
         assert(t.activate(2)==TitleMenu::Edit);
         t.show(TitleMenu::Setup);
         t.adjust(0,1,false);
@@ -293,6 +304,19 @@ int main()
         setup.update(mouse.update(0,0,1600,offline,setup,step,&spots),-1,false,{});
         assert(setup.step==2);
         hud.spots=nullptr;
+    }
+    {
+        MenuContext host{};
+        host.link=MenuContext::Online;
+        host.host=host.canChangeRole=true;
+        MainMenu m;
+        m.page=MainMenu::Main;
+        m.build(host);
+        assert(m.focused()==MainMenu::Role && m.update(KeyEnter,0,10,host,menu)==CmdRole);
+        host.hostOnly=true;
+        m.build(host);
+        assert(std::find(m.items,m.items+m.count,MainMenu::Ready)==m.items+m.count);
+        assert(std::find(m.items,m.items+m.count,MainMenu::Start)!=m.items+m.count);
     }
     // A guest sees one row for the host's save, with its progress.
     {

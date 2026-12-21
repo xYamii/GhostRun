@@ -344,8 +344,12 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     t+=50;
     menuStep(guestGame,guest,TitleMenu::ToggleReady);
     assert(guest.ready);
+    menuStep(hostGame,host,TitleMenu::ToggleRole);
+    assert(host.hostOnly && !host.canReady);
     menuStep(hostGame,host,TitleMenu::Edit);
     assert(!host.reference);
+    host.editor.draft.activity=RaceWin;
+    host.editor.draft.last=1;
     menuStep(hostGame,host,TitleMenu::Publish);
     for (int n=0;n<150 && (guest.hasReference || !guestGame.menu.confirmed);++n)
     {
@@ -355,6 +359,59 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     }
     assert(!guest.ready && !guest.hasReference && guestGame.menu.confirmed);
     assert(share::readNative(guestPath.c_str(),check) && check==replacement);
+    // The host never loads the shared save. Only the guest takes a start
+    // position, acknowledges the countdown and gets a row on the board.
+    hostGame.loadHook=hostGame.hooksReady=guestGame.loadHook=guestGame.hooksReady=true;
+    t+=50;
+    menuStep(hostGame,host);
+    menuStep(guestGame,guest,TitleMenu::ToggleRole);
+    assert(host.hostOnly && !guest.hostOnly && !host.canReady && !hostGame.expectsLoad());
+    assert(strstr(host.roster[0],"host only") && !host.canStart);
+    t+=50;
+    menuStep(guestGame,guest,TitleMenu::ToggleReady);
+    t+=50;
+    menuStep(hostGame,host,TitleMenu::Start);
+    assert(guest.ready && !host.racing && !host.canStart);
+    guestGame.restarting(t+1);
+    guestGame.loaded(t+10,true);
+    for (int n=0;n<12;++n)
+    {
+        t+=50;
+        menuStep(hostGame,host);
+        step(guestGame,t,n==4 ? CmdReady : 0);
+    }
+    assert(host.canStart && guestGame.frozen(t) && !hostGame.frozen(t));
+    assert(strstr(guestGame.raceLabel(),"1/1 READY"));
+    for (int n=0;n<65;++n)
+    {
+        t+=50;
+        menuStep(hostGame,host,n==0 ? TitleMenu::Start : n==1 ? TitleMenu::ToggleRole : TitleMenu::None);
+        step(guestGame,t,0);
+        assert(host.hostOnly && host.racing && !hostGame.frozen(t));
+    }
+    assert(host.running && guestGame.gate.applied() && !guestGame.frozen(t));
+    // The reconnect may get a different seat while the previous one expires.
+    const int runner=guestGame.standings.local;
+    assert(runner>0 && guestGame.standings.count==1 && guestGame.standings.rows[0].slot==runner);
+    for (int n=0;n<5;++n)
+    {
+        t+=50;
+        step(guestGame,t,n==0 ? CmdFinish : 0);
+        menuStep(hostGame,host);
+    }
+    assert(hostGame.feed.results && hostGame.feed.lineCount==1 && hostGame.feed.lines[0].slot==runner);
+    assert(strstr(host.roster[1],"00:00.") && strstr(host.readiness,"Race over"));
+    t+=50;
+    step(hostGame,t,CmdReady|CmdRole);
+    assert(hostGame.standings.count==1 && hostGame.standings.rows[0].slot==runner && !hostGame.gate.applied());
+    t+=50;
+    menuStep(hostGame,host,TitleMenu::Reset);
+    step(guestGame,t,0);
+    assert(host.hostOnly && !host.racing && !guestGame.context(replay,true,false).racing);
+    t+=50;
+    step(hostGame,t,CmdRole);
+    assert(!hostGame.context(replay,true,false).hostOnly && hostGame.expectsLoad());
+    puts("Host-only start from title lobby, runner-only standings and reset passed");
     int backups=0;
     for (const auto& entry:fs::directory_iterator(scratch))
         if (entry.path().extension()==".grbak")

@@ -392,6 +392,7 @@ void __fastcall titleProcess(BYTE* manager,void*)
     GetWindowThreadProcessId(GetForegroundWindow(),&pid);
     const bool focus=pid==GetCurrentProcessId() && manager[0x5C];
     const unsigned keys=focus ? (GetAsyncKeyState(VK_F4)<0 ? KeyMenu : 0) |
+        (GetAsyncKeyState(VK_F10)<0 ? KeyStart : 0) |
         (GetAsyncKeyState(VK_LEFT)<0 ? KeyLeft : 0) | (GetAsyncKeyState(VK_RIGHT)<0 ? KeyRight : 0) |
         (GetAsyncKeyState(VK_CONTROL)<0 && GetAsyncKeyState('V')<0 ? KeyInsert : 0) : ~0u;
     const unsigned pressed=focus ? keys & ~previous : 0;
@@ -416,6 +417,8 @@ void __fastcall titleProcess(BYTE* manager,void*)
                 titleMenu.adjust(titleMenu.row,(pressed&KeyRight) ? 1 : -1,
                     GetAsyncKeyState(VK_SHIFT)<0,GetAsyncKeyState(VK_CONTROL)<0);
             else if (activated>=0) action=titleMenu.activate(activated);
+            else if (before==TitleMenu::Room && titleMenu.hostOnly && titleMenu.canStart && (pressed&KeyStart))
+                action=TitleMenu::Start;
             else if (!titleMenu.waiting && before==TitleMenu::Join && (pressed&KeyInsert)) action=TitleMenu::Paste;
         }
     }

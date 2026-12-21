@@ -20,7 +20,8 @@ enum Command : unsigned
 {
     CmdRecord=1, CmdPlay=2, CmdHud=4, CmdConnect=8, CmdReady=16, CmdStart=32,
     CmdJoin=1u<<17, CmdCreate=1u<<18, CmdReset=1u<<19, CmdFinish=1u<<20,
-    CmdDetails=1u<<21, CmdCopyCode=1u<<22, CmdResults=1u<<23, CmdPrepare=1u<<24, CmdExport=1u<<25
+    CmdDetails=1u<<21, CmdCopyCode=1u<<22, CmdResults=1u<<23, CmdPrepare=1u<<24, CmdExport=1u<<25,
+    CmdRole=1u<<26
 };
 
 // The state the menu shows. Live and the plugin fill it every frame.
@@ -29,6 +30,7 @@ struct MenuContext
     enum Link : BYTE { Offline, Connecting, Online };
     Link link=Offline;
     bool host{}, roomFile{}, roomCode{}, racing{}, running{}, ready{}, canReady{}, canStart{};
+    bool canChangeRole{}, hostOnly{};
     bool finishable{}, results{}, resultsShown{};
     bool recording{}, playing{}, take{}, hud=true, details{};
     // Slot 8 for the selected segment: prepare it, or download the host's save.
@@ -80,7 +82,7 @@ public:
     enum Page : BYTE { Closed, Main, Setup };
     enum Item : BYTE
     {
-        Join, Create, Reconnect, Demo, Cancel, CopyCode, Leave,
+        Join, Create, Reconnect, Demo, Cancel, CopyCode, Role, Leave,
         SetupItem, Prepare, Ready, Start, Finish, Reset, Results,
         Record, Export, Play, Hud, Details, itemCount
     };
@@ -121,13 +123,14 @@ public:
         else
         {
             if (c.host && c.roomCode) add(CopyCode);
+            if (c.canChangeRole) add(Role);
             add(Leave);
         }
         add(SetupItem);
         if (c.canPrepare) add(Prepare);
         if (c.link==MenuContext::Online)
         {
-            if (!c.racing || (!c.running && c.ready)) add(Ready);
+            if (!c.hostOnly && (!c.racing || (!c.running && c.ready))) add(Ready);
             if (c.host && !c.racing) add(Start);
             if (c.finishable) add(Finish);
             if (c.host) add(Reset);
@@ -149,7 +152,7 @@ public:
         value[0]=0;
         static constexpr const char* names[]={
             "Join copied room code","Create new room","Reconnect to last room","Demo room (solo test)",
-            "Cancel connecting","Copy room code","Leave room",
+            "Cancel connecting","Copy room code","Role","Leave room",
             "Segment setup","Prepare slot 8","Ready","Start countdown","Finish now","Reset race","Show results",
             "Record ghost","Save reference replay","Play last take","HUD","Details"
         };
@@ -166,11 +169,12 @@ public:
         switch (item)
         {
         case CopyCode: if (c.copyStatus) strcpy_s(value,c.copyStatus); break;
+        case Role: strcpy_s(value,c.hostOnly ? "Host only" : "Host and runner"); break;
         case SetupItem: strcpy_s(value,c.segment[0] ? c.segment : "None"); break;
         case Prepare:
             if (c.prepareError || (c.download && c.progress==-2)) strcpy_s(value,"Failed");
             else if (c.download && c.progress>=0 && c.progress<100) sprintf_s(value,"%d%%",c.progress);
-            else if (c.prepared) strcpy_s(value,"Done: load slot 8");
+            else if (c.prepared) strcpy_s(value,c.hostOnly ? "Prepared" : "Done: load slot 8");
             break;
         case Ready: strcpy_s(value,c.ready || c.canReady ? "F9" : "Not yet"); break;
         case Start: strcpy_s(value,c.canStart ? "F10" : "Waiting for ready"); break;
@@ -190,6 +194,8 @@ public:
         case Reconnect: return "Uses the room from your last join or create.";
         case Demo: return "Mirrors your own runner, to test without friends.";
         case CopyCode: return "Copies this room's code to the clipboard again.";
+        case Role: return c.hostOnly ? "Switch to racing with your guests." :
+            "Host only lets you start without racing.";
         case SetupItem: return c.link==MenuContext::Online && !c.host ?
             "See the segment the host picked." : "Pick the checkpoint, route and start settings.";
         case Prepare: return c.prepareError ? c.prepareError :
@@ -227,6 +233,7 @@ public:
         case Reconnect: case Demo: case Cancel: out=CmdConnect; done=item!=Cancel; break;
         case Leave: out=CmdConnect; done=false; break;
         case CopyCode: out=CmdCopyCode; done=false; break;
+        case Role: out=CmdRole; done=false; break;
         case SetupItem: page=Setup; return SegmentMenu::Menu;
         // The row shows the download progress, so the menu stays open.
         case Prepare: out=CmdPrepare; done=false; break;
@@ -330,7 +337,7 @@ public:
             focus=(focus+move+count)%count;
         }
         const Item item=focused();
-        const bool toggle=item==Hud || item==Details || item==Ready;
+        const bool toggle=item==Hud || item==Details || item==Ready || item==Role;
         if ((pressed&KeyEnter) || (toggle && (pressed&(KeyLeft|KeyRight))))
             out|=activate(item,now);
         return out;

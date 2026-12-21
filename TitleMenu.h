@@ -30,7 +30,8 @@ inline bool titleMouseColumn(int x,int width)
 struct TitleMenu
 {
     enum Page { Closed, Home, Join, Room, Players, Setup, ConditionsPage, OrderPage };
-    enum Action { None, Create, Paste, Connect, Copy, Leave, ToggleReady, Edit, Publish, Retry };
+    enum Action { None, Create, Paste, Connect, Copy, Leave, ToggleReady, Edit, Publish, Retry,
+                  ToggleRole, Start, Reset };
     SegmentMenu editor{};
     bool dirty{},edited{},retry{},hasReference{};
     std::vector<std::wstring> references;
@@ -39,12 +40,12 @@ struct TitleMenu
     Page page=Closed;
     int row{};
     bool connected{},host{},busy{};
-    bool ready{},canReady{};
+    bool ready{},canReady{},hostOnly{},canStart{},racing{},running{};
     char readiness[64]{};
     bool waiting{};
     DWORD requestedAt{};
     std::string code;
-    char status[96]{}, roster[8][32]{};
+    char status[96]{}, roster[8][40]{};
     int players{};
 
     void clearCode()
@@ -99,7 +100,7 @@ struct TitleMenu
     {
         if (page==Closed) return 0;
         if (page==Players) return players+1;
-        if (page==Room) return busy ? 2 : host ? 6 : 5;
+        if (page==Room) return busy ? 2 : host ? 7 : 5;
         if (page==Setup) return host ? 9 : 8;
         if (page==ConditionsPage || page==OrderPage) return 9;
         return 3;
@@ -113,7 +114,7 @@ struct TitleMenu
     }
     const char* prompt() const
     {
-        if (page==Players) return "A plus marks a ready player";
+        if (page==Players) return hostOnly && running ? "Finish times appear next to each runner" : "A plus marks a ready player";
         if (*status) return status;
         if (page==Home) return "Create or join a room";
         if (page==Join) return code.empty() && !waiting ? "Trusted rooms only. Shared files download automatically." : "Joining accepts automatic save and replay downloads";
@@ -134,7 +135,12 @@ struct TitleMenu
         if (page==Setup || page==ConditionsPage || page==OrderPage) return setupRows[i];
         if (busy) return "Cancel connection";
         if (host && !i) return "Copy room code";
-        if (i==rows()-4) return host ? "Segment setup" : retry ? "Retry download" : "View segment";
+        if (host && i==2) return racing ? "Segment setup (locked)" : "Segment setup";
+        if (host && i==3) return hostOnly ? "Role   Host only" : "Role   Host and runner";
+        if (hostOnly && i==4)
+            return racing ? (running ? "Reset race" : "Cancel countdown") :
+                canStart ? "Start countdown   F10" : "Waiting for runners";
+        if (!host && i==1) return retry ? "Retry download" : "View segment";
         if (i==rows()-3) return ready ? "Unready" : canReady ? "Ready" : "Ready (unavailable)";
         return i==rows()-2 ? "Leave room" : "Players";
     }
@@ -248,8 +254,11 @@ struct TitleMenu
         {
             if (host && !i) return Copy;
             if (i==rows()-2) return Leave;
+            if (host && i==2) return racing ? None : Edit;
+            if (host && i==3) return racing ? None : ToggleRole;
+            if (hostOnly && i==4) return racing ? Reset : canStart ? Start : None;
             if (i==rows()-3) return canReady ? ToggleReady : None;
-            if (i==rows()-4) return retry && !host ? Retry : Edit;
+            if (!host && i==1) return retry ? Retry : Edit;
             if (connected) show(Players);
         }
         return None;
