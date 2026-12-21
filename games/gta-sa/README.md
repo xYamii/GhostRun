@@ -4,9 +4,10 @@ Race with up to eight players in GTA San Andreas 1.0 US. Each runner plays
 their own game and sees the others as collisionless ghosts. Record runs
 offline, race on a LAN or use a relay to play with friends over the Internet.
 
-The lower left of the main menu, pause menu and GhostRun pages shows the
-release version and build ID. Compare the ID with the ZIP name or the first
-line of `INSTALL.txt` to check that everyone has the same build.
+The release version and build ID appear at the lower left of GTA's main
+and pause menus and beside the checkered flag on GhostRun pages. Compare
+the ID with the ZIP name or the first line of `INSTALL.txt` to check that
+everyone has the same build.
 
 ## Lobby browser
 
@@ -15,12 +16,19 @@ or press F4. GTA draws the entry and the GhostRun submenus. F4 also works
 when another mod occupies the fourth slot but the submenu hooks are available.
 The same actions are available from **Esc > GhostRun** in gameplay.
 
+Hover to highlight a row and click to select it. Right-click or press Esc
+to go back. Click the arrows beside a setting to change it. Use the wheel
+to change pages in long lists or move between rows in short menus.
+Keyboard navigation still works. Use the arrow keys to move around the
+lobby and Enter to select. If another mod owns GTA's menu drawing call,
+GhostRun keeps the previous single-column layout and keyboard controls.
+
 1. Choose **Create lobby**. Select **Name**, type a name such as
    **ALL MISSIONS RUN**, and press Enter. Ctrl+V pastes and Esc cancels an
    edit. Names accept up to 24 printable ASCII characters excluding % and ~.
 2. Select **Password** for a friends-only lobby. Enter up to 32 printable
    ASCII characters. Leave it empty to let anyone on this network join.
-   Names, player counts and the LOCK indicator are visible in both cases.
+   Names, player counts and the lock icon are visible in both cases.
 3. Choose **Network** and select **Create lobby**. LAN works with other
    PCs on the same broadcast network. For Relay, all players need the
    same relay address in GhostRunSA.ini and the server needs the updated
@@ -28,7 +36,8 @@ The same actions are available from **Esc > GhostRun** in gameplay.
    when an address is configured. Otherwise it defaults to LAN.
 4. Guests choose **Browse lobbies**, select the same network and choose a
    lobby. The count includes the host, even in Host only mode. Use
-   **Refresh** to update counts and **Next page** to cycle through results.
+   **Refresh** to update counts. Use the wheel or the **Page** arrows to
+   move through results.
    For a locked lobby enter the password, then choose **Join lobby**.
    Only join a host you trust. Shared saves and replays download automatically.
 
@@ -37,10 +46,11 @@ does not overwrite a saved private room. To return to a listed lobby,
 browse again. Open **Private rooms** for **Create private room** and **Join with code** to keep a
 room out of the list. Never share a room code publicly.
 
-Choose **Players**
-in the lobby to see who is connected. Use **Ready** or **Unready** to
-change your vote. A plus sign marks ready players in the list. The lobby
-shows the total and resets votes when the host changes the setup.
+The lobby shows all eight seats as players join. A green check marks
+ready runners. **To host** shows a recent round trip in milliseconds,
+including game processing time. A dash means the host or no recent sample.
+Open **Players** for details. Use **Ready** or **Unready** to change your
+vote. Votes reset when the host changes the setup.
 
 ### Starting solo
 
@@ -158,8 +168,9 @@ replay export, HUD and Details.
 
 In **Segment setup** or **Practice segment**, choose **Start** or
 **Finish**. Select **Search**, type a mission name or number, then
-press Enter to browse matches. Select a result with Enter. Left and
-Right change pages. Esc cancels an edit or goes back. Choosing a start
+click a match directly. With the keyboard, press Enter to browse
+matches and Enter again to select. Scroll or use Left and Right to
+change pages. Esc cancels an edit or goes back. Choosing a start
 after the finish also moves the finish forward and vice versa.
 
 **More settings** groups split order, starting conditions and the

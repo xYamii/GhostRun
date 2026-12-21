@@ -71,7 +71,11 @@ static void roomFiles(char** paths)
     for (int i=1;i<3;++i) peers[i].poll(1500);
     assert(peers[0].tracks[1].active(1500) && peers[0].tracks[2].active(1500));
     assert(peers[1].tracks[0].active(1500) && peers[2].tracks[1].active(1500));
+    assert(peers[0].latency(1,1500)>0 && peers[0].latency(2,1500)>0);
+    assert(peers[1].latency(1,1500)>0 && peers[2].latency(1,1500)>0);
+    assert(!peers[0].latency(0,1500) && !peers[0].latency(1,7000));
     for (auto& p:peers) p.close();
+    assert(!peers[1].latency(1,1500));
     puts("room.py relay INIs: IPv6 host and guest plus an IPv4 guest connected");
 }
 

@@ -71,6 +71,23 @@ class RoomSession
     DWORD lastHello{};
     bool helloSent{};
     static constexpr DWORD magic=0x314E5247;
+    // Optional authenticated echo. Older peers ignore the extra datagram.
+    // Keep probes out of snapshot ordering, liveness and endpoint selection.
+    static constexpr DWORD pingMagic=0x31505247;
+    struct Probe
+    {
+        DWORD id;
+        WORD milliseconds[capacity];
+        BYTE padding[payloadBytes-sizeof(DWORD)-capacity*sizeof(WORD)];
+    };
+    struct Meter
+    {
+        uint64_t stamp{};
+        DWORD sent{},sample{},id{};
+        WORD ms{};
+        bool pending{};
+    };
+    Meter meters[capacity]{};
     static constexpr DWORD saveMagic=0x31535247;
     static constexpr DWORD sharedMagic=0x31425247;
     static constexpr uint64_t skew=100000000; // ten seconds in FILETIME units
@@ -534,6 +551,7 @@ public:
         publication={};
         SecureZeroMemory(&relay,sizeof(relay));
         if (started) WSACleanup();
+        for (auto& m:meters) m={};
         started=hasSent=helloSent=joinSent=false;
         client=0;
         for (auto& c:seatClient) c=0;
@@ -627,6 +645,7 @@ public:
         {
             if (!tracks[i].active(now)) continue;
             transmit(i,0,local);
+            probe(i,now);
             const auto& guest=tracks[i].current.control;
             const auto& host=local.control;
             if (host.files.length)
@@ -664,6 +683,55 @@ public:
             }
         }
     }
+    // Round trip to the host including both game loops. Never subtract
+    // timestamps from different PCs. Zero means no recent measurement.
+    int latency(int seat,DWORD now) const
+    {
+        if (seat<=0 || seat>=capacity) return 0;
+        const auto& m=meters[seat];
+        return now-m.sample<5000 ? m.ms : 0;
+    }
+private:
+    void probe(int seat,DWORD now)
+    {
+        auto& m=meters[seat];
+        if (m.id && now-m.sent<1200) return;
+        m.sent=now;
+        m.pending=true;
+        Probe packet{};
+        packet.id=++m.id;
+        for (int i=1;i<capacity;++i)
+            if (tracks[i].active(now)) packet.milliseconds[i]=WORD(latency(i,now));
+        transmit(seat,0,packet,pingMagic);
+    }
+    void echo(Datagram& d,DWORD now)
+    {
+        const auto& h=d.header;
+        if ((slot && h.runner) || !tracks[h.runner].active(now)) return;
+        auto& m=meters[h.runner];
+        Probe packet{};
+        if (h.stamp<=m.stamp || !channels[slot ? slot : h.runner].crypt(d,packet,false)) return;
+        if (slot)
+        {
+            if (m.stamp && now-m.sent<500) return;
+            m.sent=now;
+            for (int i=1;i<capacity;++i)
+            {
+                meters[i].ms=packet.milliseconds[i];
+                meters[i].sample=now;
+            }
+            transmit(0,slot,packet,pingMagic);
+        }
+        else
+        {
+            if (!m.pending || packet.id!=m.id || now-m.sent>=1200) return;
+            m.pending=false;
+            m.sample=now;
+            m.ms=WORD((std::max)(1UL,now-m.sent));
+        }
+        m.stamp=h.stamp;
+    }
+public:
     void poll(DWORD now)
     {
         if (!online()) return;
@@ -731,7 +799,7 @@ public:
             }
             if (joining()) continue;
             if (size!=sizeof(d) || (!relay.enabled && !privateAddress(source.sin_addr)) ||
-                (h.magic!=magic && h.magic!=saveMagic && h.magic!=sharedMagic) ||
+                (h.magic!=magic && h.magic!=pingMagic && h.magic!=saveMagic && h.magic!=sharedMagic) ||
                 h.version!=protocol || h.to!=slot || h.runner>=capacity || h.runner==slot)
                 continue;
             if (slot)
@@ -748,6 +816,7 @@ public:
                 if (h.magic==magic) noteSkew<State>(d,channels[slot ? slot : h.runner],clock,now);
                 continue;
             }
+            if (h.magic==pingMagic) { echo(d,now); continue; }
             if (h.magic==sharedMagic)
             {
                 if (!slot || h.runner || !publication.offer.request || publication.failed) continue;

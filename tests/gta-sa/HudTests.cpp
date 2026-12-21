@@ -1,7 +1,130 @@
 #include "Hud.h"
 #include "PauseMenu.h"
 #include "Version.h"
+#include "FrontDraw.h"
 #include <cassert>
+
+struct MenuChecks
+{
+    int strings{};
+    void rect(ghost::front::Rect b,DWORD)
+    {
+        assert(b.x>=0 && b.y>=0 && b.x+b.w<=640 && b.y+b.h<=448 && b.w>0 && b.h>0);
+    }
+    void text(float x,float y,float width,float height,ghost::front::Face,DWORD,const char* s,bool right=false)
+    {
+        assert(width>0 && (right ? x-width>=0 : x+width<=640));
+        assert(y>=height/2 && y+height/2<=448 && s && strlen(s)<128);
+        ++strings;
+    }
+};
+static void testFrontMenu()
+{
+    using namespace ghost;
+    using namespace ghost::front;
+    using N=Navigation;
+    const auto check=[](const Page& page)
+    {
+        assert(page.back>=0 && page.back<=8 && page.selected>=0 && page.selected<=page.back);
+        MenuChecks canvas;
+        draw(canvas,page,modVersion);
+        assert(canvas.strings>=page.back+4);
+        for (int i=0;i<=page.back;++i)
+        {
+            const auto& row=page.rows[i];
+            const auto b=row.box;
+            assert(page.hit(b.x+1,b.y+1).row==i && page.hit(b.x+b.w-1,b.y+b.h-1).row==i);
+            if (row.arrows)
+            {
+                assert(page.hit(b.x+b.w-288,b.y+5).direction==-1);
+                assert(page.hit(b.x+b.w-16,b.y+5).direction==1);
+                assert(!page.hit(b.x+b.w-120,b.y+5).direction);
+            }
+            for (int j=0;j<i;++j)
+            {
+                const auto a=page.rows[j].box;
+                assert(a.x+a.w<=b.x || b.x+b.w<=a.x || a.y+a.h<=b.y || b.y+b.h<=a.y);
+            }
+        }
+        assert(page.hit(0,0).row==-1);
+    };
+    TitleMenu t;
+    t.open();
+    Page home(t);
+    check(home);
+    for (auto v:{Viewport(640,480),Viewport(1920,1080),Viewport(3440,1440)})
+        assert(home.hit((v.x(60)-v.offset)/v.sx,v.y(195)/v.sy).row==1);
+    N n;
+    assert(!n.input(home,N::Click,100,60,195,true,0).activate);
+    assert(n.input(home,0,110,60,195,true,0).row==1);
+    assert(n.input(home,0,115,60,195,false,0).row==0);
+    assert(!n.input(home,N::Click,120,0,0,true,0).activate);
+    n.input(home,0,130,0,0,false,0);
+    assert(n.input(home,N::Click,140,60,140,true,0).activate);
+    t.activate(0);
+    assert(!n.input(Page(t),N::Click,150,60,140,false,0).activate);
+    t.row=t.browser.row=1;
+    t.activate(1);
+    for (char c:std::string("Secret")) t.browser.type(c);
+    Page create(t);
+    check(create);
+    assert(create.editor==1 && !strstr(create.rows[1].value,"Secret") && strchr(create.rows[1].value,'*'));
+    assert(n.input(create,0,160,50,245,true,0).row==1);
+    auto e=n.input(create,N::Click,170,50,245,true,0);
+    assert(e.commit && e.activate && e.row==2);
+    t.show(TitleMenu::Room);
+    t.host=t.soloSlot=t.canStart=true;
+    strcpy_s(t.lobbyName,"ALL MISSIONS RUN");
+    t.players=8;
+    for (int i=0;i<8;++i)
+    {
+        auto& p=t.people[i];
+        p.seat=i; p.ping=i*20; p.local=!i; p.ready=i%2==1;
+        sprintf_s(p.name,"Runner %d",i);
+    }
+    Page room(t);
+    check(room);
+    assert(room.grid && room.move(0,1,0)==1 && room.move(1,0,1)==3);
+    assert(room.hit(350,276).row==1 && room.hit(321,276).row==-1);
+    assert(room.rows[0].mark==Mark::Play && t.activate(0)==TitleMenu::Start);
+    t.host=false;
+    t.canReady=true;
+    check(Page(t));
+    assert(Page(t).rows[0].mark==Mark::Box && t.activate(0)==TitleMenu::ToggleReady);
+    t.host=true;
+    t.show(TitleMenu::Setup);
+    t.describeSetup();
+    check(Page(t));
+    t.activate(2);
+    t.activate(0);
+    Page picker(t);
+    check(picker);
+    assert(picker.editor==0 && picker.paged);
+    e=n.input(picker,0,180,99,157,true,1);
+    assert(e.commit && e.turn==1);
+    e=n.input(picker,N::Click,190,99,157,true,0);
+    assert(e.commit && e.activate && e.row==1);
+    t.picker.finishEdit(true);
+    t.activate(e.row);
+    assert(t.page==TitleMenu::Setup);
+    t.show(TitleMenu::ConditionsPage);
+    t.describeSetup();
+    check(Page(t));
+    PauseMenu p;
+    MenuContext c;
+    SegmentMenu s;
+    FinishFeed feed;
+    c.host=c.autoLoad=c.canStart=c.results=true;
+    c.link=MenuContext::Online;
+    p.show(PauseMenu::Home);
+    p.build(c,s,feed,nullptr,nullptr,500);
+    Page paused(p.form,&p);
+    check(paused);
+    assert(paused.grid && paused.rows[0].mark==Mark::Play);
+    e=n.input(paused,N::Secondary,510,0,0,false,0);
+    assert(e.back && !e.activate);
+    puts("Native frontend layout, click, hover, paging, editing, privacy and keyboard checks passed");
+}
 
 static void testPauseMenu()
 {
@@ -191,6 +314,7 @@ int main()
 {
     using namespace ghost;
     testPauseMenu();
+    testFrontMenu();
     {
         TitleMenu t;
         NativeMenuEntry slots[4]{};

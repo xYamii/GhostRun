@@ -1,3 +1,23 @@
+# GhostRunSA 0.0.7-alfa | Mouse controls and lobby redesign
+
+**Protocol 25 | GTA San Andreas 1.0 US | Win32**
+
+- Open GhostRun from the main menu or pause menu. Hover, click, scroll
+  and right-click to go back. The arrow keys and Enter still work.
+- The lobby shows up to eight players, their roles, ready checks and
+  round-trip times to the host. A dash indicates no measurement.
+  The two columns of actions change with your role and race status.
+- Browse lobbies by name, lock icon and player count. Click the name
+  and password fields to edit them. Passwords stay masked.
+- In segment setup, click the arrows beside a value or click **Start**
+  or **Finish** to search. Type a name or number and click a match
+  directly. Use the wheel to page through missions and lobbies.
+- GTA draws the menus with its own fonts, background and cursor.
+  The previous menu layout remains available automatically if another
+  mod owns the drawing call. F6 and the racing HUD are unchanged.
+- The optional ping exchange works with the existing relay and protocol.
+  Use this build on both sides for ping readings.
+
 # GhostRunSA 0.0.6-alfa | Native menus and mission search
 
 **Protocol 25 | GTA San Andreas 1.0 US | Win32**

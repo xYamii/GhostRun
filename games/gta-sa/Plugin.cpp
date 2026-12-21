@@ -6,6 +6,7 @@
 #include "ReplayClothes.h"
 #include "PauseMenu.h"
 #include "Version.h"
+#include "FrontNative.h"
 
 static_assert(sizeof(void*) == 4);
 
@@ -322,7 +323,27 @@ void __cdecl radarBlips(DWORD argument)
 using NativeMenu=void(__thiscall*)(void*);
 constexpr uintptr_t titleEntries=0x8CE008 + 34*226 + 10;
 auto pauseRoot=reinterpret_cast<ghost::NativeScreen*>(0x8CE008 + ghost::pauseScreen*226);
-bool nativeEntry{},nativePages{};
+bool nativeEntry{},nativePages{},customMenus{};
+const char* buildText()
+{
+    static const ghost::BuildLabel build(moduleHandle,ghost::lan::protocol);
+    return build.text;
+}
+void __fastcall drawStandard(BYTE* manager,void*,int mode)
+{
+    using namespace ghost;
+    const bool paused=pauseMenu.open();
+    const int width=*reinterpret_cast<int*>(0xC17044),height=*reinterpret_cast<int*>(0xC17048);
+    if (!customMenus || manager[0x15D]!=1 || (!paused && titleMenu.page==TitleMenu::Closed) ||
+        width<=0 || height<=0)
+    {
+        reinterpret_cast<void(__thiscall*)(void*,int)>(0x5794A0)(manager,mode);
+        return;
+    }
+    front::NativeCanvas canvas(width,height);
+    const front::Page page(paused ? pauseMenu.form : titleMenu,paused ? &pauseMenu : nullptr);
+    front::draw(canvas,page,buildText());
+}
 auto startScreen=reinterpret_cast<ghost::NativeScreen*>(0x8CE008 + 226);
 int activated=-1;
 using SwitchScreen=void(__thiscall*)(void*,int);
@@ -397,6 +418,9 @@ void installTitleEntry()
         !replaceCall(0x57FE2F,0x6A0050,uintptr_t(&menuText)) ||
         !replaceCall(0x577244,0x573680,uintptr_t(&menuSwitch))) return;
     nativePages=true;
+    // Leave the stock row renderer and its input intact if another
+    // frontend mod owns this call.
+    customMenus=replaceCall(0x57BA58,0x5794A0,uintptr_t(&drawStandard));
     auto entries=reinterpret_cast<ghost::NativeMenuEntry*>(titleEntries);
     ghost::NativeMenuEntry original[4]{};
     if (!ghost::readAt(titleEntries,0,original) || !ghost::freeTitleSlot(original)) return;
@@ -514,6 +538,110 @@ bool editSearch(ghost::TitleMenu& menu,int& row)
     return true;
 }
 
+// While a GhostRun page is visible we own its input, just as when typing
+// a field. In particular GTA must never evaluate its old Y-only hit boxes.
+struct FrontInput
+{
+    ghost::front::Navigation nav;
+    bool initialized{};
+    POINT last{};
+    ghost::front::Event read(BYTE* manager,const ghost::front::Page& page)
+    {
+        using N=ghost::front::Navigation;
+        const HWND window=GetForegroundWindow();
+        DWORD pid{};
+        GetWindowThreadProcessId(window,&pid);
+        const int width=*reinterpret_cast<int*>(0xC17044),height=*reinterpret_cast<int*>(0xC17048);
+        if (pid!=GetCurrentProcessId() || width<=0 || height<=0 || manager[0x1AEA] || manager[0x1AEB])
+        {
+            initialized=false;
+            return {page.selected};
+        }
+        auto& x=*reinterpret_cast<int*>(manager+0xBC);
+        auto& y=*reinterpret_cast<int*>(manager+0xC0);
+        const auto buttons=reinterpret_cast<const BYTE*>(0xB73418);
+        const auto axis=reinterpret_cast<const float*>(0xB73420);
+        const auto down=[](int key) { return GetAsyncKeyState(key)<0; };
+        unsigned keys=(down(VK_UP) ? N::Up : 0)|(down(VK_DOWN) ? N::Down : 0)|
+            (down(VK_LEFT) ? N::Left : 0)|(down(VK_RIGHT) ? N::Right : 0)|
+            (down(VK_RETURN) || down(VK_SPACE) ? N::Accept : 0)|(down(VK_ESCAPE) ? N::Cancel : 0)|
+            (down(VK_LBUTTON) || buttons[0] ? N::Click : 0)|(down(VK_RBUTTON) || buttons[2] ? N::Secondary : 0)|
+            (down(VK_F10) ? N::Start : 0)|(down(VK_CONTROL) && down('V') ? N::Paste : 0)|
+            (down(VK_PRIOR) ? N::Prior : 0)|(down(VK_NEXT) ? N::Next : 0);
+        POINT pos{};
+        RECT client{};
+        const int oldX=x,oldY=y;
+        bool absolute=false;
+        if (GetCursorPos(&pos))
+        {
+            const bool moved=last.x!=pos.x || last.y!=pos.y;
+            last=pos;
+            if (initialized && moved && ScreenToClient(window,&pos) && GetClientRect(window,&client) &&
+                PtInRect(&client,pos) && (pos.x!=client.right/2 || pos.y!=client.bottom/2))
+            {
+                x=pos.x*width/client.right;
+                y=pos.y*height/client.bottom;
+                absolute=true;
+            }
+        }
+        if (!initialized)
+        {
+            nav={};
+            initialized=true;
+            if (x<0 || x>=width || y<0 || y>=height) { x=width/2; y=height/2; }
+        }
+        else if (!absolute)
+        {
+            x+=int(*reinterpret_cast<BYTE*>(0xBA6744) ? -axis[1] : axis[1]);
+            y+=int(*reinterpret_cast<BYTE*>(0xBA6745) ? -axis[2] : axis[2]);
+        }
+        x=std::clamp(x,0,width-1);
+        y=std::clamp(y,0,height-1);
+        const bool moved=x!=oldX || y!=oldY;
+        const int wheel=int(buttons[4]!=0)-int(buttons[3]!=0);
+        if (moved || wheel || (keys&(N::Click|N::Secondary))) manager[0xB8]=1;
+        else if (keys&(N::Up|N::Down|N::Left|N::Right)) manager[0xB8]=0;
+        const ghost::front::Viewport v(width,height);
+        return nav.input(page,keys,GetTickCount(),(x-v.offset)/v.sx,y/v.sy,moved,wheel);
+    }
+} frontInput;
+
+ghost::front::Event menuEvent(BYTE* manager,ghost::TitleMenu& t,ghost::PauseMenu* pause=nullptr)
+{
+    const ghost::front::Page page(t,pause);
+    auto e=frontInput.read(manager,page);
+    auto& row=pause ? pause->row : t.row;
+    if (page.editor>=0 && (e.commit || e.back))
+    {
+        if (page.directory) t.browser.finishEdit(!e.back);
+        if (page.missions) t.picker.finishEdit(!e.back);
+        if (e.back) return {row};
+    }
+    else if ((page.directory && editField(t.browser)) || (page.missions && editSearch(t,row)))
+        return {row};
+    row=e.row;
+    if (page.directory)
+    {
+        auto& b=t.browser;
+        b.row=row;
+        if (e.direction && page.paged && row==page.back-1) e.turn=e.direction;
+        else if (e.direction && page.rows[row].arrows) e.activate=true;
+        e.direction=0;
+        if (e.turn)
+        {
+            b.turn(e.turn);
+            row=b.row;
+            e.turn=0;
+        }
+    }
+    if (page.missions && e.turn)
+    {
+        t.picker.turn(e.turn);
+        row=t.row=1;
+    }
+    return e;
+}
+
 void __fastcall titleProcess(BYTE* manager,void*)
 {
     using namespace ghost;
@@ -531,20 +659,34 @@ void __fastcall titleProcess(BYTE* manager,void*)
     previous=keys;
     if (screen!=1 && titleMenu.page!=TitleMenu::Closed) titleMenu.show(TitleMenu::Closed);
     const auto before=titleMenu.page;
-    if (before==TitleMenu::Directory && editField(titleMenu.browser)) return;
-    if (editSearch(titleMenu,titleMenu.row))
+    const bool custom=customMenus && before!=TitleMenu::Closed;
+    if (!custom) frontInput.initialized=false;
+    if (!custom && before==TitleMenu::Directory && editField(titleMenu.browser)) return;
+    if (!custom && editSearch(titleMenu,titleMenu.row))
     {
         lanGame.titleFrame(moduleHandle,GetTickCount(),titleMenu,TitleMenu::None);
         selected=titleMenu.row+1;
         return;
     }
     activated=-1;
+    if (!custom)
     {
         ScopedTitleScreen layout(before!=TitleMenu::Closed ? startScreen : nullptr,titleMenu);
         reinterpret_cast<NativeMenu>(0x57B440)(manager);
     }
     auto action=TitleMenu::None;
-    if (before!=TitleMenu::Closed)
+    if (custom)
+    {
+        const auto e=menuEvent(manager,titleMenu);
+        if (e.back) action=titleMenu.activate(titleMenu.rows()-1);
+        else if (e.activate) action=titleMenu.activate(e.row);
+        else if (e.direction && before>=TitleMenu::Setup)
+            titleMenu.adjust(e.row,e.direction,GetAsyncKeyState(VK_SHIFT)<0,GetAsyncKeyState(VK_CONTROL)<0);
+        else if (e.start && before==TitleMenu::Room && titleMenu.host)
+            action=titleMenu.solo() ? TitleMenu::Solo : titleMenu.canStart ? TitleMenu::Start : TitleMenu::None;
+        else if (e.paste && before==TitleMenu::Join && !titleMenu.waiting) action=TitleMenu::Paste;
+    }
+    else if (before!=TitleMenu::Closed)
     {
         if (screen==34 && titleMenu.waiting) action=TitleMenu::Leave;
         else if (screen==34) titleMenu.back(); // Native Back row or Escape.
@@ -582,15 +724,18 @@ void __fastcall titleProcess(BYTE* manager,void*)
         if (titleMenu.row<0 || titleMenu.row>=titleMenu.rows()) titleMenu.row=0;
         selected=titleMenu.row+1; // Item zero is the non-selectable prompt.
     }
-    else if (before!=TitleMenu::Closed && screen==34 && nativeEntry) selected=3;
+    else if (before!=TitleMenu::Closed)
+    {
+        if (custom && screen==1) switchScreen(manager,34);
+        if (screen==34 && nativeEntry) selected=3;
+    }
 }
 
 void drawMenuVersion()
 {
     IDirect3DDevice9* device{};
     if (!ghost::readAt(0xC97C28,0,device) || !device) return;
-    static const ghost::BuildLabel build(moduleHandle,ghost::lan::protocol);
-    overlay.drawVersion(device,build.text);
+    overlay.drawVersion(device,buildText());
 }
 
 void __fastcall titleDraw(BYTE* manager,void*)
@@ -598,7 +743,7 @@ void __fastcall titleDraw(BYTE* manager,void*)
     const bool open=manager[0x15D]==1 && titleMenu.page!=ghost::TitleMenu::Closed;
     ghost::ScopedTitleScreen layout(open ? startScreen : nullptr,titleMenu);
     reinterpret_cast<NativeMenu>(0x57C290)(manager);
-    if (manager[0x5C] && (open || manager[0x15D]==34)) drawMenuVersion();
+    if (manager[0x5C] && ((open && !customMenus) || manager[0x15D]==34)) drawMenuVersion();
 }
 
 void __fastcall pauseProcess(BYTE* manager,void*)
@@ -610,7 +755,9 @@ void __fastcall pauseProcess(BYTE* manager,void*)
     // frontend is closed. Let GTA open it and perform normal pause setup.
     if (pauseHooks && lanGame.loadRequested() && !manager[0x5C] && !manager[0x32]) manager[0x33]=1;
     const bool before=pauseHooks && pauseMenu.open() && manager[0x5C] && screen==1;
-    if (before && ((pauseMenu.page==PauseMenu::Directory && editField(pauseMenu.form.browser)) ||
+    const bool custom=customMenus && before;
+    if (!custom) frontInput.initialized=false;
+    if (before && !custom && ((pauseMenu.page==PauseMenu::Directory && editField(pauseMenu.form.browser)) ||
         (pauseMenu.page==PauseMenu::Setup && editSearch(pauseMenu.form,pauseMenu.row))))
     {
         // Keep the lobby alive while the text editor owns keyboard input.
@@ -622,6 +769,7 @@ void __fastcall pauseProcess(BYTE* manager,void*)
         return;
     }
     activated=-1;
+    if (!custom)
     {
         ScopedTitleScreen layout(before ? startScreen : nullptr,pauseMenu.rows(),pauseScreen,pauseSlot,pauseMenu.page==PauseMenu::Home ? 380 : 490,pauseMenu.groupBreak());
         reinterpret_cast<NativeMenu>(0x57B440)(manager);
@@ -649,7 +797,20 @@ void __fastcall pauseProcess(BYTE* manager,void*)
     const unsigned pressed=keys==~0u ? 0 : keys & ~previous;
     previous=keys;
     unsigned command=0;
-    if (before && screen==pauseScreen)
+    if (custom)
+    {
+        const auto e=menuEvent(manager,pauseMenu.form,&pauseMenu);
+        if (e.back) command=pauseMenu.back();
+        else if (e.activate || e.direction)
+            command=pauseMenu.input(e.row,e.direction,down(VK_SHIFT),down(VK_CONTROL),lanGame.menu,now);
+        else if (e.start && pauseMenu.page==PauseMenu::Home && pauseMenu.canStart) command=CmdStart;
+        if (!pauseMenu.open())
+        {
+            switchScreen(manager,pauseScreen);
+            selected=pauseSlot;
+        }
+    }
+    else if (before && screen==pauseScreen)
     {
         command=pauseMenu.back();
         if (!pauseMenu.open()) selected=pauseSlot;
@@ -704,7 +865,7 @@ void __fastcall pauseDraw(BYTE* manager,void*)
     ghost::ScopedTitleScreen layout(open ? startScreen : nullptr,pauseMenu.rows(),ghost::pauseScreen,ghost::pauseSlot,
         pauseMenu.page==ghost::PauseMenu::Home ? 380 : 490,pauseMenu.groupBreak());
     reinterpret_cast<NativeMenu>(0x57C290)(manager);
-    if (manager[0x5C] && (open || manager[0x15D]==ghost::pauseScreen)) drawMenuVersion();
+    if (manager[0x5C] && ((open && !customMenus) || manager[0x15D]==ghost::pauseScreen)) drawMenuVersion();
 }
 
 void installPauseEntry()

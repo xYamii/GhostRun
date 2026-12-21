@@ -77,6 +77,20 @@ class LobbyBrowser
 public:
     enum Page { Closed, Create, List, Confirm } page=Closed;
     int row{};
+    const lan::directory::Listing* listing(int i) const
+    {
+        if (page==Confirm && i==0) return &selected();
+        return page==List && i>0 && i<=visible() ? &entries[first+i-1].listing : nullptr;
+    }
+    int pages() const { return (int(entries.size())+pageSize-1)/pageSize; }
+    int pageNumber() const { return 1+first/pageSize; }
+    void turn(int by)
+    {
+        if (page!=List || busy() || pages()<2) return;
+        first=(pageNumber()-1+by+pages())%pages()*pageSize;
+        row=1;
+        status=nullptr;
+    }
     bool open() const { return page!=Closed; }
     bool editing() const { return field>=0; }
     bool busy() const { return work || request!=Idle; }
@@ -185,12 +199,7 @@ public:
                 row=1;
             }
             else if (i==visible()+1) refresh();
-            else
-            {
-                first+=pageSize;
-                if (first>=int(entries.size())) first=0;
-                row=1;
-            }
+            else turn(1);
         }
         else if (i==rows()-2)
         {

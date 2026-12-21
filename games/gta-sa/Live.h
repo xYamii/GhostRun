@@ -465,6 +465,10 @@ class Live : private RoomFiles
                 strcat_s(preview,label);
                 if (ready && !t.running) strcat_s(preview,"+");
             }
+            auto& player=t.people[t.players];
+            player={{},i,net.latency(i,now),i==net.slot,organizer,ready,current,
+                (lobby.participants() & (1<<i))!=0};
+            strcpy_s(player.name,label);
             auto& row=t.roster[t.players++];
             sprintf_s(row,"%s%s%s%s",label,organizer ? " (host only)" : i ? "" : " (host)",
                 i==net.slot ? " (you)" : "",ready && !t.running ? " +" : "");
@@ -495,6 +499,9 @@ class Live : private RoomFiles
         }
         sprintf_s(t.playerSummary,"Players   %d/8   %.30s%s",t.players,preview,t.players>2 ? "..." : "");
         const auto& plan=menu.selected;
+        if (!plan.first) strcpy_s(t.routeName,"Free roam");
+        else if (plan.activity || plan.order.count) strcpy_s(t.routeName,goals[plan.activity].name);
+        else sprintf_s(t.routeName,"%.34s  -  %.34s",checkpointName(plan,plan.first),checkpointName(plan,plan.last));
         const char* action=host ? "Segment setup" : "View segment";
         if (!plan.first) strcpy_s(t.segmentSummary,action);
         else if (plan.activity) sprintf_s(t.segmentSummary,"%s   %.24s",action,goals[plan.activity].name);
@@ -776,6 +783,8 @@ public:
             t.showRoomSummary=false;
             return;
         }
+        t.host=!net.slot;
+        t.hostOnly=hostOnly;
         t.running=lobby.inRace();
         listPlayers(now,t,roster,outgoing);
     }

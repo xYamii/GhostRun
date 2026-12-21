@@ -38,7 +38,14 @@ struct TitleMenu
     bool allowGhost=true;
     char playerSummary[64]{},segmentSummary[64]{},roomSummary[80]{};
     bool showRoomSummary{};
-    char lobbyName[25]{};
+    char lobbyName[25]{},routeName[88]{};
+    struct Player
+    {
+        char name[16]{};
+        int seat{},ping{};
+        bool local{},organizer{},ready{},synced{},racing{};
+    };
+    Player people[8]{};
     SegmentMenu editor{};
     bool dirty{},edited{},retry{},hasReference{};
     std::vector<std::wstring> references;

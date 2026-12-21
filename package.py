@@ -168,11 +168,14 @@ This mode supports one to seven runners. Keep the host connected.
 
 Create and browse lobbies
 Open GhostRun on the title screen or Esc > GhostRun in gameplay.
+Hover and click to select. Right-click goes back. Click arrows to change
+values. Use the wheel to turn pages, or navigate with arrows and Enter.
 Choose Create lobby, set Name and optionally Password, then Create lobby.
 Type or paste with Ctrl+V. Enter saves a field. Esc cancels an edit.
 Guests choose Browse lobbies. Select a lobby by name and player count.
-LOCK means a password is required. Choose Join lobby to accept downloads.
-Use Refresh to update player counts. Next page cycles through the list.
+A lock means a password is required. Choose Join lobby to accept downloads.
+Use Refresh to update player counts. Scroll to browse more lobbies.
+The lobby shows runner roles, readiness and round trips to the host.
 
 Network defaults to LAN unless you configure Relay in GhostRunSA.ini.
 For Internet browsing every PC needs the same [Host] Relay=address:port
@@ -197,8 +200,8 @@ In setup, use Left / Right to change a value and Shift for larger steps.
 Satchel uses alternate V1 saves at San Fierro checkpoints 42-64.
 Taxi and other side activities use Save and Goal. On Save with V1
 selected, use Shift + Left / Right to change the activity checkpoint.
-Choose Start or Finish, select Search and type a name or number. Enter
-shows the matches. Select a result with Enter. Left and Right change pages.
+Choose Start or Finish, click Search and type a name or number. Click a
+match, or press Enter to browse and Enter to pick. Scroll to change pages.
 More settings includes Story splits and starting conditions.
 
 Alternative race setup during gameplay
