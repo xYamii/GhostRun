@@ -24,14 +24,14 @@ def sha256(data):
 
 def version():
     match = re.search(r'constexpr char modVersion\[\]="([\w.-]+)";',
-                      (HERE / "Version.h").read_text(encoding="utf-8"))
+                      (HERE / "games/gta-sa/Version.h").read_text(encoding="utf-8"))
     if not match:
         raise ValueError("Release version not found in Version.h")
     return match.group(1)
 
 
 def protocol():
-    match = re.search(r"constexpr BYTE protocol=(\d+);", (HERE / "Lan.h").read_text(encoding="utf-8"))
+    match = re.search(r"constexpr BYTE protocol=(\d+);", (HERE / "games/gta-sa/Lan.h").read_text(encoding="utf-8"))
     if not match:
         raise ValueError("Protocol constant not found in Lan.h")
     return int(match.group(1))
@@ -40,7 +40,7 @@ def protocol():
 def verify_pack(data):
     """Verify the GRPACK1 index and each V1 save and replay independently."""
     entries = [json.loads("[" + line[1:-2] + "]")
-               for line in (HERE / "Checkpoints.inc").read_text(encoding="utf-8").splitlines()
+               for line in (HERE / "games/gta-sa/Checkpoints.inc").read_text(encoding="utf-8").splitlines()
                if line.startswith("{")]
     replays = replay_catalogue()
     header = struct.Struct("<8sI32s")
@@ -80,11 +80,11 @@ Name=Player
 """
 
 EXAMPLE_INI = """; Example only. Generate real files with room.py on the host:
-;   python room.py 192.168.1.25 --players 4 --names Jeff,Kacper,Sam,Alex
+;   python tools/relay/room.py 192.168.1.25 --players 4 --names Jeff,Kacper,Sam,Alex
 ; Each guest receives only their own guest-N\\GhostRunLAN.ini privately.
 ; Rename it to GhostRunLAN.ini beside GhostRunSA.asi. Never share keys.
 ; Internet rooms use the relay instead of Host/Port:
-;   python room.py --relay 203.0.113.5:29571 --players 4
+;   python tools/relay/room.py --relay 203.0.113.5:29571 --players 4
 ; which writes Relay=, RelayRoom= and RelayToken= lines.
 [LAN]
 Host=192.168.1.25

@@ -1,0 +1,183 @@
+#pragma once
+#include "core/network/Session.h"
+#include "Models.h"
+#include "games/gta-common/Pose.h"
+#include "Missions.h"
+#include "Start.h"
+#include "Publication.h"
+
+namespace ghost::lan
+{
+constexpr int maxBones=42;
+constexpr BYTE protocol=24;
+
+// FNV-1a identifies accidental setup differences. The local SHA-256 checks
+// still authenticate each checkpoint against the compiled catalogue.
+inline SetupId setupId(const Segment& plan)
+{
+    if (!plan.first) return {};
+    auto append=[](uint64_t& hash,const void* bytes,size_t length) {
+        auto p=static_cast<const BYTE*>(bytes);
+        for (size_t i=0;i<length;++i) hash=(hash^p[i])*1099511628211ULL;
+    };
+    static const uint64_t catalogue=[&] {
+        uint64_t hash=14695981039346656037ULL;
+        for (const auto& cp:checkpoints)
+        {
+            const BYTE key[]={BYTE(cp.satchel),BYTE(cp.number),BYTE(canonical(cp.number))};
+            append(hash,key,sizeof(key));
+            append(hash,cp.sha256,64);
+        }
+        for (const auto& step:missions)
+        {
+            append(hash,&step.checkpoint,1);
+            append(hash,step.thread,strlen(step.thread)+1);
+            append(hash,step.pass,strlen(step.pass)+1);
+            append(hash,&step.flag,sizeof(step.flag));
+        }
+        for (unsigned i=1;i<std::size(activities);++i)
+        {
+            append(hash,activities[i].thread,strlen(activities[i].thread)+1);
+            append(hash,&goals[i].maximum,1);
+        }
+        return hash;
+    }();
+    uint64_t hash=catalogue;
+    append(hash,&plan,sizeof(plan));
+    return {DWORD(hash),DWORD(hash>>32)};
+}
+
+// The wire format is little endian, IEEE binary32. State carries no pointers,
+// paths, cache indices or geometry. Custom saves use a separate packet kind.
+struct Bone { int16_t v[12]; };
+using Control=RaceControl<Segment,share::Offer>;
+// The game allocates 400 entry/exit slots; allow headroom for limit mods.
+constexpr WORD maxDoor=1024;
+// CPed::m_pEnex (+0x78C) is set to the entry/exit used when an interior
+// loads and cleared outside (0x4406DE). As the save code does (0x5D444C),
+// use the linked marker (+0x38) and its index in the pool at 0x96A7D8.
+// Two runners in copies of one shared interior then differ by entrance.
+inline WORD doorOf(uintptr_t ped)
+{
+    struct Pool { uintptr_t objects, flags; int size; };
+    uintptr_t enex{}, link{}, pool{};
+    Pool p{};
+    if (!ped || !readAt(ped,0x78C,enex) || !enex) return 0;
+    if (readAt(enex,0x38,link) && link) enex=link;
+    if (!readAt(0x96A7D8,0,pool) || !pool || !readAt(pool,0,p) || p.size<1 || p.size>maxDoor ||
+        enex<p.objects) return 0;
+    const uintptr_t offset=enex-p.objects;
+    if (offset%0x3C || offset/0x3C>=uintptr_t(p.size)) return 0;
+    return WORD(offset/0x3C+1);
+}
+// Peers are drawn only in the viewer's area, and inside a shared interior
+// only when both came in through the same door (or either is unknown).
+inline bool sameRoom(BYTE area,WORD door,BYTE peerArea,WORD peerDoor)
+{
+    return area==peerArea && (!door || !peerDoor || door==peerDoor);
+}
+
+struct State
+{
+    Pose actor, target;
+    BYTE entering, count, holding;
+    Presence presence;
+    Bone bones[maxBones];
+    Control control;
+    Progress progress;
+    // The entry/exit the runner came in through, as a pool index + 1,
+    // or 0 outside and after a scripted teleport. Same index on every PC.
+    WORD door;
+    BYTE retired[2];    // once the host's weather; always zero
+    RunnerName name;    // sender's chosen name, NUL padded; empty for none
+};
+static_assert(sizeof(Header)==16 && sizeof(Pose)==52 && sizeof(State)==1356);
+static_assert(sizeof(Datagram)==1400 && sizeof(SaveChunk)==sizeof(State));
+static_assert(sizeof(SharedChunk)==sizeof(State));
+
+inline bool validPose(const Pose& p)
+{
+    if (p.area>18 || p.vehicle>1 || (p.vehicle ? p.model<400 || p.model>611 : p.model!=0))
+        return false;
+    auto unit=[](Position a){ return std::abs(dot(a,a)-1.f)<.15f; };
+    return bounded(p.position,20000) && unit(p.right) && unit(p.forward) && unit(p.up) &&
+        std::abs(dot(p.right,p.forward))<.15f && std::abs(dot(p.right,p.up))<.15f &&
+        std::abs(dot(p.up,p.forward))<.15f;
+}
+inline bool valid(const State& s)
+{
+    const auto& c=s.control;
+    if (!validControl(c,s.presence)) return false;
+    const bool organizer=s.presence==Presence::Organizer;
+    if (s.retired[0] || s.retired[1] || s.door>maxDoor || (s.door && !s.actor.area) ||
+        !s.progress.valid() || !c.segment.valid() || c.request>saves::chunks ||
+        (c.segment.source && c.segment.hash==SaveHash{}) ||
+        (c.segment.source==packSource && !c.files.length))
+        return false;
+    // A name is empty or cleanName text followed only by NUL padding.
+    const size_t nameEnd=strnlen(s.name.data(),s.name.size());
+    RunnerName clean{};
+    if (nameEnd==s.name.size() || (nameEnd && !cleanName(s.name.data(),nameEnd,clean)))
+        return false;
+    for (size_t k=nameEnd;k<s.name.size();++k) if (s.name[k]) return false;
+    if (s.presence!=Presence::World)
+    {
+        const Pose empty{};
+        return s.holding==1 && !s.entering && !s.count && !s.door && !c.countdownAck &&
+            (!c.runners || organizer) && (!c.ready || s.presence==Presence::Title) &&
+            !memcmp(&s.actor,&empty,sizeof(Pose)) && !memcmp(&s.target,&empty,sizeof(Pose));
+    }
+    if (!validPose(s.actor) || s.holding>1 || s.entering>1 ||
+        s.count>maxBones || (s.actor.vehicle && (s.count || s.entering)))
+        return false;
+    if (s.entering && (!validPose(s.target) || !s.target.vehicle || s.actor.area!=s.target.area ||
+        !bounded(s.actor.position+s.target.position*-1,80)))
+        return false;
+    return true;
+}
+inline bool packBone(const Transform& m, Bone& b)
+{
+    int i=0;
+    for (auto v:{m.x,m.y,m.z,m.t})
+        for (auto f:{v.x,v.y,v.z})
+        {
+            if (!(std::abs(f)<4.f))
+                return false;
+            b.v[i++]=int16_t(std::round(f*8191.f));
+        }
+    return true;
+}
+inline Transform unpackBone(const Bone& b)
+{
+    auto vec=[&](int i) {
+        return Position{b.v[i]/8191.f,b.v[i+1]/8191.f,b.v[i+2]/8191.f};
+    };
+    return {vec(0),vec(3),vec(6),vec(9)};
+}
+
+using Track=VehicleTrack<PeerHistory<State>>;
+
+struct SaProtocol
+{
+    using State=lan::State;
+    using Track=lan::Track;
+    using Control=lan::Control;
+    using Segment=ghost::Segment;
+    using Transfer=saves::Transfer;
+    using Publication=share::Publication;
+    using Offer=share::Offer;
+    static constexpr BYTE version=protocol;
+    static constexpr auto valid=lan::valid;
+    static constexpr auto setupId=lan::setupId;
+    static constexpr auto selected=StartRules::selected;
+    static bool hasSave(const Segment& plan) { return plan.source!=0; }
+    static const SaveHash& saveHash(const Segment& plan) { return plan.hash; }
+    static void offsetDemo(State& reply)
+    {
+        reply.actor.position.x+=4;
+        if (reply.entering) reply.target.position.x+=4;
+    }
+};
+using Session=RoomSession<SaProtocol>;
+using Mirror=LoopbackRoom<SaProtocol>;
+}

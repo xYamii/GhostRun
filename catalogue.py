@@ -14,7 +14,7 @@ if not ROOT.is_dir():
 
 def replay_catalogue():
     entries = {}
-    for line in (HERE / "V1Replays.inc").read_text(encoding="utf-8").splitlines():
+    for line in (HERE / "games/gta-sa/V1Replays.inc").read_text(encoding="utf-8").splitlines():
         if line.startswith("{"):
             number, path, digest = json.loads("[" + line[1:-2] + "]")
             entries[number] = (path, digest)
@@ -59,7 +59,7 @@ def catalogue():
 def install_save(number, satchel, destination):
     alt = satchel and 42 <= number <= 64
     prefix = f"{{{str(alt).lower()}, {number}, "
-    for line in (HERE / "Checkpoints.inc").read_text(encoding="utf-8").splitlines():
+    for line in (HERE / "games/gta-sa/Checkpoints.inc").read_text(encoding="utf-8").splitlines():
         if line.startswith(prefix):
             name, rel, digest = json.loads("[" + line[len(prefix):-2] + "]")
             source = (ROOT / rel).resolve()
@@ -79,7 +79,7 @@ def install_save(number, satchel, destination):
 
 
 def pack(destination):
-    text = (HERE / "Checkpoints.inc").read_text(encoding="utf-8")
+    text = (HERE / "games/gta-sa/Checkpoints.inc").read_text(encoding="utf-8")
     if catalogue() != text:
         raise SystemExit("V1 saves differ from the pinned catalogue")
     verify_replays()
@@ -104,7 +104,7 @@ if __name__ == "__main__":
     if args.install:
         install_save(int(args.install[0]), args.satchel, args.install[1])
         raise SystemExit(0)
-    output = HERE / "Checkpoints.inc"
+    output = HERE / "games/gta-sa/Checkpoints.inc"
     generated = catalogue()
     verify_replays()
     if args.write:

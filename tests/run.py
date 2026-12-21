@@ -1,0 +1,54 @@
+"""Build and test GhostRun from a VS 2022 x86 Native Tools prompt."""
+import argparse
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILD = ROOT / "build"
+SA = ROOT / "games" / "gta-sa"
+FLAGS = ["cl", "/nologo", "/std:c++17", "/EHsc", "/W4", "/utf-8"]
+
+
+def run(*args, cwd=ROOT):
+    subprocess.run(args, cwd=cwd, check=True)
+
+
+def test_core():
+    # Keep game headers out of the include path and the source directory.
+    with tempfile.TemporaryDirectory(dir=BUILD) as folder:
+        isolated = Path(folder)
+        shutil.copytree(ROOT / "core", isolated / "core")
+        shutil.copyfile(ROOT / "tests/CoreTests.cpp", isolated / "CoreTests.cpp")
+        run(*FLAGS, "/I.", "CoreTests.cpp", cwd=isolated)
+        run(isolated / "CoreTests.exe", cwd=isolated)
+
+
+def test_sa():
+    run("msbuild", "GhostRunSA.vcxproj", "/p:Configuration=Release",
+        "/p:Platform=Win32", "/verbosity:minimal")
+    for test in ("Tests", "HudTests", "GridTests", "RelayTests"):
+        link = []
+        if test == "GridTests":
+            link = ["/link", "/BASE:0x400000", "/DYNAMICBASE:NO", "user32.lib"]
+        run(*FLAGS, f"/I{ROOT}", f"/I{SA}", ROOT / f"tests/gta-sa/{test}.cpp", *link, cwd=BUILD)
+        if test != "RelayTests":
+            run(BUILD / f"{test}.exe", cwd=BUILD)
+    run(sys.executable, "tools/relay/test_relay.py")
+    run(sys.executable, "tools/relay/relay_e2e.py")
+    run(sys.executable, "test_pack.py")
+    run(sys.executable, "test_package.py")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--core", action="store_true", help="Run just the isolated core tests")
+    args = parser.parse_args()
+    BUILD.mkdir(exist_ok=True)
+    test_core()
+    if not args.core:
+        if not (BUILD / "V1.grpack").is_file():
+            raise SystemExit("Full SA tests need the release V1.grpack in build/. See README.md.")
+        test_sa()

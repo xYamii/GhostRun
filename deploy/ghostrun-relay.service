@@ -1,13 +1,13 @@
 # systemd unit for relay.py on a Linux VPS.
 #   sudo useradd --system --no-create-home ghostrun
-#   sudo install -D -m 0644 relay.py /opt/ghostrun/relay.py
+#   sudo install -D -m 0644 tools/relay/relay.py /opt/ghostrun/relay.py
 #   sudo cp deploy/ghostrun-relay.service /etc/systemd/system/
 #   sudo systemctl daemon-reload && sudo systemctl enable --now ghostrun-relay
 #   sudo ufw allow 29571/udp && sudo ufw allow 29571/tcp   # TCP is the fallback
 #   Also open both in the provider's firewall, for IPv6 and IPv4.
 # Logs: journalctl -u ghostrun-relay -f   Rollback: systemctl disable --now ghostrun-relay
 [Unit]
-Description=GhostRunSA UDP relay
+Description=GhostRun UDP and TCP relay
 After=network-online.target
 Wants=network-online.target
 

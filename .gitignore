@@ -3,10 +3,12 @@
 *.user
 __pycache__/
 *.pyc
-/rooms/
+rooms/
 /dist/
 GhostRunLAN.ini
 GhostRunRoomCode.txt
 GhostRunSA.ini
 GhostRunSA.v1
 *.grpack
+/2025/
+/saves/

@@ -22,6 +22,7 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)games\gta-sa;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <WarningLevel>Level4</WarningLevel>
       <ExceptionHandling>Sync</ExceptionHandling>
@@ -34,30 +35,8 @@
       <LinkLibraryDependencies>false</LinkLibraryDependencies>
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
     </ProjectReference>
-    <ClCompile Include="Plugin.cpp" />
-    <ClInclude Include="Version.h" />
-    <ClInclude Include="Missions.h" />
-    <ClInclude Include="Story.h" />
-    <ClInclude Include="Start.h" />
-    <ClInclude Include="Loadout.h" />
-    <ClInclude Include="Weapons.h" />
-    <ClInclude Include="Segment.h" />
-    <ClInclude Include="Race.h" />
-    <ClInclude Include="Telemetry.h" />
-    <ClInclude Include="Replay.h" />
-    <ClInclude Include="Publication.h" />
-    <ClInclude Include="Pack.h" />
-    <ClInclude Include="ReplayClothes.h" />
-    <ClInclude Include="Hud.h" />
-    <ClInclude Include="TitleMenu.h" />
-    <ClInclude Include="PauseMenu.h" />
-    <ClInclude Include="Overlay.h" />
-    <ClInclude Include="Lan.h" />
-    <ClInclude Include="Lobby.h" />
-    <ClInclude Include="Live.h" />
-    <ClInclude Include="Models.h" />
-    <ClInclude Include="Checkpoints.inc" />
-    <ClInclude Include="V1Replays.inc" />
+    <ClInclude Include="core\**\*.h;games\gta-common\*.h;games\gta-sa\*.h;games\gta-sa\*.inc" />
+    <ClCompile Include="games/gta-sa/Plugin.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>
