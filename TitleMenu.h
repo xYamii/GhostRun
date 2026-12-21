@@ -118,7 +118,12 @@ struct TitleMenu
         if (*status) return status;
         if (page==Home) return "Create or join a room";
         if (page==Join) return code.empty() && !waiting ? "Trusted rooms only. Shared files download automatically." : "Joining accepts automatic save and replay downloads";
+        if (page==Setup && host && editor.draft.source==packSource)
+            return editor.packed() && editor.packed()->native ? "Uses the pack's replay.rep for F3" :
+                "No F3 replay shared. Local replay.rep stays in place.";
         if (page==Setup && row==7 && host) return "Includes the current replay.rep if present";
+        if (page==Setup && !row && host && editor.packs && !editor.packs->empty())
+            return "Left from checkpoint pack for custom saves";
         if (page==Setup || page==ConditionsPage || page==OrderPage)
             return !host ? "Host setup" : "Left and right to change. Shift for larger steps.";
         if (*progress) return progress;
@@ -148,6 +153,7 @@ struct TitleMenu
     {
         if (i<0 || i>=rows()-1) return;
         const auto previous=editor.draft;
+        const auto previousChoice=editor.choice;
         const int oldReference=reference;
         const unsigned flags=(fast ? SegmentMenu::Fast : 0)|(ctrl ? SegmentMenu::Ctrl : 0);
         if (page==Setup && i==5) { show(ConditionsPage); return; }
@@ -156,6 +162,7 @@ struct TitleMenu
         if (!host) return;
         if (page==Setup && i==6)
         {
+            if (editor.draft.source==packSource) return;
             const int count=int(references.size())+1;
             reference=(reference+count+direction)%count;
             if (count==1) strcpy_s(status,"Save a reference replay in the pause menu first.");
@@ -176,7 +183,7 @@ struct TitleMenu
             editor.visible=true;
             editor.update(flags|(direction>0 ? SegmentMenu::Right : SegmentMenu::Left),0,false,{});
         }
-        if (!(editor.draft==previous) || reference!=oldReference)
+        if (!(editor.draft==previous) || editor.choice!=previousChoice || reference!=oldReference)
         {
             dirty=edited=true;
             status[0]=0;
@@ -213,7 +220,9 @@ struct TitleMenu
         }
         else if (page==Setup)
         {
-            if (d.source) sprintf_s(line[0],"Save   Slot %d",d.source); else strcpy_s(line[0],"Save   Checkpoint pack");
+            if (d.source==packSource) sprintf_s(line[0],"Save   %s",editor.packLabel());
+            else if (d.source) sprintf_s(line[0],"Save   Slot %d",d.source);
+            else strcpy_s(line[0],"Save   Checkpoint pack");
             sprintf_s(line[1],"Route   %s",d.satchel ? "Satchel" : goals[d.activity].name);
             auto checkpoint=[&](int i,BYTE id){
                 const auto* cp=lookup(d.satchel!=0,id);
@@ -229,9 +238,11 @@ struct TitleMenu
             else sprintf_s(line[3],"Goal   %d %s",d.last,goals[d.activity].unit);
             strcpy_s(line[4],d.activity ? "Activity splits" : d.order.count ? "Custom splits" : "Story splits");
             strcpy_s(line[5],"Starting conditions");
-            if (host && reference) sprintf_s(line[6],"Ghost   %.15ls",references[reference-1].c_str()+9);
+            if (host && d.source==packSource)
+                strcpy_s(line[6],editor.packed() && editor.packed()->reference ? "Ghost   Packed" : "Ghost   None");
+            else if (host && reference) sprintf_s(line[6],"Ghost   %.15ls",references[reference-1].c_str()+9);
             else strcpy_s(line[6],!host && hasReference ? "Ghost   Shared" : "Ghost   None");
-            strcpy_s(line[7],"Share save");
+            strcpy_s(line[7],d.source==packSource ? "Share pack entry" : "Share save");
         }
     }
     Action activate(int i)

@@ -17,7 +17,7 @@ namespace ghost::lan
 constexpr int capacity=8;
 constexpr int maxBones=42;
 constexpr DWORD timeout=2000;
-constexpr BYTE protocol=22;
+constexpr BYTE protocol=23;
 using Secret=std::array<BYTE,32>;
 
 // FNV-1a identifies accidental setup differences. The local SHA-256 checks
@@ -198,6 +198,7 @@ inline bool valid(const State& s)
         c.countdownAck>1 || (c.countdownAck && (!c.ready || !c.epoch || c.runners)) ||
         c.request>saves::chunks || (c.request && (c.ready || c.runners || !c.epoch)) ||
         (c.segment.source && c.segment.hash==SaveHash{}) ||
+        (c.segment.source==packSource && !c.files.length) ||
         c.elapsed < -3000 || c.elapsed>86400000 ||
         (!c.runners && c.elapsed))
         return false;
@@ -1235,6 +1236,7 @@ public:
         const auto clock=reply.control;
         const bool world=reply.presence==Presence::World;
         reply.control={clock.epoch,0,BYTE(world),0,BYTE(world && clock.runners && clock.elapsed<0),0,{},clock.setup,clock.revision};
+        reply.control.files=clock.files;
         if (world) reply.actor.position.x+=4;
         if (reply.entering) reply.target.position.x+=4;
         client.sendState(now,reply);

@@ -9,6 +9,8 @@
 #include <cstring>
 #include <memory>
 #include <iterator>
+#include <string>
+#include <vector>
 #pragma comment(lib,"shell32.lib")
 #pragma comment(lib,"bcrypt.lib")
 
@@ -128,6 +130,9 @@ inline constexpr Goal goals[]={
 };
 
 using SaveHash=std::array<BYTE,32>;
+// Only this marker and the selected save's hash travel in a Segment.
+// Pack filenames and entry numbers are local to the person choosing them.
+constexpr BYTE packSource=255;
 struct Segment
 {
     BYTE first{}, last{}, satchel{}, activity{};
@@ -140,7 +145,7 @@ struct Segment
     {
         if (!order.valid() || (order.count && (activity || !first))) return false;
         if (!settings.valid() || (!first && (settings.custom() || source)) ||
-            activity>=std::size(goals) || satchel>1 || source>7 ||
+            activity>=std::size(goals) || satchel>1 || (source>7 && source!=packSource) ||
             reserved[0] || reserved[1] || reserved[2] || (!source && hash!=SaveHash{})) return false;
         if (activity) return !satchel && first>=2 && first<=109 && last && last<=goals[activity].maximum;
         if (!first) return !last && !satchel;
@@ -158,7 +163,7 @@ namespace saves
 {
 constexpr DWORD size=202752;
 using Block=std::array<BYTE,size>;
-enum class Result { None, Loaded, Missing, Corrupt, Protected, Failed, Unavailable };
+enum class Result { None, Loaded, Missing, Corrupt, Protected, Failed, Unavailable, ReplayFailed };
 
 class File
 {
@@ -467,7 +472,7 @@ struct Transfer
 
 inline Result stageCustom(const wchar_t* slot,Segment& plan,bool guest,Transfer& transfer)
 {
-    if (!plan.valid() || !plan.source) return Result::Unavailable;
+    if (!plan.valid() || !plan.source || plan.source==packSource) return Result::Unavailable;
     if (guest)
     {
         if (!transfer.verified || !transfer.block || transfer.hash!=plan.hash) return Result::Unavailable;
@@ -514,9 +519,30 @@ inline Result stageLocal(HMODULE module,Segment& plan,bool guest,Transfer& trans
 }
 }
 
+struct PackItem
+{
+    std::wstring path;
+    SaveHash indexHash{};
+    DWORD index{};
+    char label[48]{};
+    bool native{},reference{};
+};
+using PackList=std::vector<PackItem>;
+
 struct SegmentMenu
 {
     Segment selected{}, draft{2,5,0,0};
+    std::shared_ptr<const PackList> packs;
+    int choice=-1,selectedChoice=-1;
+    const PackItem* packed() const
+    {
+        return draft.source==packSource && packs && size_t(choice)<packs->size() ? &(*packs)[choice] : nullptr;
+    }
+    const char* packLabel() const
+    {
+        const auto* item=packed();
+        return guest ? "Host pack" : item ? item->label : "Pack missing or changed";
+    }
     saves::Result result{};
     bool visible{}, guest{}, locked{}, online{}, mismatch{};
     bool confirmed{}, editingOrder{};
@@ -620,6 +646,7 @@ struct SegmentMenu
             if (visible)
             {
                 draft=guest || selected.first ? selected : Segment{2,5,0,0};
+                choice=selectedChoice;
                 result=saves::Result::None;
             }
             return;
@@ -659,7 +686,16 @@ struct SegmentMenu
         result=saves::Result::None;
         if (field==sourceField)
         {
-            draft.source=BYTE((draft.source+8+direction)%8);
+            // Left from V1 browses packs, right selects personal slots.
+            const int count=packs ? int(packs->size()) : 0;
+            int position=draft.source==packSource && choice>=0 ? -1-choice : draft.source==packSource ? 0 : draft.source;
+            position+=direction;
+            if (position < -count) position=7;
+            if (position>7) position=-count;
+            if (position<0 && (keys&Fast) && draft.source==packSource)
+                position=std::clamp(position+9*direction,-count,-1);
+            choice=position<0 ? -1-position : -1;
+            draft.source=position<0 ? packSource : BYTE(position);
             draft.hash={};
         }
         else if (field>=6) draft.settings.change(field,direction,(keys & Fast)!=0,(keys & Ctrl)!=0);
@@ -708,11 +744,11 @@ struct SegmentMenu
     bool apply(HMODULE module,unsigned keys,saves::Transfer& transfer,bool prepare=false)
     {
         track(transfer);
-        if (prepare && !visible) draft=selected;
+        if (prepare && !visible) { draft=selected; choice=selectedChoice; }
         const bool pressed=prepare || (visible && !editingOrder && (keys&Apply) &&
             !(keys&(Menu|Order|Left|Right)));
         const bool arrived=autoApply && downloaded==100;
-        if ((!pressed && !arrived) || locked || mismatch || !draft.first)
+        if ((!pressed && !arrived) || locked || mismatch || !draft.first || draft.source==packSource)
             return false;
         if (draft.source && guest && downloaded!=100)
         {
@@ -728,6 +764,7 @@ struct SegmentMenu
         if (confirmed && !draft.source) transfer={};
         if (!confirmed || guest || selected==draft) return false;
         selected=draft;
+        selectedChoice=choice;
         return true;
     }
     const char* message() const
@@ -738,12 +775,14 @@ struct SegmentMenu
         switch (result)
         {
         case saves::Result::Loaded: return "Slot 8 ready. Use GTA's Load Game menu.";
-        case saves::Result::Missing: return "GhostRunSA.v1 missing beside the plugin.";
-        case saves::Result::Corrupt: return draft.source ? "Check the selected save and its checksum." :
-            "Save check failed. Rebuild GhostRunSA.v1.";
-        case saves::Result::Protected: return "Slot 8 protected. No changes made.";
-        case saves::Result::Failed: return "Could not write slot 8. Check the save folder.";
+        case saves::Result::Missing: return draft.source==packSource ? "Pack changed. Reopen setup and select again." :
+            "GhostRunSA.v1 missing beside the plugin.";
         case saves::Result::Unavailable: return "Save unavailable. Check the segment and retry.";
+        case saves::Result::Corrupt: return draft.source==packSource ? "Invalid pack entry. Rebuild the pack." :
+            draft.source ? "Check the selected save and its checksum." : "Save check failed. Rebuild GhostRunSA.v1.";
+        case saves::Result::Protected: return "Slot 8 protected. No changes made.";
+        case saves::Result::ReplayFailed: return "Cannot replace replay.rep. Check file and retry.";
+        case saves::Result::Failed: return "Could not write slot 8. Check the save folder.";
         default:
             if (draft.source && guest) return downloaded==-2 ? "Check failed. Enter to retry." :
                 "Only accept saves from a trusted host.";

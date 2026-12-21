@@ -1,11 +1,26 @@
-# GhostRunSA · Host only and the GTA pause menu
+# GhostRunSA · Custom packs, Host only and the GTA pause menu
 
-**Protocol 22 · GTA San Andreas 1.0 US · Win32**
+**Protocol 23 · GTA San Andreas 1.0 US · Win32**
 
 You can now organize a race for up to seven runners without joining it.
 During gameplay, open **Esc → GhostRun** to set up a room or change the
 segment. **F6** opens quick actions while you play. Pressing F4 alongside
 GTA's F3 replay key no longer opens a GhostRun menu during gameplay.
+
+## Bring your own saves and replays
+
+- Both ZIPs include **GhostRunPack.exe**. Drag a folder of saves onto it
+  to create a `.grpack`. Drag a pack onto the tool to verify it.
+- A save can stand alone or include a GTA F3 replay and a GhostRun
+  reference ghost. Use matching names like `Ryder.b`, `Ryder.rep` and
+  `Ryder.grr`, or put each set in its own mission subfolder.
+- Place the pack beside `GhostRunSA.asi`. In **Segment setup → Save**,
+  press **Left** from **Checkpoint pack**. Pick an entry and set your route
+  and goals. Apply it offline or choose **Share pack entry** in the lobby.
+- Guests receive only the selected entry. **+REP** replaces `replay.rep`
+  after backup on every PC, including the host. Without it, everyone keeps
+  their local F3 replay and the host sends none. **+GRR** adds a reference
+  ghost at GO.
 
 ## Host a race without running
 
@@ -46,12 +61,13 @@ unavailable, use **F6** for the full in-game menu.
 
 ## Upgrade
 
-Everyone in the room needs the same build. Close GTA, extract the ZIP and
-replace `GhostRunSA.asi` beside `gta_sa.exe`. Keep your existing INI files.
+Everyone in the room needs the same build. Both ZIPs use manual installation
+and omit the PowerShell scripts. Close GTA, back up your current ASI, extract
+the ZIP and replace `GhostRunSA.asi` beside `gta_sa.exe`. Keep your existing INI files.
 The checkpoint pack is unchanged. For first-time setup, see `INSTALL.txt`.
 
-- **Full ZIP** includes all 131 V1 checkpoints.
-- **No-pack ZIP** is for players who already have the pack or use personal saves.
+- **Full ZIP** includes all 131 V1 checkpoints. V1 contains saves only.
+- **No-pack ZIP** works with an existing V1 pack, personal saves or custom packs.
 
 Only join rooms you trust. Shared saves and an optional `replay.rep`
 download automatically. Back up any personal save in slot 8 before using

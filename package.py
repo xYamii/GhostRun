@@ -1,7 +1,7 @@
 """Bundle a tested GhostRunSA build for another PC. Reads local files only.
 
 The output folder and zip hold the ASI, the verified V1 pack, checksums,
-an example LAN config without keys, and install/rollback scripts. Room
+the standalone pack tool, sample configs and manual installation steps. Room
 INIs from room.py are never included: send each guest their own file.
 """
 import argparse
@@ -13,9 +13,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SAVE = 202752
-# The US 1.0 executable this build was tested with. Other copies may work
-# when the plugin's own signature checks pass, but are untested.
-TESTED_EXE = "A5112E9CBBB0D06F271399697ABE2A4E76AA8EA94568F51DFEA19117518D7521"
 
 
 def sha256(data):
@@ -69,66 +66,6 @@ Slot=1
 ; Name1=You
 """
 
-INSTALL_PS1 = r"""# Install GhostRunSA from this folder. Close GTA first.
-param([Parameter(Mandatory=$true)][string]$GameDir)
-$ErrorActionPreference = 'Stop'
-$here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$GameDir = (Get-Item -LiteralPath $GameDir).FullName
-if (Get-Process gta_sa -ErrorAction SilentlyContinue) { throw 'Close GTA San Andreas first.' }
-$exe = Join-Path $GameDir 'gta_sa.exe'
-if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "gta_sa.exe not found in $GameDir" }
-$payload = @(@PAYLOAD@)
-$verified = @{}
-foreach ($line in Get-Content -LiteralPath (Join-Path $here 'SHA256SUMS.txt')) {
-    $hash, $name = $line -split '\s+\*?', 2
-    if ($name -notmatch '^[A-Za-z0-9._-]+$' -or $hash -notmatch '^[a-f0-9]{64}$' -or $verified.ContainsKey($name)) {
-        throw 'Invalid checksum list.'
-    }
-    if ((Get-FileHash -LiteralPath (Join-Path $here $name)).Hash -ne $hash) { throw "Package file $name is corrupt." }
-    $verified[$name] = $hash
-}
-foreach ($name in $payload) {
-    if (-not $verified.ContainsKey($name)) { throw "Missing checksum for $name." }
-}
-if ((Get-FileHash -LiteralPath $exe).Hash -ne '@EXE@') {
-    Write-Warning 'gta_sa.exe differs from the tested US 1.0 copy. The plugin disables itself if its checks fail.'
-}
-$stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fffffff'
-foreach ($name in $payload) {
-    $source = Join-Path $here $name
-    $target = Join-Path $GameDir $name
-    if (Test-Path -LiteralPath $target) {
-        if ((Get-FileHash -LiteralPath $target).Hash -eq $verified[$name]) { "$name already installed"; continue }
-        [IO.File]::Copy($target,"$target.before-$stamp.bak",$false)
-        "Backed up $name to $name.before-$stamp.bak"
-    }
-    Copy-Item -LiteralPath $source -Destination $target -Force
-    if ((Get-FileHash -LiteralPath $target).Hash -ne $verified[$name]) { throw "Copy of $name failed verification." }
-    "Installed $name"
-}
-'Done. Saves, SilentPatch and GhostRunLAN.ini were not touched.'
-"""
-
-ROLLBACK_PS1 = r"""# Restore the newest GhostRunSA backup made by install.ps1. Close GTA first.
-param([Parameter(Mandatory=$true)][string]$GameDir)
-$ErrorActionPreference = 'Stop'
-if (Get-Process gta_sa -ErrorAction SilentlyContinue) { throw 'Close GTA San Andreas first.' }
-$backups = Get-ChildItem -LiteralPath $GameDir -File -Filter 'GhostRunSA.*.before-*.bak' |
-    Where-Object { $_.Name -match '^GhostRunSA\.(asi|v1)\.before-\d{8}-\d{6}(-\d{7})?\.bak$' }
-$latest = $backups | ForEach-Object { ($_.Name -split '\.before-')[1] } | Sort-Object | Select-Object -Last 1
-if (-not $latest) { 'No previous files to restore.'; return }
-foreach ($backup in $backups) {
-    if (-not $backup.Name.EndsWith(".before-$latest")) { continue }
-    $name = ($backup.Name -split '\.before-')[0]
-    $target = Join-Path $GameDir $name
-    Copy-Item -LiteralPath $backup.FullName -Destination $target -Force
-    if ((Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $backup.FullName).Hash) {
-        throw "Restore of $name failed verification."
-    }
-    "Restored $name from $($backup.Name)"
-}
-"""
-
 
 def install_text(proto, asi_hash, with_pack):
     pack_line = ("Copy GhostRunSA.v1 too for the 131 included V1 checkpoints."
@@ -153,8 +90,8 @@ Install by hand
    Edit Name= in Notepad (1-12 ASCII characters, no parentheses).
 5. Start the game as usual and load a save. You are done.
 
-Your saves and other mods are not touched. To uninstall, close GTA and
-delete GhostRunSA.asi (and GhostRunSA.v1, GhostRunSA.ini) from the folder.
+To restore an older build, close GTA and copy your backup files back.
+To uninstall, close GTA and remove GhostRunSA.asi. Keep your saves and INIs.
 For a solo test, choose Esc > GhostRun > Room > Demo room during
 gameplay. Resume to see P2 next to you. Choose Leave room to stop.
 
@@ -162,14 +99,26 @@ Main menu lobby
 Choose GhostRun at the bottom right to create or join a room before loading.
 Only join trusted rooms. Published files download automatically.
 Host: choose Segment setup, select a save and route, then Share save.
-Each share reads replay.rep from GTA San Andreas User Files if present.
-Guests receive it in that same folder. An existing replay is backed up
+For V1 and personal slots, sharing includes replay.rep if present.
+Guests receive it in GTA San Andreas User Files. Existing replays are backed up
 as replay.rep.<hash>.grbak. Only play files from trusted hosts.
 The optional Ghost row is for recordings exported from the pause menu.
 Guests: wait for sync. A protected slot 8 must be backed up and freed
 before Retry download. Use Players to see the roster and ready marks.
 Back to main menu keeps the room connected. Load a save manually for now.
 Loading clears your vote. Press F9 to ready in game.
+
+Custom packs
+Drag a folder onto GhostRunPack.exe or double-click it to pick a folder.
+Use one .b save per entry. Optional GTA F3 (.rep) and GhostRun (.grr)
+files should have the same base name, e.g. Ryder.b, Ryder.rep, Ryder.grr.
+You can also use one subfolder per mission with one save and one file
+of each replay type. Drag a .grpack onto the tool to verify it.
+Place the .grpack beside GhostRunSA.asi. In Segment setup, press Left on
+Save from Checkpoint pack. Pick an entry and set the route and goals.
+Share pack entry sends only that entry. A packed .rep replaces replay.rep
+after backup on all PCs, including the host. Without it, local replay.rep
+is untouched and never attached to the entry. Only load trusted packs.
 
 Hosting without racing
 Select Role in the lobby or Esc > GhostRun > Room. Choose Host only and share the save
@@ -191,13 +140,6 @@ Host a room yourself (in gameplay, disconnected):
          clipboard and saved in GhostRunRoomCode.txt ("Copy room code" in
          Room copies it again). Share it privately.
   Guest: copy the code, then Esc > GhostRun > Room > "Join copied room code".
-
-Optional PowerShell scripts for step 3
-Extract the ZIP first. The installer verifies checksums and backs up
-changed files. Rollback restores files backed up together on the latest
-upgrade. It leaves newly added files in place. Configure step 4 by hand.
-  powershell -ExecutionPolicy Bypass -File .\\install.ps1 -GameDir "C:\\path\\to\\gta"
-  powershell -ExecutionPolicy Bypass -File .\\rollback.ps1 -GameDir "C:\\path\\to\\gta"
 
 Controls
 Esc > GhostRun   room, setup, results, replay export, HUD and Details
@@ -249,9 +191,10 @@ def build(output, include_pack):
         pack = (HERE / "build" / "GhostRunSA.v1").read_bytes()
         verify_pack(pack)
         files["GhostRunSA.v1"] = pack
-    payload = ", ".join(f"'{name}'" for name in files)
-    files["install.ps1"] = INSTALL_PS1.replace("@EXE@", TESTED_EXE).replace("@PAYLOAD@", payload).encode()
-    files["rollback.ps1"] = ROLLBACK_PS1.encode()
+    tool = (HERE / "build" / "Release" / "GhostRunPack.exe").read_bytes()
+    if tool[:2] != b"MZ":
+        raise ValueError("build/Release/GhostRunPack.exe is not a PE file")
+    files["GhostRunPack.exe"] = tool
     files["GhostRunLAN.example.ini"] = EXAMPLE_INI.encode()
     files["GhostRunSA.example.ini"] = SETTINGS_INI.encode()
     files["INSTALL.txt"] = install_text(proto, sha256(asi), include_pack).encode()
@@ -263,7 +206,7 @@ def build(output, include_pack):
     folder.mkdir(parents=True, exist_ok=False)
     for file, data in files.items():
         (folder / file).write_bytes(data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
-                                    if file.endswith((".ps1", ".txt", ".ini")) else data)
+                                    if file.endswith((".txt", ".ini")) else data)
     # SHA256SUMS lists the bytes as written, including CRLF line endings.
     sums = "".join(f"{sha256((folder / f).read_bytes())} *{f}\r\n" for f in files)
     (folder / "SHA256SUMS.txt").write_bytes(sums.encode())

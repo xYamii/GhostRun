@@ -1,6 +1,7 @@
 #include "Live.h"
 #include <cassert>
 #include <filesystem>
+#include <process.h>
 using namespace ghost;
 // Standalone x86 test only. Place the game's data addresses in our own
 // zero-filled storage. Never call GTA functions or attach to a running game.
@@ -146,6 +147,14 @@ struct TestLobbyStorage
     static saves::Result install(share::Publication& files,const Segment& plan)
     {
         return files.install(slot.c_str(),plan,(slot+L".guest.rep").c_str());
+    }
+};
+struct TestPackHost: TestLobbyStorage
+{
+    static bool currentReplay(share::Bytes&) { assert(false); return false; }
+    static saves::Result install(share::Publication& files,const Segment& plan)
+    {
+        return files.install(slot.c_str(),plan,(slot+L".host.rep").c_str());
     }
 };
 static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
@@ -466,8 +475,79 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         }
     assert(backups==1);
     assert(DeleteFileW(hostPath.c_str()) && DeleteFileW(guestPath.c_str()));
+
+    // Same save, different attachments. Build a real pack next to this test
+    // executable, then publish from both menus over the existing room.
+    const auto pack=fs::path(dir)/("000-test-"+std::to_string(GetCurrentProcessId())+".grpack");
+    const auto tool=fs::path(dir)/L"Release"/L"GhostRunPack.exe";
+    const auto input=scratch/L"Pack input";
+    assert(fs::create_directory(input));
+    assert(fs::copy_file(testSlot,input/L"01 Pair.b") && fs::copy_file(testSlot,input/L"02 Solo.b"));
+    assert(share::writeNew((input/L"01 Pair.rep").c_str(),native.data(),DWORD(native.size())));
+    assert(share::save((input/L"01 Pair.grr").c_str(),*take));
+    auto quote=[](const fs::path& path) { return L"\""+path.wstring()+L"\""; };
+    assert(_wspawnl(_P_WAIT,tool.c_str(),quote(tool).c_str(),L"--build",quote(input).c_str(),
+        quote(pack).c_str(),nullptr)==0);
+    auto title=[&](TitleMenu::Action action=TitleMenu::None) {
+        hostGame.titleFrame<TestClipboard,TestPackHost>(nullptr,t,host,action);
+    };
+    auto pauseHost=[&](unsigned command=0) {
+        hostGame.frame<TestWeapons,TestClipboard,TestPackHost>(nullptr,t,command,{},0,overlay,replay,true,
+            lan::Live::Screen::GhostRun);
+    };
+    host.show(TitleMenu::Room);
+    title(TitleMenu::Edit);
+    assert(host.editor.draft.source==1);
+    host.adjust(0,-1,false);
+    host.adjust(0,-1,false);
+    assert(host.editor.packed() && host.editor.packed()->path==pack.wstring());
+    title(TitleMenu::Publish);
+    assert(hostGame.menu.confirmed && hostGame.menu.selected.source==packSource);
+    for (int n=0;n<160 && !(guest.hasReference && guestGame.menu.confirmed);++n)
+    {
+        Sleep(3); t+=50;
+        title();
+        menuStep(guestGame,guest);
+    }
+    assert(guest.hasReference && guestGame.menu.confirmed && guestGame.menu.selected==hostGame.menu.selected);
+    assert(share::readNative(guestPath.c_str(),check) && check==native);
+    assert(share::readNative(hostPath.c_str(),check) && check==native);
+    assert(DeleteFileW(hostPath.c_str()));
+    assert(share::writeNew(hostPath.c_str(),replacement.data(),DWORD(replacement.size())));
+    pauseHost(SegmentMenu::Menu);
+    hostGame.menu.field=SegmentMenu::sourceField;
+    pauseHost(SegmentMenu::Left);
+    assert(hostGame.menu.packed() && hostGame.menu.packed()->index==1);
+    pauseHost(SegmentMenu::Apply|SegmentMenu::Ctrl);
+    assert(hostGame.menu.confirmed && hostGame.menu.selectedChoice==1);
+    for (int n=0;n<160 && (guest.hasReference || !guestGame.menu.confirmed);++n)
+    {
+        Sleep(3); t+=50;
+        pauseHost();
+        menuStep(guestGame,guest);
+    }
+    assert(!guest.hasReference && guestGame.menu.confirmed && strstr(guest.readiness,"no replay.rep"));
+    assert(share::readNative(guestPath.c_str(),check) && check==native);
+    assert(share::readNative(hostPath.c_str(),check) && check==replacement);
+    assert(DeleteFileW(hostPath.c_str()) && DeleteFileW(guestPath.c_str()));
     menuStep(guestGame,guest,TitleMenu::Leave);
     menuStep(hostGame,host,TitleMenu::Leave);
+    // Apply the same entry in offline practice. Removing the pack before
+    // Prepare must not fall through to a personal save or replay.
+    pauseHost(SegmentMenu::Menu);
+    hostGame.menu.field=SegmentMenu::sourceField;
+    pauseHost(SegmentMenu::Left);
+    assert(!hostGame.menu.online && hostGame.menu.packed() && hostGame.menu.packed()->path==pack.wstring());
+    pauseHost(SegmentMenu::Apply);
+    assert(hostGame.menu.confirmed && share::readNative(hostPath.c_str(),check) && check==native);
+    pauseHost(SegmentMenu::Menu);
+    assert(fs::remove(pack));
+    pauseHost(CmdPrepare);
+    assert(!hostGame.menu.confirmed && hostGame.menu.result==saves::Result::Missing);
+    assert(DeleteFileW(hostPath.c_str()));
+    for (const auto& entry:fs::directory_iterator(input)) assert(fs::remove(entry.path()));
+    assert(fs::remove(input));
+    puts("Custom pack through title and pause, guest replays, offline practice and missing pack passed");
     assert(DeleteFileW(testSlot.c_str()));
     assert(DeleteFileW((testSlot+L".grstamp").c_str()));
     assert(fs::remove(scratch));

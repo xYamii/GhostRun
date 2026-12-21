@@ -274,7 +274,12 @@ public:
             if (i==SegmentMenu::sourceField)
             {
                 char text[48]="2025  /  V1";
-                if (menu.draft.source)
+                if (menu.draft.source==packSource)
+                {
+                    strcpy_s(text,menu.packLabel());
+                    fit(normal,text,w-175);
+                }
+                else if (menu.draft.source)
                 {
                     if (menu.guest) strcpy_s(text,"Host copy");
                     else sprintf_s(text,"My slot %u",unsigned(menu.draft.source));
@@ -364,7 +369,7 @@ public:
         label(bottom+35,
             f==SegmentMenu::orderField && menu.hasOrder() ? (edit && menu.draft.order.count ?
                 "Enter   Edit order     Delete   Back to story order" : "Enter   See every split in order") :
-            edit && f==SegmentMenu::sourceField ? "Choose V1 or a copy of your own slot 1 to 7." :
+            edit && f==SegmentMenu::sourceField ? "Left from V1 for packs. Right for slots 1 to 7." :
             edit && f>=9 && f<=13 ? "Left / Right   Weapon     Shift + Left / Right   Ammo 10" :
             edit && f==8 ? "Choose a preset or edit the five slots below." :
             order ? order :
@@ -380,6 +385,7 @@ public:
             !menu.draft.first ? "No segment selected" :
             menu.draft.source && menu.guest && menu.downloaded<100 ?
                 (menu.downloaded<0 || !menu.autoApply ? "Enter   Download host's save to slot 8" : download) :
+            menu.draft.source==packSource && !menu.guest ? (menu.online ? "Enter   Share pack entry" : "Enter   Apply pack entry") :
             menu.draft.source && menu.online && !menu.guest ? "Enter   Share my save and prepare slot 8" :
             menu.guest ? "Enter   Prepare local slot 8" : "Enter   Set segment and prepare slot 8",mint);
         label(bottom+92,menu.message(),menu.result==saves::Result::None ||

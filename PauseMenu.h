@@ -65,12 +65,19 @@ struct PauseMenu
             if (root)
             {
                 strcpy_s(lines[6],segment.locked ? "Setup locked" :
+                    segment.draft.source==packSource && !segment.guest ?
+                        (segment.online ? "Share pack entry and prepare slot 8" : "Apply pack entry to slot 8") :
                     segment.draft.source && segment.online && !segment.guest ? "Share my save and prepare slot 8" :
                     segment.guest && segment.draft.source ? "Download host's save" : "Apply and prepare slot 8");
             }
             if (segment.locked || segment.mismatch || segment.result!=saves::Result::None)
                 prompt=c.hostOnly && segment.result==saves::Result::Loaded ? "Segment prepared" : segment.message();
             else if (segment.guest) prompt="Host setup";
+            else if (root && segment.draft.source==packSource)
+                prompt=segment.packed() && segment.packed()->native ? "Includes the pack's F3 replay" :
+                    "No F3 replay. Local replay.rep stays in place.";
+            else if (root && !row && segment.packs && !segment.packs->empty())
+                prompt="Left from checkpoint pack for custom saves";
             else if (form.page==TitleMenu::OrderPage && segment.orderWarning()) prompt=segment.orderWarning();
             else prompt="Left and right to change. Shift for larger steps.";
         }
@@ -164,9 +171,10 @@ struct PauseMenu
             const auto before=form.page;
             form.adjust(i,direction ? direction : 1,fast,ctrl);
             segment.step=form.editor.step;
-            if (form.host && !(segment.draft==form.editor.draft))
+            if (form.host && (!(segment.draft==form.editor.draft) || segment.choice!=form.editor.choice))
             {
                 segment.draft=form.editor.draft;
+                segment.choice=form.editor.choice;
                 segment.result=saves::Result::None;
             }
             if (before!=form.page) row=form.row;

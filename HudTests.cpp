@@ -42,6 +42,17 @@ static void testPauseMenu()
     build();
     s.update(choose(1),-1,false,{});
     assert(s.visible && p.page==PauseMenu::Setup);
+    auto packs=std::make_shared<PackList>(2);
+    strcpy_s((*packs)[0].label,"Pair +REP +GRR");
+    strcpy_s((*packs)[1].label,"Solo");
+    s.packs=packs;
+    build();
+    assert(!choose(0,-1) && s.packed()==&(*packs)[0]);
+    build();
+    assert(strstr(p.label(0),"+REP") && !choose(0,-1) && s.packed()==&(*packs)[1]);
+    build();
+    assert(strstr(p.label(0),"Solo") && strstr(p.label(6),"Apply pack"));
+    assert(!choose(0,1) && !choose(0,1) && !s.draft.source && !s.packed());
     build();
     assert(!choose(2,1) && s.draft.first==3);
     build();
