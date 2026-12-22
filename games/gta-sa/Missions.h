@@ -75,6 +75,9 @@ struct Observation
     // Strand counter per route step (Story.h strands), when read.
     bool strandsRead{};
     std::array<int,missionCount> strands{};
+    // Tournament legs: native race time in ms, from L206 (game time at GO)
+    // to now, while racing or finished. -1 otherwise.
+    int raceMs=-1;
 };
 
 // Reads each route step's strand counter. Steps without one read -1.
@@ -226,14 +229,17 @@ inline bool observe(const Mission& expected, Observation& out)
     }
 }
 
-// Native tournament state, from the static read of mission 35 in
-// research/phase1-findings.md. NOT YET CONFIRMED LIVE. TRACE sets G121 = 1
-// and the venue G2209; G352 is the course; CPRACE keeps its state in L49:
-// 2 accepted, 3-6 setup, 7-10 countdown, 11-12 racing, 13 the player's
-// final-lap crossing at any place, 14 results.
+// Native tournament state of mission 35 (research/phase1-findings.md).
+// TRACE sets G121 = 1 and the venue G2209; G352 is the course; CPRACE keeps
+// its state in L49: 1 menu, 2 accepted, 3-6 setup, 7-10 countdown (8-10 one
+// second each), 11-12 racing (a solo air race goes 10 -> 12), 13 the
+// player's final-lap crossing (about 190 ms), 14 results. Confirmed live
+// for one air race; road races and failures are still unconfirmed.
+// G121 stays 1 after a race: never use it without CPRACE and L49.
 namespace native
 {
-constexpr unsigned tournamentMode=121, tournamentGroup=2209, tournamentCourse=352, raceState=49;
+constexpr unsigned tournamentMode=121, tournamentGroup=2209, tournamentCourse=352, raceState=49, raceStart=206;
+constexpr uintptr_t gameTimer=0xB7CB84;    // CTimer::m_snTimeInMilliseconds
 enum : int { Countdown=7, LastCount=10, Racing=11, Crossing=12, Finished=13, Results=14 };
 }
 // value is L49 while CPRACE runs this course from the tournament menu,
@@ -251,6 +257,11 @@ inline bool observeTournament(int course,Observation& out)
         return false;
     if (mode==1 && group==c->venue && selected==course && state>=1 && state<=native::Results) out.value=state;
     out.active=out.value>=0;
+    // Game time minus L206 matched the solo race timer to one frame live.
+    int start{},clock{};
+    if (out.value>=native::Racing && readAt(0xA48960,4*native::raceStart,start) &&
+        readAt(native::gameTimer,0,clock) && start>0 && clock>=start)
+        out.raceMs=clock-start;
     return true;
 }
 inline int routeCourse(const Route& route)
@@ -326,6 +337,14 @@ class MissionTracker
         {
             if (obs.value==native::Racing || obs.value==native::Crossing) raceSeen=true;
             value=raceSeen && (obs.value==native::Finished || obs.value==native::Results) ? 1 : 0;
+            // Score the native race time, so the countdown left after the
+            // shared GO never counts. At results (13 missed between polls)
+            // it is late by at most the ~190 ms that 13 lasts.
+            if (value>side.completed && obs.raceMs>=0)
+            {
+                side.completed=1;
+                side.split=DWORD(obs.raceMs);
+            }
         }
         if (value>side.completed)
         {

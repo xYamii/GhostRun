@@ -189,10 +189,22 @@ static void testTournamentReads()
     // Manual finish is never offered for a race list leg.
     assert(!tick(12,200,true).manual);
     // Repeat wins and lower places reach 13 the same way: no global needed.
+    // Without a native start time the shared clock scores the leg.
     globals[2301]=1;
     auto done=tick(13,4321);
     assert(done.completed==1 && done.split==4321 && !done.manual);
     assert(tick(14,5000).split==4321);
+    // With L206 the native race time scores it, as in the live air run:
+    // game time 10813012 - L206 10615123 = 197889 ms.
+    auto& clock=*reinterpret_cast<int*>(0xB7CB84);
+    MissionTracker timed;
+    locals[206]=10615123;
+    clock=10615200; locals[49]=12; timed.tick(now+=50,11,plan,road,100,true,false);
+    Observation racing{};
+    assert(observeTournament(1,racing) && racing.raceMs==77);
+    clock=10813012; locals[49]=13;
+    assert(timed.tick(now+=50,11,plan,road,200500,true,false).split==197889);
+    locals[206]=clock=0;
     // Missing the one-tick crossing still finishes at results.
     MissionTracker late;
     locals[49]=11; late.tick(now+=50,8,plan,road,100,true,false);

@@ -19,7 +19,39 @@ GhostRun code or trace code were changed. No game memory was written.
 There are no live timestamps, measured polling windows or raw TSVs yet.
 Keep the tournament feature gated until the live checks pass.
 
-## Evidence and save selection
+## Live run 1 — Whirly Bird Waypoint (23), finished
+
+[logs/air-1.tsv](logs/air-1.tsv), 2026-12-22. The save was V1 checkpoint
+72 with G1398 set by `tools/satrace/unlock_races.py`, loaded from slot 5,
+entered at the LV Airport marker on foot. The trace sampled about every
+16 ms. Times below are `gta_ms` (CTimer, which tracked the race timer
+to one frame, so `0xB7CB84` is confirmed).
+
+| Moment | gta_ms | Observation |
+|---|---:|---|
+| Marker entered | 10606650 | `cprace*` starts (mission thread), G409 0→1, L49 = 1. TRACE runs as non-mission `trace`. |
+| Menu | 10606667–10611523 | G352 cycles 19–24 as the highlight moves. Accepted on 23. |
+| Accept | 10611523 | L49 = 2, 500 ms fade out, then L49 4 → 5 (3 and 6 never sampled). |
+| Countdown | 10612076 | L49 = 7 for one frame, then 8 → 9 → 10 at 10612094, 10613106, 10614114. G6960 = G16 + ~999 at each step. |
+| GO | 10615124 | L49 10 → **12** (solo air race skips 11). L206 = 10615123 (game time at GO, set once). L253 = 1, L257 = 1. G6960 restarts at 16 and counts race ms. |
+| Final crossing | 10813012 | L49 12 → **13**, L257 26 → 27, L273 0 → 1, L36 = 1. Next frame L451 = 197 (s), L253 = 0. |
+| Results | 10813206 | L49 = **14** about 194 ms after 13. `cashwin` starts, PASSKEY RACE23, G2323 0 → 1, L452/L453 = 3:17. |
+| Cleanup | 10823005 | About 9.8 s later CPRACE ends and restarts at L49 = 1 (the course menu reopens), then ends when backed out. G409 → 0. |
+
+- **Finish signal holds for this run.** L49 reaches 13 exactly once, at the
+  final crossing, and stays readable for about 190 ms, far longer than
+  the 25 ms poll.
+- **Native race time.** CTimer at 13 minus L206 = 197,889 ms. The solo
+  timer read 197,904 ms (one frame later). GhostRun now scores legs this
+  way, so countdown left after a shared GO no longer affects times.
+- **G121, G2209 and G352 keep their last values after a race** (all
+  already set when the log started). Only CPRACE running with L49
+  identifies an attempt.
+- **Still to confirm live:** a failure (crash or abandon), Esc during
+  state 10, a road race with AI (11, place L450, lap total L224), and a
+  repeat or lower-place finish reaching 13.
+
+
 
 The [field brief](../PHASE1_FIELD_BRIEF.md) applies. The dev install at
 `C:\Users\jeff\Documents\gta` has the expected 14,383,616-byte executable
