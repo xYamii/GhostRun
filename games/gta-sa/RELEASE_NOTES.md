@@ -1,3 +1,16 @@
+# GhostRunSA 0.0.9-alfa | In-game player settings
+
+**Protocol 25 | GTA San Andreas 1.0 US | Win32**
+
+- Open **GhostRun > Player settings** from the main menu, pause menu or
+  lobby. Select **Nickname** or **Relay**, type or paste with Ctrl+V,
+  and press Enter to save. Esc cancels an edit.
+- Your new nickname appears in the current lobby. Changing the relay
+  leaves the current session connected. Select **Relay**, press Backspace
+  and then Enter to make LAN the default again.
+- GhostRun saves the edited field in `GhostRunSA.ini` beside the plugin.
+  It creates the file if needed and keeps existing advanced options.
+
 # GhostRunSA 0.0.8-alfa | Warm menu theme and return to GTA
 
 **Protocol 25 | GTA San Andreas 1.0 US | Win32**

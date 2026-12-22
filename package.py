@@ -67,7 +67,7 @@ def verify_pack(data):
         raise ValueError("Invalid V1 pack length")
 
 
-SETTINGS_INI = """; Copy to GhostRunSA.ini beside GhostRunSA.asi and set your name.
+SETTINGS_INI = """; Optional manual settings. GhostRun > Player settings saves these fields.
 [Player]
 Name=Player
 
@@ -115,10 +115,11 @@ Install by hand
    (its readme says which file name to use).
 3. Back up older copies before replacing them. Copy GhostRunSA.asi
    into the GTA folder. {pack_line}
-4. Keep your existing GhostRunSA.ini. On a first install, copy
-   GhostRunSA.example.ini into the GTA folder as GhostRunSA.ini.
-   Edit Name= in Notepad (1-12 ASCII characters, no parentheses).
-5. Start the game as usual and load a save. You are done.
+4. Keep any existing GhostRunSA.ini. Start GTA and open GhostRun >
+   Player settings. Choose Nickname, type your name and press Enter.
+   Use 1-12 ASCII characters without parentheses. Saving creates the
+   settings file if needed. Esc cancels a field edit.
+5. Load a save or create a lobby from the title screen.
 
 The old GhostRunSA.v1 file is no longer used. Keep it with your backup.
 To restore an older build, close GTA and copy your backup files back.
@@ -177,9 +178,11 @@ A lock means a password is required. Choose Join lobby to accept downloads.
 Use Refresh to update player counts. Scroll to browse more lobbies.
 The lobby shows runner roles, readiness and round trips to the host.
 
-Network defaults to LAN unless you configure Relay in GhostRunSA.ini.
-For Internet browsing every PC needs the same [Host] Relay=address:port
-and the server must run the updated tools/relay/relay.py. LAN discovery
+For Internet browsing set Player settings > Relay on every PC to the same
+host and port, for example relay.example.com:29571. Paste with Ctrl+V and
+press Enter to save. To restore LAN, select Relay and press Backspace then
+Enter. Relay changes apply to the next lobby. Nicknames update immediately.
+The server must run the updated tools/relay/relay.py. LAN discovery
 needs the same broadcast network. Open lobbies let anyone on that LAN or
 relay join and download shared files. Use a unique password for friends.
 

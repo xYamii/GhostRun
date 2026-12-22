@@ -272,6 +272,38 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         for (int n=0;n<1000 && (host.players!=2 || guest.players!=2);++n) pump();
         assert(host.players==2 && guest.players==2 && guest.connected && !guest.host);
         assert(previousCode==TestClipboard::contents && GetFileAttributesW(codeFile.c_str())==INVALID_FILE_ATTRIBUTES);
+        // Keep the listed room alive while editing. Restore the shared test
+        // directory's host defaults before the next room-code scenario.
+        guest.activate(guest.roomItems()-2);
+        pump();
+        assert(guest.page==TitleMenu::Profile && guest.profile.initialized());
+        auto edit=[&](int i,const std::string& text) {
+            guest.row=i;
+            guest.activate(i);
+            assert(guest.profile.editing());
+            for (char c:text) guest.profile.type(c);
+            guest.profile.finishEdit(true);
+            assert(!guest.profile.editing());
+            pump();
+        };
+        edit(0,"Nova");
+        edit(1,"relay.example.org:29571");
+        for (int n=0;n<100 && !strstr(host.roster[1],"Nova");++n) pump();
+        assert(host.players==2 && guest.connected && strstr(host.roster[1],"Nova"));
+        assert(lan::invite::loadSettings(settings.c_str()).relay==L"relay.example.org:29571");
+        auto defaultNetwork=[&](const char* expected) {
+            LobbyBrowser browser;
+            browser.start(true);
+            assert(!browser.pump<lan::Session>(settings.c_str(),lan::protocol));
+            assert(strstr(browser.label(2),expected));
+        };
+        defaultNetwork("Relay");
+        edit(1,"\b");
+        defaultNetwork("LAN");
+        edit(0,"Jeff");
+        guest.back();
+        assert(guest.page==TitleMenu::Room && guest.roomItem(guest.row)==TitleMenu::ProfileAction);
+        puts("Live rename and next-room relay change without disconnect passed");
         menuStep(guestGame,guest,TitleMenu::Leave);
         menuStep(hostGame,host,TitleMenu::Leave);
         host.show(TitleMenu::Home);

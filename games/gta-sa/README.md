@@ -9,6 +9,23 @@ and pause menus and at the top right of GhostRun pages. Compare
 the ID with the ZIP name or the first line of `INSTALL.txt` to check that
 everyone has the same build.
 
+## Nickname and relay
+
+Choose **GhostRun > Player settings** on the title screen, in a lobby
+or from the pause menu. Select a field, type or paste with Ctrl+V, and
+press Enter to save. Esc cancels an edit.
+
+- **Nickname** accepts 1 to 12 printable ASCII characters without
+  parentheses. Other players see the new name in your current lobby.
+- **Relay** accepts a hostname or IP address and a port from 1024 to
+  65535, for example `relay.example.com:29571` or `[::1]:29571`.
+  Use your server's actual address. The next lobby search or creation
+  uses this relay by default. Your current session stays connected.
+- To return to LAN, select **Relay**, press Backspace and then Enter.
+
+GhostRun stores each saved field in `GhostRunSA.ini` beside the plugin,
+creating the file if needed. Other settings and private invites stay intact.
+
 ## Lobby browser
 
 On the GTA title screen, select **GhostRun** in the bottom-right corner
@@ -31,7 +48,7 @@ GhostRun keeps the previous single-column layout and keyboard controls.
    Names, player counts and the lock icon are visible in both cases.
 3. Choose **Network** and select **Create lobby**. LAN works with other
    PCs on the same broadcast network. For Relay, all players need the
-   same relay address in GhostRunSA.ini and the server needs the updated
+   same relay address in **Player settings** and the server needs the updated
    [relay.py](../../tools/relay/relay.py). The browser defaults to Relay
    when an address is configured. Otherwise it defaults to LAN.
 4. Guests choose **Browse lobbies**, select the same network and choose a
@@ -138,7 +155,7 @@ The following steps cover the built-in checkpoints and personal slots.
    ZIP and follow `INSTALL.txt`. You need an ASI loader. The full ZIP includes
    `V1.grpack` with 131 checkpoints and five F3 replays. The smaller
    `-no-pack` ZIP works for guests, personal saves and custom packs.
-2. Set your name in `GhostRunSA.ini`. Start GTA as usual and load a save.
+2. Start GTA, set your nickname in **GhostRun > Player settings** and load a save.
    Open **Esc > GhostRun** in gameplay. Try **Demo room** on a fresh install, or have
    one player choose **Create lobby**. Guests choose **Browse lobbies**.
    For Internet browsing, everyone should
@@ -237,7 +254,9 @@ it loads.
 
 ### Rooms from inside the game (no Python)
 
-Every player puts a `GhostRunSA.ini` beside the ASI with their own name:
+Use [Player settings](#nickname-and-relay) for your name and relay.
+For manual configuration and advanced LAN options, the corresponding
+`GhostRunSA.ini` beside the ASI looks like this.
 
 ```ini
 [Player]
@@ -355,8 +374,8 @@ guest credentials separately. Game traffic uses AES-256-GCM.
    `[Player]` in GhostRunSA.ini. `--no-tcp` serves UDP only. If the HUD
    shows `NO RELAY`, neither transport reached the relay.
 2. For browsing, everyone sets the same relay address. Private rooms only
-   require this on the host. Create the room in game with `[Host] Relay=` in GhostRunSA.ini (see
-   above), or generate it with room.py. Use a DNS name, an IPv4 address,
+   require this on the host. Set **Player settings > Relay** before creating
+   the room, or generate it with room.py. Use a DNS name, an IPv4 address,
    or an IPv6 address in brackets:
 
    ```powershell

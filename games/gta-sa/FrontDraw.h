@@ -156,6 +156,12 @@ void draw(Canvas& c,const Page& page,const char* version)
     c.text(605,406,397,12,Body,muted,hint,true);
     if (room && page.back<=6)
         c.text(35,369,565,13,Body,peach,summary);
+    else if (page.profile)
+    {
+        c.text(46,262,536,14,Body,peach,"Nickname   1 to 12 characters, no parentheses");
+        c.text(46,286,536,13,Body,muted,"Relay example   relay.example.com:29571");
+        c.text(46,307,536,13,Body,muted,"Select Relay and press Backspace to switch back to LAN.");
+    }
     else if (page.home)
         c.text(35,369,565,13,Body,muted,"Private rooms are hidden from the lobby browser.");
     else if (page.paged)

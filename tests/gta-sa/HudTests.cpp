@@ -18,6 +18,85 @@ struct MenuChecks
         ++strings;
     }
 };
+static void testPlayerSettings()
+{
+    using namespace ghost;
+    wchar_t file[MAX_PATH]{};
+    assert(GetTempFileNameW(L".",L"grp",0,file));
+    wchar_t path[MAX_PATH]{};
+    assert(GetFullPathNameW(file,MAX_PATH,path,nullptr) && DeleteFileW(path));
+    TitleMenu t;
+    t.open();
+    assert(!strcmp(t.label(3),"Player settings"));
+    t.activate(3);
+    assert(t.page==TitleMenu::Profile && t.rows()==3);
+    auto& form=t.profile;
+    form.load(path);
+    auto type=[&](const std::string& value) {
+        for (char c:value) form.type(c);
+    };
+    t.activate(0);
+    assert(front::Page(t).editor==0 && form.editing());
+    type("Bad(1)");
+    form.finishEdit(true);
+    assert(form.editing() && strstr(t.prompt(),"parentheses"));
+    form.finishEdit(false);
+    assert(GetFileAttributesW(path)==INVALID_FILE_ATTRIBUTES);
+    t.activate(0);
+    type("  Fast Runner  ");
+    form.finishEdit(true);
+    assert(!form.editing() && strstr(t.label(0),"Fast Runner"));
+    RunnerName name{};
+    form.applyNickname(name);
+    assert(!strcmp(name.data(),"Fast Runner"));
+    assert(WritePrivateProfileStringW(L"Player",L"RelayTransport",L"tcp",path));
+    assert(WritePrivateProfileStringW(L"Host",L"Port",L"30001",path));
+    t.row=1;
+    t.activate(1);
+    type("relay.example.org:65536");
+    form.finishEdit(true);
+    assert(form.editing() && strstr(t.prompt(),"65535"));
+    assert(lan::invite::loadSettings(path).relay.empty());
+    form.finishEdit(false);
+    t.activate(1);
+    type("relay.example.org:29571");
+    form.finishEdit(true);
+    assert(!form.editing() && strstr(t.label(1),"relay.example.org:29571"));
+    t.back();
+    assert(t.page==TitleMenu::Home && t.row==3);
+
+    PauseMenu p;
+    MenuContext c;
+    SegmentMenu segment;
+    FinishFeed feed;
+    auto build=[&]{ p.build(c,segment,feed,nullptr,nullptr,0); };
+    p.show(PauseMenu::Home);
+    build();
+    const int link=p.count-1;
+    assert(p.items[link]==PauseMenu::ShowProfile);
+    assert(!p.input(link,0,false,false,segment,0) && p.page==PauseMenu::Profile);
+    auto& pause=p.form.profile;
+    pause.load(path);
+    build();
+    assert(strstr(p.label(0),"Fast Runner") && strstr(p.label(1),"relay.example.org:29571"));
+    p.row=1;
+    p.input(1,0,false,false,segment,0);
+    build();
+    assert(front::Page(p.form,&p).editor==1);
+    for (char ch:std::string("[::1]:29571")) pause.type(ch);
+    pause.finishEdit(true);
+    assert(lan::invite::loadSettings(path).relay==L"[::1]:29571");
+    pause.begin(1);
+    pause.type('\b');
+    pause.finishEdit(true);
+    const auto saved=lan::invite::loadSettings(path);
+    assert(saved.name==name && saved.relay.empty() && saved.port==30001 &&
+        saved.transport==lan::RelayConfig::tcpOnly);
+    assert(!p.back() && p.page==PauseMenu::Home && p.row==link);
+    assert(DeleteFileW(path));
+    puts("Player settings persistence, validation, LAN reset and both menu entry points passed");
+}
+
 static void testMenuCursor()
 {
     ghost::front::CursorMotion motion;
@@ -328,7 +407,7 @@ static void testPauseMenu()
     c.link=MenuContext::Online;
     c.host=c.hostOnly=c.canChangeRole=c.canPrepare=c.results=c.take=true;
     build();
-    assert(p.rows()==7 && p.items[0]==MainMenu::Start && choose(0)==0);
+    assert(p.rows()==8 && p.items[0]==MainMenu::Start && choose(0)==0);
     c.canStart=true;
     build();
     assert(choose(0)==CmdStart && !choose(5) && p.page==PauseMenu::Options);
@@ -385,6 +464,7 @@ int main()
     using namespace ghost;
     testPauseMenu();
     testFrontMenu();
+    testPlayerSettings();
     testMenuCursor();
     testReturnToGta();
     {
@@ -431,7 +511,7 @@ int main()
             ScopedTitleScreen layout(&start,t);
             assert(start.parent==34 && start.items[0].action==1);
             assert(start.items[1].action==5 && start.items[2].action==5);
-            assert(start.items[4].action==2 && !start.items[5].action);
+            assert(start.items[5].action==2 && !start.items[6].action);
             start.items[1].y=30;
         }
         assert(!memcmp(&start,&original,sizeof(start)));
@@ -448,12 +528,12 @@ int main()
         assert(t.page==TitleMenu::Closed);
         t.connected=true;
         t.open();
-        assert(t.page==TitleMenu::Room && t.rows()==5);
-        assert(t.activate(0)==TitleMenu::None && t.activate(3)==TitleMenu::Leave);
+        assert(t.page==TitleMenu::Room && t.rows()==6);
+        assert(t.activate(0)==TitleMenu::None && t.activate(4)==TitleMenu::Leave);
         t.canReady=true;
         assert(t.activate(0)==TitleMenu::ToggleReady);
         t.host=true;
-        assert(t.activate(4)==TitleMenu::Copy && t.activate(0)==TitleMenu::ToggleReady && t.activate(5)==TitleMenu::Leave);
+        assert(t.activate(4)==TitleMenu::Copy && t.activate(0)==TitleMenu::ToggleReady && t.activate(6)==TitleMenu::Leave);
         t.players=1;
         assert(t.solo() && strstr(t.label(0),"Start solo") && t.activate(0)==TitleMenu::Solo);
         t.players=2;
@@ -466,9 +546,9 @@ int main()
         t.racing=true;
         assert(t.activate(0)==TitleMenu::Stop && strstr(t.label(0),"Stop"));
         t.soloSlot=true;
-        assert(t.rows()==5 && t.activate(0)==TitleMenu::Reset && t.activate(1)==TitleMenu::Stop);
+        assert(t.rows()==6 && t.activate(0)==TitleMenu::Reset && t.activate(1)==TitleMenu::Stop);
         for (int i=0;i<t.rows();++i) assert(!strstr(t.label(i),"Role") && !strstr(t.label(i),"setup"));
-        assert(t.activate(3)==TitleMenu::Leave);
+        assert(t.activate(4)==TitleMenu::Leave);
         t.running=true;
         assert(strstr(t.label(0),"Reset"));
         t.hostOnly=t.racing=t.running=t.canStart=false;

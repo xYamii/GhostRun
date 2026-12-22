@@ -26,11 +26,11 @@ inline bool insertPauseEntry(NativeScreen& screen)
 // frame so a connection change cannot turn a click into a different action.
 struct PauseMenu
 {
-    enum Page { Closed, Home, Room, Players, Setup, Results, Directory, Options };
+    enum Page { Closed, Home, Room, Players, Setup, Results, Directory, Options, Profile };
     Page page=Closed;
     int row{},count{},returnRow{};
     MainMenu actions;
-    enum Link { CreateLobby=MainMenu::itemCount, BrowseLobbies, ShowRoom, ShowPlayers, ShowOptions };
+    enum Link { CreateLobby=MainMenu::itemCount, BrowseLobbies, ShowRoom, ShowPlayers, ShowOptions, ShowProfile };
     int items[8]{};
     TitleMenu form;
     char lines[8][80]{},hint[96]{};
@@ -40,6 +40,7 @@ struct PauseMenu
     void show(Page next)
     {
         if (next!=Directory && form.browser.open()) form.browser.close();
+        if (next!=Profile) form.profile={};
         page=next; row=0; count=0;
     }
     int rows() const { return count+1; }
@@ -51,6 +52,7 @@ struct PauseMenu
     }
     const char* heading() const
     {
+        if (page==Profile) return "Player settings";
         if (page==Directory) return form.browser.heading();
         return page==Setup ? form.heading() : page==Options ? "Settings" : page==Room ? (online ? "Lobby options" : "Private rooms") : page==Players ? "Players" :
             page==Results ? "Results" : online ? "Lobby" : "GhostRun";
@@ -73,7 +75,13 @@ struct PauseMenu
         canStart=c.canStart && (c.hostOnly || c.autoLoad);
         const char* prompt=race && *race ? race : network && *network ? network :
             "F6 in game for recording and playback";
-        if (page==Directory)
+        if (page==Profile)
+        {
+            count=2;
+            for (int i=0;i<count;++i) strcpy_s(lines[i],form.profile.label(i));
+            prompt=form.profile.hint(row);
+        }
+        else if (page==Directory)
         {
             count=form.browser.rows()-1;
             for (int i=0;i<count;++i) strcpy_s(lines[i],form.browser.label(i));
@@ -200,6 +208,8 @@ struct PauseMenu
                         prompt="Host a race, find a lobby or practice offline.";
                 }
                 add(ShowOptions,"Ghost and display");
+                add(ShowProfile,"Player settings");
+                if (row==count-1) prompt="Change your nickname and relay.";
             }
         }
         strcpy_s(hint,prompt);
@@ -208,6 +218,7 @@ struct PauseMenu
     }
     unsigned back()
     {
+        if (page==Profile && form.profile.editing()) { form.profile.finishEdit(false); return 0; }
         if (page==Directory)
         {
             form.browser.back();
@@ -232,6 +243,11 @@ struct PauseMenu
         if (i<0 || i>count) return 0;
         if (i==count) return direction ? 0 : back();
         if (page==Results || page==Players) return 0;
+        if (page==Profile)
+        {
+            if (!direction) form.profile.begin(i);
+            return 0;
+        }
         if (page==Directory)
         {
             if (!direction) form.browser.input(i);
@@ -273,6 +289,7 @@ struct PauseMenu
         if (item==ShowRoom) { show(Room); return 0; }
         if (item==ShowPlayers) { show(Players); return 0; }
         if (item==ShowOptions) { show(Options); return 0; }
+        if (item==ShowProfile) { show(Profile); return 0; }
         if (item==MainMenu::Results) { show(Results); return 0; }
         if (item==MainMenu::SetupItem)
         {

@@ -185,7 +185,7 @@ public:
         status=nullptr;
         if ((page==Create && i==2) || (page==List && !i))
         {
-            if (settings.relay.empty()) { status="Set Relay in the Host section of your INI first."; return; }
+            if (settings.relay.empty()) { status="Set a relay in Player settings first."; return; }
             internet=!internet;
             if (page==List) refresh();
         }

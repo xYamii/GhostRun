@@ -1,6 +1,7 @@
 #pragma once
 #include "MissionPicker.h"
 #include "core/ui/LobbyBrowser.h"
+#include "core/ui/PlayerSettings.h"
 #include <string>
 #include <vector>
 
@@ -30,10 +31,11 @@ inline bool titleMouseColumn(int x,int width)
 
 struct TitleMenu
 {
-    enum Page { Closed, Home, Private, Join, Room, Players, Directory, Setup, Advanced, Picker, ConditionsPage, OrderPage };
+    enum Page { Closed, Home, Private, Join, Room, Players, Directory, Profile, Setup, Advanced, Picker, ConditionsPage, OrderPage };
     enum Action { None, Create, Paste, Connect, Copy, Leave, ToggleReady, Edit, Publish, Retry,
                   ToggleRole, Start, Reset, Stop, Solo };
     LobbyBrowser browser;
+    PlayerSettings profile;
     MissionPicker picker;
     bool allowGhost=true;
     char playerSummary[64]{},segmentSummary[64]{},roomSummary[80]{};
@@ -76,6 +78,7 @@ struct TitleMenu
         clearCode();
         if (next!=Directory && browser.open()) browser.close();
         if (next!=Picker) picker.typing=false;
+        if (next!=Profile) profile={};
         waiting=false;
         page=next;
         row=0;
@@ -103,7 +106,7 @@ struct TitleMenu
         return false;
     }
     void open() { show(connected || busy ? Room : Home); }
-    enum RoomItem { RaceAction, SegmentAction, PlayersAction, RoleAction, CopyAction, StopAction, LeaveAction };
+    enum RoomItem { RaceAction, SegmentAction, PlayersAction, RoleAction, CopyAction, StopAction, ProfileAction, LeaveAction };
     int roomItems(RoomItem* items=nullptr) const
     {
         int n=0;
@@ -115,12 +118,13 @@ struct TitleMenu
         add(PlayersAction);
         if (host && !racing && !preparing) add(RoleAction);
         if (host && !*lobbyName && !racing && !preparing) add(CopyAction);
+        add(ProfileAction);
         add(LeaveAction);
         return n;
     }
     RoomItem roomItem(int i) const
     {
-        RoomItem items[6]{};
+        RoomItem items[7]{};
         const int n=roomItems(items);
         return i>=0 && i<n ? items[i] : LeaveAction;
     }
@@ -128,6 +132,7 @@ struct TitleMenu
     {
         switch (roomItem(i))
         {
+        case ProfileAction: return "Player settings";
         case LeaveAction: return busy ? "Cancel connection" : "Leave lobby";
         case PlayersAction: return *playerSummary ? playerSummary : "Players";
         case SegmentAction:
@@ -151,6 +156,12 @@ struct TitleMenu
             browser.back();
             if (!browser.open()) show(Home);
             else row=browser.row;
+        }
+        else if (page==Profile)
+        {
+            if (profile.editing()) { profile.finishEdit(false); return; }
+            show(connected ? Room : Home);
+            row=connected ? roomItems()-2 : 3;
         }
         else if (page==Join) { show(Private); row=1; }
         else if (page==Private) { show(Home); row=2; }
@@ -182,7 +193,7 @@ struct TitleMenu
     int rows() const
     {
         if (page==Closed) return 0;
-        if (page==Home) return 4;
+        if (page==Home) return 5;
         if (page==Directory) return browser.rows();
         if (page==Players) return players+1;
         if (page==Room) return roomItems()+1;
@@ -203,6 +214,7 @@ struct TitleMenu
     }
     const char* heading() const
     {
+        if (page==Profile) return "Player settings";
         if (page==Directory) return browser.heading();
         if (page==Private) return "Private rooms";
         if (page==Join) return "Join with code";
@@ -242,10 +254,11 @@ struct TitleMenu
     }
     const char* prompt() const
     {
+        if (page==Profile) return profile.hint(row);
         if (page==Directory) return browser.hint();
         if (*status) return status;
         if (page==Private) return "Private rooms stay out of the public list.";
-        if (page==Home) return "Host a race or find a lobby on your network.";
+        if (page==Home) return row==3 ? "Change your nickname and relay." : "Host a race or find a lobby on your network.";
         if (page==Join) return "Only join trusted hosts. Shared saves and replays download automatically.";
         if (page>=Setup) return setupHint();
         if (page==Players) return "A plus marks a ready player.";
@@ -254,6 +267,7 @@ struct TitleMenu
         {
             switch (roomItem(row))
             {
+            case ProfileAction: return "Change your nickname and relay.";
             case RoleAction: return "Host only starts races without taking part.";
             case CopyAction: return "Copy the private invite to the clipboard.";
             case LeaveAction: return "Disconnect from this lobby.";
@@ -272,7 +286,8 @@ struct TitleMenu
     {
         if (i<0 || i>=rows()) return "";
         if (i==rows()-1) return page==Room || page==Home ? "Main menu" : "Back";
-        if (page==Home) return i==0 ? "Create lobby" : i==1 ? "Browse lobbies" : "Private rooms";
+        if (page==Home) return i==0 ? "Create lobby" : i==1 ? "Browse lobbies" : i==2 ? "Private rooms" : "Player settings";
+        if (page==Profile) return profile.label(i);
         if (page==Private) return i ? "Join with code" : "Create private room";
         if (page==Directory) return browser.label(i);
         if (page==Join) return i ? "Join room" : code.empty() && !waiting ? "Paste room code" : "Room code   ********";
@@ -412,8 +427,9 @@ struct TitleMenu
                 show(Directory);
                 browser.start(!i);
             }
-            else show(Private);
+            else show(i==2 ? Private : Profile);
         }
+        else if (page==Profile) profile.begin(i);
         else if (page==Private)
         {
             if (!i) return Create;
@@ -440,6 +456,7 @@ struct TitleMenu
         {
             switch (roomItem(i))
             {
+            case ProfileAction: show(Profile); break;
             case LeaveAction: return Leave;
             case CopyAction: return Copy;
             case RoleAction: return ToggleRole;

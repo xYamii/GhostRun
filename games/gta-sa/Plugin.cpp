@@ -604,11 +604,17 @@ ghost::front::Event menuEvent(BYTE* manager,ghost::TitleMenu& t,ghost::PauseMenu
     auto& row=pause ? pause->row : t.row;
     if (page.editor>=0 && (e.commit || e.back))
     {
+        if (page.profile)
+        {
+            t.profile.finishEdit(!e.back);
+            if (t.profile.editing()) return {row}; // Invalid entry. Keep the error visible.
+        }
         if (page.directory) t.browser.finishEdit(!e.back);
         if (page.missions) t.picker.finishEdit(!e.back);
         if (e.back) return {row};
     }
-    else if ((page.directory && editField(t.browser)) || (page.missions && editSearch(t,row)))
+    else if ((page.profile && editField(t.profile)) || (page.directory && editField(t.browser)) ||
+        (page.missions && editSearch(t,row)))
         return {row};
     row=e.row;
     if (page.directory)
@@ -660,7 +666,8 @@ void __fastcall titleProcess(BYTE* manager,void*)
         return;
     }
     activated=-1;
-    if (!custom && !frontInput.returningToRoot(screen==34 && manager[0x5C]))
+    const bool editingProfile=!custom && before==TitleMenu::Profile && editField(titleMenu.profile);
+    if (!custom && !editingProfile && !frontInput.returningToRoot(screen==34 && manager[0x5C]))
     {
         ScopedTitleScreen layout(before!=TitleMenu::Closed ? startScreen : nullptr,titleMenu);
         reinterpret_cast<NativeMenu>(0x57B440)(manager);
@@ -677,7 +684,7 @@ void __fastcall titleProcess(BYTE* manager,void*)
             action=titleMenu.solo() ? TitleMenu::Solo : titleMenu.canStart ? TitleMenu::Start : TitleMenu::None;
         else if (e.paste && before==TitleMenu::Join && !titleMenu.waiting) action=TitleMenu::Paste;
     }
-    else if (before!=TitleMenu::Closed)
+    else if (!editingProfile && before!=TitleMenu::Closed)
     {
         if (screen==34 && titleMenu.waiting) action=TitleMenu::Leave;
         else if (screen==34) titleMenu.back(); // Native Back row or Escape.
@@ -764,7 +771,9 @@ void __fastcall pauseProcess(BYTE* manager,void*)
         return;
     }
     activated=-1;
-    if (!custom && !frontInput.returningToRoot(screen==pauseScreen && manager[0x5C]))
+    const bool editingProfile=before && !custom && pauseMenu.page==PauseMenu::Profile &&
+        editField(pauseMenu.form.profile);
+    if (!custom && !editingProfile && !frontInput.returningToRoot(screen==pauseScreen && manager[0x5C]))
     {
         ScopedTitleScreen layout(before ? startScreen : nullptr,pauseMenu.rows(),pauseScreen,pauseSlot,pauseMenu.page==PauseMenu::Home ? 380 : 490,pauseMenu.groupBreak());
         reinterpret_cast<NativeMenu>(0x57B440)(manager);
@@ -811,7 +820,7 @@ void __fastcall pauseProcess(BYTE* manager,void*)
         command=pauseMenu.back();
         if (!pauseMenu.open()) selected=pauseSlot;
     }
-    else if (before && screen==1)
+    else if (before && !editingProfile && screen==1)
     {
         pauseMenu.row=selected-1;
         if (pauseMenu.page==PauseMenu::Directory) pauseMenu.form.browser.row=pauseMenu.row;
@@ -827,6 +836,7 @@ void __fastcall pauseProcess(BYTE* manager,void*)
         pauseMenu.show(PauseMenu::Closed);
         lanGame.menu.visible=false;
     }
+    if (pauseMenu.page==PauseMenu::Profile) lanGame.settingsFrame(moduleHandle,pauseMenu.form.profile);
     if (pauseMenu.page==PauseMenu::Directory)
     {
         if (lanGame.browseFrame(moduleHandle,pauseMenu.form.browser)) pauseMenu.show(PauseMenu::Home);

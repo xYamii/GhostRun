@@ -764,6 +764,15 @@ public:
         launch.pending=false;
         say(now,"Cannot load the selected slot 8.");
     }
+    void settingsFrame(HMODULE self,PlayerSettings& profile)
+    {
+        if (!profile.initialized())
+        {
+            wchar_t path[MAX_PATH]{};
+            profile.load(beside(self,L"GhostRunSA.ini",path) ? path : nullptr);
+        }
+        profile.applyNickname(me);
+    }
     bool browseFrame(HMODULE self,LobbyBrowser& browser)
     {
         if (!browser.open() || net.online() || pending) return false;
@@ -793,6 +802,7 @@ public:
     {
         try
         {
+            if (t.page==TitleMenu::Profile) settingsFrame(self,t.profile);
             if (t.page==TitleMenu::Directory)
             {
                 if (!browseFrame(self,t.browser))

@@ -50,7 +50,7 @@ struct Page
     using B=LobbyBrowser;
     Row rows[9]{};
     int back{},selected{},editor=-1;
-    bool lobby{},missions{},directory{},paged{},home{},grid{},players{};
+    bool lobby{},missions{},directory{},profile{},paged{},home{},grid{},players{};
     const T& form;
     const char* heading;
     const char* hint;
@@ -62,6 +62,7 @@ struct Page
         const bool setup=p ? p->page==P::Setup : t.page>=T::Setup;
         missions=setup && t.page==T::Picker;
         directory=p ? p->page==P::Directory : t.page==T::Directory;
+        profile=p ? p->page==P::Profile : t.page==T::Profile;
         const auto& b=t.browser;
         const bool list=directory && b.page==B::List;
         paged=(list && b.pages()>1) || (missions && t.picker.count>MissionPicker::pageSize);
@@ -69,7 +70,8 @@ struct Page
         home=p ? p->page==P::Home && !p->online && p->count>=4 : t.page==T::Home;
         players=p ? p->page==P::Players : t.page==T::Players;
         grid=lobby && back>=2;
-        if ((directory && b.editing()) || (missions && t.picker.editing())) editor=selected;
+        if ((directory && b.editing()) || (missions && t.picker.editing()) ||
+            (profile && t.profile.editing())) editor=selected;
         for (int i=0;i<=back;++i)
         {
             auto& r=rows[i];
@@ -89,12 +91,15 @@ struct Page
                 const float y=(missions || list || back>6) ? 101.f : back>4 ? 114.f : 128.f;
                 r.box={34,y+i*step,572,step-5};
             }
-            if (home)
+            if (profile) r.mark=Mark::Edit;
+            else if (home)
             {
                 if (i<2) r.mark=i ? Mark::List : Mark::Plus;
                 else if (strstr(line,"Private")) r.mark=Mark::Lock;
                 else r.mark=i==2 ? Mark::Flag : Mark::Next;
                 if (i<2) strcpy_s(r.value,i ? "Find a race" : "Host a race");
+                else if ((p && p->items[i]==P::ShowProfile) || (!p && i==3))
+                    strcpy_s(r.value,"Nickname / Relay");
             }
             else if (directory)
             {
