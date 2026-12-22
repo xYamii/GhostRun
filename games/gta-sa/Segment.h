@@ -201,6 +201,11 @@ struct Segment
     {
         if (activity==UniqueStunts && fullGoal()) { strcpy_s(text,stuntGoal); return; }
         if (activity==Trucking && last==1) { strcpy_s(text,"1 delivery"); return; }
+        if (activity==Tournament)
+        {
+            sprintf_s(text,"%u race%s",legs(),legs()==1 ? "" : "s");
+            return;
+        }
         const auto* unit=goals[activity].unit;
         // The other units all form the plural by adding 's'.
         sprintf_s(text,"%u %.*s",unsigned(last),int(strlen(unit))-int(last==1),unit);

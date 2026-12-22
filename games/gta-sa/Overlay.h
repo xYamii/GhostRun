@@ -200,7 +200,7 @@ if (main && main->page==MainMenu::Setup && view->segment && view->segment->visib
         else if (hud)
             panel.drawPanel(replay,now,player,vertices ? (depth ? "MESH" : "FLAT") :
                 ghost ? "WIRE" : "",network,race,fill,board,
-                panel.details ? equippedWeapon() : WeaponChoice{});
+                panel.details ? equippedWeapon() : WeaponChoice{},view ? view->list : nullptr);
         if (view && view->feed && !(main && main->open()))
             panel.drawFeed(*view->feed,now,int(port.Width),int(port.Height),hud,fill);
         if (view && view->countdown>=0 && !(main && main->open()))

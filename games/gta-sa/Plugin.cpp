@@ -69,7 +69,7 @@ void drawPlayback(DWORD now, const ghost::Sample& viewer, bool showHud)
         overlay.draw(device,replay,now,viewer,&shared,false,models);
     const bool visible = replay.pose(now,viewer.area,pose,&target);
     const ghost::MenuView view{&ui,&uiContext,&lanGame.menu,&lanGame.feed,&hotspots,&pointer,
-        afterFadeHook && lanGame.menu.selected.newGame() ? -1 : lanGame.countdown(now)};
+        afterFadeHook && lanGame.menu.selected.newGame() ? -1 : lanGame.countdown(now),lanGame.listProgress()};
     const bool shown=view.countdown>=0 || ui.open() || (lanGame.feed.results && lanGame.feed.shown);
     if ((!showHud && !visible && !shown) || !ghost::readAt(0xC97C28,0,device) || !device)
         return;

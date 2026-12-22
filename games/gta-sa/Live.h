@@ -939,6 +939,7 @@ class Live : private RoomFiles
     }
 public:
     Board standings;
+    mutable ListProgress progress;
     SegmentMenu menu;
     FinishFeed feed;
     StartGate gate;
@@ -1225,6 +1226,24 @@ public:
         stopRun(now,message);
     }
     BYTE currentLeg() const { return inSeries() ? series.leg : 0; }
+    // Races each seat has finished in the current list, the current one
+    // counting once its finish shows on the board. Null outside a list.
+    const ListProgress* listProgress() const
+    {
+        if (!inSeries()) return nullptr;
+        progress={};
+        progress.total=BYTE(series.plan.legs());
+        for (int slot=0;slot<capacity && slot<8;++slot)
+            for (unsigned leg=1;leg<=progress.total;++leg)
+                if (referee.time(leg,slot)) ++progress.done[slot];
+        for (unsigned i=0;i<standings.count;++i)
+        {
+            const auto& row=standings.rows[i];
+            if (row.slot<8 && row.progress.completed && !referee.time(series.leg,row.slot) &&
+                progress.done[row.slot]<progress.total) ++progress.done[row.slot];
+        }
+        return &progress;
+    }
     // Per-leg times of the current or last race list, kept for results.
     const RaceListReferee& raceList() const { return referee; }
     void restarting(DWORD now=GetTickCount())

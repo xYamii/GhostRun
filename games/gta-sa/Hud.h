@@ -11,6 +11,14 @@
 namespace ghost
 {
 
+// A race list's progress for the runner board: races finished per seat
+// out of the list's length, in place of the current leg's own goal.
+struct ListProgress
+{
+    BYTE total{};
+    BYTE done[8]{};
+};
+
 // What the overlay shows besides the HUD panel.
 struct MenuView
 {
@@ -21,7 +29,7 @@ struct MenuView
     Hotspots* spots{};
     const Pointer* pointer{};
     int countdown=-1;
-
+    const ListProgress* list{};
 };
 
 class Hud : public SharedHud
@@ -340,7 +348,7 @@ public:
     template<class Rect>
     void drawPanel(const Replay& replay,DWORD now,const Sample& player,const char* render,
                const char* network,const char* race,Rect rect,const Board* board=nullptr,
-               WeaponChoice equipped={})
+               WeaponChoice equipped={},const ListProgress* list=nullptr)
     {
         if (!normal.init(14) || !clock.init(17)) return;
         struct Row { const Font* font; const char* left; const char* right; DWORD color; };
@@ -405,11 +413,16 @@ public:
             // Widen the runner column for names, keeping the panel on screen.
             char whos[8][32]{};
             int whoWidth=normal.width("Runner");
+            const auto done=[&](unsigned i) {
+                return list && list->total ? unsigned(list->done[board->rows[i].slot&7]) :
+                    unsigned(board->rows[i].progress.completed);
+            };
+            const unsigned total=list && list->total ? list->total : board->route.count;
             for (unsigned i=0;i<board->count;++i)
             {
                 char name[16]{};
                 runnerLabel(board->names,board->rows[i].slot,name);
-                sprintf_s(whos[i],"%s  %u/%u",name,unsigned(board->rows[i].progress.completed),board->route.count);
+                sprintf_s(whos[i],"%s  %u/%u",name,done(i),total);
                 whoWidth=(std::max)(whoWidth,normal.width(whos[i]));
             }
             const int extra=(std::min)(52,(std::max)(0,27+whoWidth+10-96));
@@ -420,8 +433,7 @@ public:
                 char name[16]{};
                 runnerLabel(board->names,board->rows[i].slot,name);
                 for (int n=int(strlen(name));n>1 && 27+normal.width(whos[i])>tx-10;--n)
-                    sprintf_s(whos[i],"%.*s..  %u/%u",n-1,name,
-                        unsigned(board->rows[i].progress.completed),board->route.count);
+                    sprintf_s(whos[i],"%.*s..  %u/%u",n-1,name,done(i),total);
             }
             rect(16,top,w,28+20*board->count+(board->early ? 21 : 0),0xDB0D1621);
             normal.draw(27,top+12,"Runner",muted,rect);
