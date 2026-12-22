@@ -583,6 +583,7 @@ int main()
                 t.editor.draft=Segment::fresh(goal);
                 t.describeSetup();
                 assert(t.rows()==5 && strstr(t.label(0),"New Game") && strstr(t.label(2),"Goal"));
+                if (goal==UniqueStunts) assert(strstr(t.label(2),"69 completed, 70 found"));
                 t.adjust(0,1,true);
                 t.adjust(2,-1,false);
                 assert(t.editor.draft==Segment::fresh(goal) && t.activate(3)==TitleMenu::Publish);

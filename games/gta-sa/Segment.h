@@ -131,8 +131,10 @@ inline constexpr Goal goals[]={
     {"LS Courier","runs",4},{"Races and schools","win",BYTE(1+eventCount)},
     {"Paramedic","levels",12},{"All tags","tags",100},{"All snapshots","snapshots",50},
     {"All horseshoes","horseshoes",50},{"All oysters","oysters",50},
-    {"All collectibles","collectibles",250},{"69/70 Unique Stunts","jumps",69}
+    {"All collectibles","collectibles",250},{"69/70 Unique Stunts","jumps",70}
 };
+
+inline constexpr char stuntGoal[]="69 completed, 70 found";
 
 inline constexpr bool startsNewGame(BYTE activity)
 {

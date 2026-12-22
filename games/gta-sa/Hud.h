@@ -242,7 +242,8 @@ public:
             {
                 char goal[48]{};
                 const char* unit=goals[menu.draft.activity].unit;
-                if (menu.draft.last==1)
+                if (menu.draft.activity==UniqueStunts) strcpy_s(goal,stuntGoal);
+                else if (menu.draft.last==1)
                     sprintf_s(goal,"1 %s",menu.draft.activity==Trucking ? "delivery" :
                         menu.draft.activity==Taxi ? "fare" : menu.draft.activity==Courier ? "run" :
                         menu.draft.activity==RaceWin ? "win" : "level");
@@ -404,6 +405,8 @@ public:
                 else if (p.manual) strcpy_s(task,"Manual finish");
                 else if (p.completed==board->route.count)
                     strcpy_s(task,board->route.autoFinish ? "Finished" : "Finish now in F6");
+                else if (board->route.activity==UniqueStunts && p.completed==69)
+                    strcpy_s(task,"Find last jump");
                 else sprintf_s(task,"%s%s",p.active ? "" : "Next: ",board->route.steps[p.completed]->title);
                 if (p.completed || p.manual)
                     sprintf_s(split,"%02lu:%02lu.%03lu",p.split/60000,p.split/1000%60,p.split%1000);

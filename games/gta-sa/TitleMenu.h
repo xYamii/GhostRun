@@ -241,6 +241,7 @@ struct TitleMenu
         if (page!=Setup) return "Use left and right to change a value. Hold Shift for larger steps.";
         if (row==rows()-1) return "Return to the lobby.";
         const int field=setupItem(row);
+        if (editor.draft.activity==UniqueStunts) return "Land 69 jumps and discover all 70, in either order.";
         if (editor.draft.newGame()) return editor.draft.activity==AllCollectibles ?
             "100 tags, 50 snapshots, 50 horseshoes and 50 oysters." :
             "New Game starts at GO. The opening cutscene and skips count.";
@@ -411,6 +412,7 @@ struct TitleMenu
                 auto event=raceEvent(d.last);
                 sprintf_s(line[3],"Goal   %.32s",event ? event->title : "Any race win");
             }
+            else if (d.activity==UniqueStunts) sprintf_s(line[3],"Goal   %s",stuntGoal);
             else sprintf_s(line[3],"Goal   %d %s",d.last,goals[d.activity].unit);
             strcpy_s(line[5],d.activity ? "Loadout" : "Starting conditions");
             if (host && d.source==packSource)

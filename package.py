@@ -206,7 +206,8 @@ Taxi, Vigilante, Firefighter, Paramedic, LS Courier, collectible sets
 and 69/70 Unique Stunts use New Game. Start and Reset leave slot 8 and
 replay.rep alone. The opening cutscene counts from GO, including skips.
 All collectibles covers 100 tags and 50 each of snapshots, horseshoes
-and oysters. Unique stunts are separate. Trucking and races still use
+and oysters. For Unique Stunts, complete 69 jumps and discover all 70
+in either order. Trucking and races still use
 saves. Shift + Left / Right changes the V1 activity checkpoint.
 Choose Start or Finish, click Search and type a name or number. Click a
 match, or press Enter to browse and Enter to pick. Scroll to change pages.

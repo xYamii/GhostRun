@@ -86,10 +86,6 @@ inline bool collectible(BYTE id,int& count)
     case AllSnapshots: if (!activityStat(231,count)) return false; break;
     case AllHorseshoes: if (!activityStat(241,count)) return false; break;
     case AllOysters: if (!activityStat(243,count)) return false; break;
-    case UniqueStunts:
-        // New Game category is 69/70. Stat 145 counts completed jumps,
-        // whereas 144 can advance on a failed landing.
-        return activityStat(145,count) && count<=70;
     default: return false;
     }
     return count>=0 && count<=goals[id].maximum;
@@ -111,6 +107,15 @@ inline bool observeGoal(BYTE activity,Observation& out)
             if (!collectible(id,n)) return false;
             out.value+=n;
         }
+        return true;
+    }
+    if (activity==UniqueStunts)
+    {
+        // Steps 1-69 are landings. Step 70 requires discovering every
+        // jump, even if the remaining one was attempted before landing 69.
+        int found{},done{};
+        if (!activityStat(144,found) || !activityStat(145,done) || found>70 || done>found) return false;
+        out.value=done>=69 && found==70 ? 70 : done;
         return true;
     }
     if (activity>=AllTags) return collectible(activity,out.value);

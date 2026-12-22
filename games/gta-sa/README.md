@@ -598,10 +598,14 @@ route from a new game. Loading a save manually withdraws you from the run.
 | All horseshoes | 50 horseshoes |
 | All oysters | 50 oysters |
 | All collectibles | All four sets above, 250 total |
-| 69/70 Unique Stunts | 69 completed jumps, tracked separately from collectibles |
+| 69/70 Unique Stunts | Complete 69 jumps and discover all 70, in either order |
 | Taxi | 50 paid fares |
 | Vigilante, Firefighter, Paramedic | Complete level 12 of the selected activity |
 | LS Courier | Complete all four runs at Roboi's Food Mart in Los Santos |
+
+At 69 completed jumps, the HUD shows **Find last jump** if one is still
+undiscovered. Discovering it finishes the route even if the landing fails.
+If you discovered all 70 first, your 69th successful landing finishes the run.
 
 The courier score updates on mission completion. SF and LV Courier need
 their own unlocked saves and are outside this release.
