@@ -62,6 +62,8 @@ static void testActivityReads()
     {
         auto& passed=globals[id==Paramedic ? 1487 : id==Vigilante ? 1488 : 1489];
         auto& level=stats[(id==Paramedic ? 158 : id==Vigilante ? 157 : 159)-120];
+        level=3;
+        assert(observeGoal(id,obs) && obs.value==3);
         level=12;
         passed=id==Firefighter ? 1 : 0;
         assert(observeGoal(id,obs) && obs.value==11);
@@ -72,7 +74,26 @@ static void testActivityReads()
     strcpy_s(reinterpret_cast<char*>(script+8),8,"BCOUR");
     script[0xC4]=script[0xDC]=1;
     globals[1993]=globals[1994]=1;
-    assert(observe(activities[Courier],obs) && obs.active && observeGoal(Courier,obs) && !obs.value);
+    auto locals=reinterpret_cast<int*>(0xA48960);
+    locals[760]=locals[761]=locals[762]=3;
+    for (int other:{2,3})
+    {
+        locals[872]=other;
+        assert(observe(activities[Courier],obs) && obs.active && observeGoal(Courier,obs) && !obs.value);
+    }
+    locals[872]=1;
+    auto courier=Segment::fresh(Courier);
+    courier.last=2;
+    MissionTracker deliveries;
+    locals[761]=1;
+    assert(deliveries.tick(0,1,courier,Route(courier),0,true,false).completed==1);
+    locals[761]=2;
+    assert(deliveries.tick(50,1,courier,Route(courier),50,true,false).completed==2);
+    locals[761]=4;
+    assert(observeGoal(Courier,obs) && obs.value==3);
+    obs.active=false;
+    assert(observeGoal(Courier,obs) && !obs.value);
+    locals[760]=locals[761]=locals[762]=locals[872]=0;
     memset(script,0,0xE0);
     globals[1992]=1;
     assert(observe(activities[Courier],obs) && !obs.active && observeGoal(Courier,obs) && obs.value==4);
@@ -88,6 +109,10 @@ static void testActivityReads()
     stats[144-120]=69;
     auto pending=jumps.tick(100,2,stunts,stuntRoute,0,true,false,true);
     assert(pending.completed==69 && !pending.manual);
+    auto landings=stunts;
+    landings.last=69;
+    MissionTracker practiceJumps;
+    assert(practiceJumps.tick(100,1,landings,Route(landings),0,true,false).completed==Route(landings).count);
     stats[144-120]=70;
     auto finished=jumps.tick(150,2,stunts,stuntRoute,50,true,false);
     assert(finished.completed==70 && finished.split==50);
@@ -670,7 +695,9 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     const auto previousPlan=hostGame.menu.selected;
     menuStep(hostGame,host,TitleMenu::Edit);
     host.editor.draft=Segment::fresh(AllTags);
-    host.edited=true;
+    for (int j=0;j<9;++j) host.adjust(2,-1,true);
+    const auto tagGoal=host.editor.draft;
+    assert(tagGoal.last==10 && host.edited);
     menuStep(hostGame,host,TitleMenu::Publish);
     assert(hostGame.menu.confirmed && !hostGame.expectsLoad());
     for (int n=0;n<16;++n)
@@ -679,7 +706,8 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         menuStep(hostGame,host);
         menuStep(guestGame,guest,n==6 ? TitleMenu::ToggleReady : TitleMenu::None);
     }
-    assert(host.canStart && guest.ready && guestGame.menu.selected==Segment::fresh(AllTags));
+    assert(host.canStart && guest.ready && guestGame.menu.selected==tagGoal);
+    assert(strstr(guest.routeName,"Tags (10)") && strstr(host.segmentSummary,"Tags (10)"));
     assert(!guestGame.context(replay,true,false).canPrepare && !guestGame.expectsLoad());
     t+=50;
     menuStep(hostGame,host,TitleMenu::Start);
@@ -723,7 +751,7 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         step(guestGame,t,0);
     }
     assert(hostGame.gate.applied() && guestGame.gate.applied());
-    assert(hostGame.menu.selected==Segment::fresh(AllTags) && !hostGame.standings.rows[0].progress.completed);
+    assert(hostGame.menu.selected==tagGoal && guestGame.menu.selected==tagGoal && !hostGame.standings.rows[0].progress.completed);
     t+=50;
     step(hostGame,t,CmdReset);
     step(guestGame,t,0);
@@ -739,8 +767,9 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     t+=50;
     paused(hostGame,SegmentMenu::Menu);
     hostGame.menu.draft=Segment::fresh(Paramedic);
+    hostGame.menu.draft.last=5;
     paused(hostGame,SegmentMenu::Apply);
-    assert(hostGame.menu.selected==Segment::fresh(Paramedic) && hostGame.menu.confirmed);
+    assert(hostGame.menu.selected.activity==Paramedic && hostGame.menu.selected.last==5 && hostGame.menu.confirmed);
     paused(hostGame,SegmentMenu::Menu);
     assert(share::readNative(guestPath.c_str(),check) && check==replacement);
     puts("Two-player fresh launch, intro fade, reset and save rejection passed");

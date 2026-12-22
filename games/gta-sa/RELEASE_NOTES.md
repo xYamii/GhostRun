@@ -7,10 +7,10 @@
   Taxi, Paramedic, Vigilante, Firefighter and LS Courier start on New Game.
 - Start and Reset work from the lobby without touching slot 8 or replay.rep.
   The clock includes the intro from GO, even if you skip to CJ's house.
-- Unique Stunts requires 69 successful jumps and all 70 discovered in
+- The default Unique Stunts goal requires 69 successful jumps and all 70 discovered in
   either order. The HUD shows **Find last jump** when only discovery remains.
-- Emergency missions finish on level 12 success. LS Courier finishes on
-  completion of the Los Santos shop's fourth run.
+- Adjust **Goal** before sharing a route. Emergency missions default to
+  level 12 and LS Courier defaults to four completed runs.
 - Use the same build on all PCs. The existing relay, save packs, Trucking
   and race routes stay compatible. SF and LV Courier are deferred.
 

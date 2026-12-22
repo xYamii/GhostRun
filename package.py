@@ -136,7 +136,8 @@ and press F10 during gameplay. When alone, you can skip F9.
 Main menu lobby
 Choose GhostRun at the bottom right to create or join a room before loading.
 Only join trusted rooms. Published files download automatically.
-For a New Game activity choose Segment setup > Route > Share route.
+For a New Game activity choose Segment setup > Route, adjust Goal with
+Left / Right (Shift for 10), then select Share route.
 For a save-based segment, select a save and route, then Share save.
 Personal slots include your current replay.rep if present.
 For V1, choose Route and Start. The +REP marker means a built-in F3 replay
@@ -206,9 +207,9 @@ Taxi, Vigilante, Firefighter, Paramedic, LS Courier, collectible sets
 and 69/70 Unique Stunts use New Game. Start and Reset leave slot 8 and
 replay.rep alone. The opening cutscene counts from GO, including skips.
 All collectibles covers 100 tags and 50 each of snapshots, horseshoes
-and oysters. For Unique Stunts, complete 69 jumps and discover all 70
-in either order. Trucking and races still use
-saves. Shift + Left / Right changes the V1 activity checkpoint.
+and oysters. The full Unique Stunts goal needs 69 completed and all 70
+found in either order. Shorter goals count successful jumps. Trucking
+and races still use saves. Shift + Left / Right changes the V1 checkpoint.
 Choose Start or Finish, click Search and type a name or number. Click a
 match, or press Enter to browse and Enter to pick. Scroll to change pages.
 More settings includes Story splits and starting conditions.

@@ -166,6 +166,31 @@ struct Segment
     {
         return startsNewGame(id) ? Segment{1,goals[id].maximum,0,id} : Segment{};
     }
+    bool fullGoal() const { return last==goals[activity].maximum; }
+    const char* activityName() const
+    {
+        if (!fullGoal())
+        {
+            switch (activity)
+            {
+            case AllTags: return "Tags";
+            case AllSnapshots: return "Snapshots";
+            case AllHorseshoes: return "Horseshoes";
+            case AllOysters: return "Oysters";
+            case AllCollectibles: return "Collectibles";
+            case UniqueStunts: return "Unique Stunts";
+            }
+        }
+        return goals[activity].name;
+    }
+    void goalLabel(char (&text)[48]) const
+    {
+        if (activity==UniqueStunts && fullGoal()) { strcpy_s(text,stuntGoal); return; }
+        if (activity==Trucking && last==1) { strcpy_s(text,"1 delivery"); return; }
+        const auto* unit=goals[activity].unit;
+        // The other units all form the plural by adding 's'.
+        sprintf_s(text,"%u %.*s",unsigned(last),int(strlen(unit))-int(last==1),unit);
+    }
     StoryOrder story() const { return order.count ? order : StoryOrder::range(first,last); }
     bool valid() const
     {
@@ -174,7 +199,7 @@ struct Segment
             activity>=std::size(goals) || satchel>1 || (source>7 && source!=packSource) ||
             reserved[0] || reserved[1] || reserved[2] || (!source && hash!=SaveHash{})) return false;
         if (startsNewGame(activity)) return newGame() && !satchel && !source &&
-            !settings.custom() && last==goals[activity].maximum;
+            !settings.custom() && last && last<=goals[activity].maximum;
         if (activity) return !satchel && first>=2 && first<=109 && last && last<=goals[activity].maximum;
         if (!first) return !last && !satchel;
         return first>=2 && last>=first && last<=109;
@@ -502,7 +527,7 @@ struct SegmentMenu
     // Rows shown but not selectable in the current draft.
     bool skipped(int f) const
     {
-        return hidden(f) || (draft.newGame() && f!=0) || (f==1 && draft.source && draft.order.count) ||
+        return hidden(f) || (f==1 && draft.source && draft.order.count) ||
             (f==2 && draft.order.count) || (f==orderField && !hasOrder());
     }
 

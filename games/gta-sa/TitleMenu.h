@@ -241,10 +241,15 @@ struct TitleMenu
         if (page!=Setup) return "Use left and right to change a value. Hold Shift for larger steps.";
         if (row==rows()-1) return "Return to the lobby.";
         const int field=setupItem(row);
-        if (editor.draft.activity==UniqueStunts) return "Land 69 jumps and discover all 70, in either order.";
-        if (editor.draft.newGame()) return editor.draft.activity==AllCollectibles ?
-            "100 tags, 50 snapshots, 50 horseshoes and 50 oysters." :
-            "New Game starts at GO. The opening cutscene and skips count.";
+        if (editor.draft.newGame())
+        {
+            if (field==3) return "Left / right changes the goal. Hold Shift for steps of 10.";
+            if (editor.draft.activity==UniqueStunts) return editor.draft.fullGoal() ?
+                "Land 69 jumps and discover all 70, in either order." : "Only successfully landed jumps count.";
+            if (editor.draft.activity==AllCollectibles)
+                return "Tags, snapshots, horseshoes and oysters count in any order.";
+            return "New Game starts at GO. The opening cutscene and skips count.";
+        }
         if (field==8) return editor.draft.activity ? "Adjust health, armour and weapons." : "Edit split order, health, armour and weapons.";
         if (field==2 || (field==3 && !editor.draft.activity))
             return editor.skipped(field-1) ? "Custom splits control this field. Use More settings to reset the order." :
@@ -397,7 +402,7 @@ struct TitleMenu
                 editor.v1Label(text);
                 sprintf_s(line[0],"Save   %s",text);
             }
-            sprintf_s(line[1],"Route   %s",d.satchel ? "Satchel" : goals[d.activity].name);
+            sprintf_s(line[1],"Route   %s",d.satchel ? "Satchel" : d.activityName());
             auto checkpoint=[&](int i,BYTE id){
                 sprintf_s(line[i],"%s   %03d   %.28s",i==2 ? "Start" : "Finish",id,checkpointName(d,id));
             };
@@ -412,8 +417,12 @@ struct TitleMenu
                 auto event=raceEvent(d.last);
                 sprintf_s(line[3],"Goal   %.32s",event ? event->title : "Any race win");
             }
-            else if (d.activity==UniqueStunts) sprintf_s(line[3],"Goal   %s",stuntGoal);
-            else sprintf_s(line[3],"Goal   %d %s",d.last,goals[d.activity].unit);
+            else
+            {
+                char goal[48]{};
+                d.goalLabel(goal);
+                sprintf_s(line[3],"Goal   %s",goal);
+            }
             strcpy_s(line[5],d.activity ? "Loadout" : "Starting conditions");
             if (host && d.source==packSource)
                 strcpy_s(line[6],editor.packed() && editor.packed()->reference ? "Ghost   Packed" : "Ghost   None");

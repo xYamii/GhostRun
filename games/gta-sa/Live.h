@@ -523,11 +523,13 @@ class Live : private RoomFiles
         sprintf_s(t.playerSummary,"Players   %d/8   %.30s%s",t.players,preview,t.players>2 ? "..." : "");
         const auto& plan=menu.selected;
         if (!plan.first) strcpy_s(t.routeName,"Free roam");
+        else if (plan.newGame() && !plan.fullGoal())
+            sprintf_s(t.routeName,"%s (%u)",plan.activityName(),unsigned(plan.last));
         else if (plan.activity || plan.order.count) strcpy_s(t.routeName,goals[plan.activity].name);
         else sprintf_s(t.routeName,"%.34s  -  %.34s",checkpointName(plan,plan.first),checkpointName(plan,plan.last));
         const char* action=host ? "Segment setup" : "View segment";
         if (!plan.first) strcpy_s(t.segmentSummary,action);
-        else if (plan.activity) sprintf_s(t.segmentSummary,"%s   %.24s",action,goals[plan.activity].name);
+        else if (plan.activity) sprintf_s(t.segmentSummary,"%s   %.24s",action,t.routeName);
         else if (plan.order.count) sprintf_s(t.segmentSummary,"%s   %d splits",action,plan.order.count);
         else sprintf_s(t.segmentSummary,"%s   %03d - %03d",action,plan.first,plan.last);
         // For an automatic start the host starts with F10 instead of voting.

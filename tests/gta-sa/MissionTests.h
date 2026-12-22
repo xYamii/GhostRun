@@ -341,8 +341,18 @@ inline void testMissions()
         assert(!bad.valid());
         bad=goal; bad.settings.health=50;
         assert(!bad.valid());
-        bad=goal; --bad.last;
+        bad=goal; bad.last=0;
         assert(!bad.valid());
+        bad=goal; ++bad.last;
+        assert(!bad.valid());
+        goal.last=2;
+        Route shorter(goal);
+        assert(goal.valid() && shorter.count==2 && shorter.autoFinish);
+        t.begin(9,goal,shorter);
+        t.ingest(shorter,{"",false,{},1},70);
+        assert(t.current().completed==1 && t.current().split==70);
+        t.ingest(shorter,{"",false,{},3},90);
+        assert(t.current().completed==2 && t.current().split==90);
     }
     Segment race{25,1,0,RaceWin};
     Route tournament(race);

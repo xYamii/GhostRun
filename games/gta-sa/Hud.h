@@ -216,7 +216,7 @@ public:
             }
             if (!i)
             {
-                label(row,menu.draft.activity ? goals[menu.draft.activity].name :
+                label(row,menu.draft.activity ? menu.draft.activityName() :
                     menu.draft.satchel ? "Satchel" : "Main",white,84);
                 continue;
             }
@@ -241,13 +241,7 @@ public:
             if (i==2 && menu.draft.activity)
             {
                 char goal[48]{};
-                const char* unit=goals[menu.draft.activity].unit;
-                if (menu.draft.activity==UniqueStunts) strcpy_s(goal,stuntGoal);
-                else if (menu.draft.last==1)
-                    sprintf_s(goal,"1 %s",menu.draft.activity==Trucking ? "delivery" :
-                        menu.draft.activity==Taxi ? "fare" : menu.draft.activity==Courier ? "run" :
-                        menu.draft.activity==RaceWin ? "win" : "level");
-                else sprintf_s(goal,"%u %s",unsigned(menu.draft.last),unit);
+                menu.draft.goalLabel(goal);
                 label(row,goal,white,84);
                 continue;
             }

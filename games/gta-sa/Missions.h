@@ -138,7 +138,21 @@ inline bool observeGoal(BYTE activity,Observation& out)
         if (!activityStat(stat,level)) return false;
         out.value=(std::min)(level,11);
     }
-    else out.value=0;
+    else
+    {
+        // BCOUR local 872 identifies the shop (1 = LS). Only read the
+        // completed returns while BCOUR owns the mission locals. The
+        // fourth run still needs the LS completion flag above.
+        out.value=0;
+        if (out.active)
+        {
+            int shop{},returns{};
+            if (!readAt(0xA48960,4*872,shop)) return false;
+            if (shop!=1) return true;
+            if (!readAt(0xA48960,4*761,returns) || returns<0 || returns>4) return false;
+            out.value=(std::min)(returns,3);
+        }
+    }
     return true;
 }
 

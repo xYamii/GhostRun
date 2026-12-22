@@ -136,7 +136,9 @@ inline void testSegments()
     host.update(SegmentMenu::Down|SegmentMenu::Right,0,false,{});
     host.update(SegmentMenu::Right,0,false,{});
     assert(host.draft==Segment::fresh(Taxi) && !host.draft.source && host.draft.valid());
-    host.update(SegmentMenu::Down|SegmentMenu::Right|SegmentMenu::Fast,0,false,{});
+    host.update(SegmentMenu::Down|SegmentMenu::Left|SegmentMenu::Fast,0,false,{});
+    assert(host.field==2 && host.draft.last==40 && host.draft.valid());
+    host.update(SegmentMenu::Up|SegmentMenu::Right,0,false,{});
     assert(host.field==0 && host.draft==Segment::fresh(Vigilante));
     host.update(SegmentMenu::Right,0,false,{});
     host.update(SegmentMenu::Right,0,false,{});

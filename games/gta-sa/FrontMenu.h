@@ -139,7 +139,7 @@ struct Page
                 {
                     const bool search=t.page==T::Setup && (f==2 || f==3) && !t.editor.draft.activity;
                     r.disabled=(!t.host && !(t.page==T::OrderPage && !i)) ||
-                        (t.page==T::Setup && t.editor.draft.newGame() && f!=1) ||
+                        (t.page==T::Setup && t.editor.draft.newGame() && f==0) ||
                         (search && t.editor.skipped(f-1)) ||
                         (t.page==T::Advanced && t.editor.draft.source==packSource);
                     r.arrows=!r.disabled;

@@ -579,9 +579,11 @@ Under **Route**, Satchel uses alternate San Fierro saves for V1 checkpoints
 
 ### New Game routes
 
-In a solo or multiplayer lobby, open **Segment setup**, change **Route**
-with the arrows, then choose **Share route**. Check **Start** shows
-**New Game**. The goal is fixed. No pack, replay or slot 8 is required.
+In a solo or multiplayer lobby, open **Segment setup** and choose a **Route**.
+The host can change **Goal** with the arrows before choosing **Share route**.
+Hold **Shift** to change the goal by 10. The minimum is 1 and each route
+defaults to its full target below. **Reset** keeps your chosen goal.
+**Start** stays on **New Game**. No pack, replay or slot 8 is required.
 The host can stay in **Host only** mode while the runners play.
 
 When everyone is ready, start the run. GTA begins a new game on each
@@ -591,7 +593,7 @@ Skipping to CJ's house on Grove Street is fine. GhostRun never waits for a
 specific spawn, mission or cutscene ending. **Reset** starts the same
 route from a new game. Loading a save manually withdraws you from the run.
 
-| Route | Finish |
+| Route | Default finish |
 | --- | --- |
 | All tags | 100 sprayed tags |
 | All snapshots | 50 snapshots |
@@ -603,11 +605,15 @@ route from a new game. Loading a save manually withdraws you from the run.
 | Vigilante, Firefighter, Paramedic | Complete level 12 of the selected activity |
 | LS Courier | Complete all four runs at Roboi's Food Mart in Los Santos |
 
-At 69 completed jumps, the HUD shows **Find last jump** if one is still
+A shorter collectibles goal counts any mix of the four sets. Shorter
+Unique Stunts goals count successful landings alone, including a custom
+goal of 69. Select **69 completed, 70 found** for the full category.
+
+On the full route, at 69 completed jumps the HUD shows **Find last jump** if one is still
 undiscovered. Discovering it finishes the route even if the landing fails.
 If you discovered all 70 first, your 69th successful landing finishes the run.
 
-The courier score updates on mission completion. SF and LV Courier need
+LS Courier counts completed returns to the shop. SF and LV Courier need
 their own unlocked saves and are outside this release.
 
 ### Save-based activities
