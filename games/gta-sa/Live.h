@@ -1076,6 +1076,12 @@ public:
     void newGameFrame(DWORD now)
     {
         if (!awaitingNewGame()) return;
+        // GTA creates CJ while the frontend is still closing. Code pause
+        // would block the very update that dismisses it and clears user
+        // pause. Take the hold at the first world tick after both clear.
+        BYTE menuActive{},userPause{};
+        if (!readAt(0xBA67A4,0,menuActive) || menuActive ||
+            !readAt(0xB7CB49,0,userPause) || userPause) return;
         if (!canLoad() || !(launch.plan==menu.selected)) { loadFailed(now); return; }
         launch.dispatched=false;
         grid.hold(now,menu.selected);

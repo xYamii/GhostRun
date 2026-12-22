@@ -128,7 +128,8 @@ void __cdecl updateGameTimer()
     if (lanGame.awaitingNewGame())
     {
         // CGame::Process can advance the intro even while the screen is black.
-        // Wait only for a sampleable player, never a particular spawn or fade.
+        // A sampleable player can predate frontend teardown. newGameFrame
+        // checks the menu state too, without depending on a particular spawn.
         ghost::Sample player{};
         if (ghost::sample(0xB7CD98,player)) lanGame.newGameFrame(now);
     }

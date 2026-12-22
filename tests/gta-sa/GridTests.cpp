@@ -957,6 +957,19 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         if (!fromTitle) hostGame.restarting(t+1);
         t+=100;
         fade=255.f;
+        // GTA creates CJ before CGame::Process has closed the frontend.
+        // Freezing at this point prevents both flags from ever clearing.
+        auto& menuActive=*reinterpret_cast<BYTE*>(0xBA67A4);
+        auto& userPause=*reinterpret_cast<BYTE*>(0xB7CB49);
+        menuActive=userPause=1;
+        for (int n=0;n<4;++n,t+=1050)
+        {
+            hostGame.newGameFrame(t);
+            assert(!hostGame.frozen(t) && hostGame.awaitingNewGame());
+            if (n==1) menuActive=0;
+            if (n==2) { menuActive=1; userPause=0; }
+        }
+        menuActive=userPause=0;
         hostGame.newGameFrame(t);
         const auto start=t;
         for (int n=0;n<80;++n,t+=50)
