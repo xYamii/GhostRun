@@ -32,8 +32,11 @@ CODE_PAUSE = 0xB7CB48
 USER_PAUSE = 0xB7CB49
 FADE = 0xB6FC24             # float, 255 = fully faded
 
-# Globals named in RACE_TOURNAMENTS.md plus RACES_WON[0..26].
-WATCHED_GLOBALS = [121, 352, 2209] + list(range(2300, 2327))
+# Globals named in RACE_TOURNAMENTS.md and research/phase1-findings.md:
+# driving school (86), story strand (593), mission lock (409), the
+# tournament marker gate (1398), the race deadline (6960) and RACES_WON.
+WATCHED_GLOBALS = [86, 121, 352, 409, 593, 1398, 2209, 6960] + list(range(2300, 2327))
+RACE_STATE_LOCAL = 49       # CPRACE L49, see phase1-findings.md
 
 PROCESS_VM_READ = 0x0010
 PROCESS_QUERY_INFORMATION = 0x0400
@@ -99,8 +102,10 @@ def threads(r):
         return out
     for i in range(SCRIPT_SLOTS):
         s = raw[i * SCRIPT_SIZE:(i + 1) * SCRIPT_SIZE]
-        if s[0xC4] and s[0xDC]:
-            out.add(s[8:16].split(b"\0")[0].decode("ascii", "replace"))
+        # Every active thread. TRACE is not a mission: mark missions with *.
+        if s[0xC4]:
+            name = s[8:16].split(b"\0")[0].decode("ascii", "replace")
+            out.add(name + ("*" if s[0xDC] else ""))
     return out
 
 
@@ -171,10 +176,12 @@ def main():
                 emit("FLAGS", f"menu={flags[0]!r} code_pause={flags[1]!r} user_pause={flags[2]!r} fade={flags[3]}")
                 prev_flags = flags
             # Mission locals only mean something while a mission script runs.
-            if "cprace" in {n.lower() for n in t}:
+            if "cprace*" in {n.lower() for n in t}:
                 raw = r.read(MISSION_LOCALS, 4 * LOCAL_COUNT)
                 if raw:
                     cur = [int.from_bytes(raw[4*i:4*i+4], "little", signed=True) for i in range(LOCAL_COUNT)]
+                    if prev_locals is None or cur[RACE_STATE_LOCAL] != prev_locals[RACE_STATE_LOCAL]:
+                        emit("STATE", f"L49={cur[RACE_STATE_LOCAL]}")
                     if prev_locals is None:
                         emit("LOCALS0", " ".join(f"{i}={v}" for i, v in enumerate(cur) if v))
                     else:

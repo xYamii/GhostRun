@@ -150,6 +150,77 @@ static void testActivityReads()
 }
 
 // The room file loads on a worker thread. Cancelling drops the job.
+// Race tournaments phase 1 (static evidence, research/phase1-findings.md):
+// CPRACE's L49 finish for the selected course only, once per attempt.
+static void testTournamentReads()
+{
+    auto script=reinterpret_cast<BYTE*>(0xA8B430);
+    auto globals=reinterpret_cast<int*>(0xA49960);
+    auto locals=reinterpret_cast<int*>(0xA48960);
+    const auto plan=Segment::tournamentFrom(Segment{2,1},Segment::playlist({1,22}));
+    const Route road(plan,0), air(plan,1);
+    assert(routeCourse(road)==1 && routeCourse(air)==22);
+    Observation obs{};
+    assert(observeTournament(1,obs) && !obs.active && obs.value==-1);
+    strcpy_s(reinterpret_cast<char*>(script+8),8,"CPRACE");
+    script[0xC4]=script[0xDC]=1;
+    globals[121]=1; globals[2209]=0; globals[352]=1; locals[49]=5;
+    assert(observeTournament(1,obs) && obs.active && obs.value==5);
+    // Another course, venue or a non-tournament caller is not this attempt.
+    globals[352]=2;
+    assert(observeTournament(1,obs) && !obs.active && obs.value==-1);
+    globals[352]=1; globals[2209]=1;
+    assert(observeTournament(1,obs) && !obs.active);
+    globals[2209]=0; globals[121]=0;
+    assert(observeTournament(1,obs) && !obs.active);
+    globals[121]=1;
+
+    MissionTracker t;
+    DWORD now=1000;
+    auto tick=[&](int state,LONG elapsed,bool manual=false) {
+        locals[49]=state;
+        now+=50;
+        return t.tick(now,7,plan,road,elapsed,true,false,manual);
+    };
+    // A results screen left over from before this attempt never counts.
+    assert(!tick(14,0).completed);
+    assert(!tick(7,10).completed && tick(7,20).active);
+    assert(!tick(11,100).completed);
+    // Manual finish is never offered for a race list leg.
+    assert(!tick(12,200,true).manual);
+    // Repeat wins and lower places reach 13 the same way: no global needed.
+    globals[2301]=1;
+    auto done=tick(13,4321);
+    assert(done.completed==1 && done.split==4321 && !done.manual);
+    assert(tick(14,5000).split==4321);
+    // Missing the one-tick crossing still finishes at results.
+    MissionTracker late;
+    locals[49]=11; late.tick(now+=50,8,plan,road,100,true,false);
+    locals[49]=14;
+    assert(late.tick(now+=50,8,plan,road,180,true,false).completed==1);
+    // A wreck or abort ends CPRACE without 13: a failure, never a finish.
+    MissionTracker wreck;
+    locals[49]=11; wreck.tick(now+=50,9,plan,road,100,true,false);
+    script[0xC4]=0;
+    auto failed=wreck.tick(now+=50,9,plan,road,150,true,false);
+    assert(!failed.completed && failed.failures==1);
+    // A local retry forgets the racing state seen before the reload.
+    script[0xC4]=1;
+    locals[49]=11; wreck.tick(now+=50,9,plan,road,200,true,false);
+    wreck.retry(220);
+    locals[49]=13;
+    assert(!wreck.tick(now+=50,9,plan,road,240,true,false).completed);
+    // Air course: the same state machine on its own course and venue.
+    MissionTracker plane;
+    globals[2209]=3; globals[352]=22;
+    locals[49]=12; plane.tick(now+=50,10,plan,air,100,true,false);
+    locals[49]=13;
+    assert(plane.tick(now+=50,10,plan,air,900,true,false).completed==1);
+    memset(script,0,0xE0);
+    globals[121]=globals[2209]=globals[352]=globals[2301]=locals[49]=0;
+    puts("Tournament CPRACE finish reads passed");
+}
+
 static void testConfigJob()
 {
     wchar_t dir[MAX_PATH]{};
@@ -1064,6 +1135,7 @@ int main()
         return 1;
     }
     testActivityReads();
+    testTournamentReads();
     testConfigJob();
     testDoors();
     wchar_t path[MAX_PATH]{};

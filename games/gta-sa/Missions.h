@@ -226,6 +226,38 @@ inline bool observe(const Mission& expected, Observation& out)
     }
 }
 
+// Native tournament state, from the static read of mission 35 in
+// research/phase1-findings.md. NOT YET CONFIRMED LIVE. TRACE sets G121 = 1
+// and the venue G2209; G352 is the course; CPRACE keeps its state in L49:
+// 2 accepted, 3-6 setup, 7-10 countdown, 11-12 racing, 13 the player's
+// final-lap crossing at any place, 14 results.
+namespace native
+{
+constexpr unsigned tournamentMode=121, tournamentGroup=2209, tournamentCourse=352, raceState=49;
+enum : int { Countdown=7, LastCount=10, Racing=11, Crossing=12, Finished=13, Results=14 };
+}
+// value is L49 while CPRACE runs this course from the tournament menu,
+// else -1. active only counts an attempt at this course.
+inline bool observeTournament(int course,Observation& out)
+{
+    out={};
+    if (!observe(activities[Tournament],out)) return false;
+    out.value=-1;
+    const auto* c=tournament::course(course);
+    if (!out.active || !c) { out.active=false; return true; }
+    int mode{},group{},selected{},state{};
+    if (!readAt(0xA49960,4*native::tournamentMode,mode) || !readAt(0xA49960,4*native::tournamentGroup,group) ||
+        !readAt(0xA49960,4*native::tournamentCourse,selected) || !readAt(0xA48960,4*native::raceState,state))
+        return false;
+    if (mode==1 && group==c->venue && selected==course && state>=1 && state<=native::Results) out.value=state;
+    out.active=out.value>=0;
+    return true;
+}
+inline int routeCourse(const Route& route)
+{
+    return route.activity==Tournament && route.event ? int(route.event->flag)-2300 : -1;
+}
+
 using Progress=RaceProgress<maxProgress>;
 using SplitLog=SplitHistory<maxProgress>;
 using Board=Standings<Route,maxProgress>;
@@ -243,6 +275,9 @@ class MissionTracker
     char previous[9]{}, script[9]{};
     Progress side{};
     int initial{};
+    // A tournament finish needs a racing state seen in this attempt, so a
+    // stale results screen or an earlier attempt never counts.
+    bool raceSeen{};
     // Strand counters at the first observation of this race.
     bool strandBase{};
     std::array<int,missionCount> strandStart{};
@@ -284,9 +319,14 @@ class MissionTracker
             value=initial==0 && obs.value>0 ? 1 : 0;
         else if (activity==RaceWin)
             value=side.active && changed && raceWin(obs.pass) ? 1 : 0;
-        // Phase 1 of RACE_TOURNAMENTS.md must first capture a per-attempt
-        // CPRACE finish. A pass key or first-win global is not enough.
-        else if (activity==Tournament) value=0;
+        // The player's own final-lap crossing (13), or results (14) if the
+        // one-tick crossing state fell between polls. Never the pass key or
+        // the first-win global, which a repeat or lower place leaves alone.
+        else if (activity==Tournament)
+        {
+            if (obs.value==native::Racing || obs.value==native::Crossing) raceSeen=true;
+            value=raceSeen && (obs.value==native::Finished || obs.value==native::Results) ? 1 : 0;
+        }
         if (value>side.completed)
         {
             side.completed=BYTE((std::min)(int(route.count),value));
@@ -319,7 +359,7 @@ public:
             const auto& step=*route.steps[race.passedCount()];
             if (!step.event()) race.leave(step.checkpoint,false,elapsed);
         }
-        baseline=strandBase=false;
+        baseline=strandBase=raceSeen=false;
         early=flagStep=side.active=0;
         flagBefore=-1;
         previous[0]=script[0]=0;
@@ -409,9 +449,10 @@ public:
         {
             lastPoll=now;
             Observation obs{};
-            if ((route.activity>=AllTags || observe(*route.steps[p.completed],obs)) && observeGoal(route.activity,obs) &&
-                (route.activity || observeStrands(route,obs)))
-                ingest(route,obs,DWORD(elapsed));
+            const bool read=route.activity==Tournament ? observeTournament(routeCourse(route),obs) :
+                ((route.activity>=AllTags && route.activity<=UniqueStunts) || observe(*route.steps[p.completed],obs)) &&
+                observeGoal(route.activity,obs) && (route.activity || observeStrands(route,obs));
+            if (read) ingest(route,obs,DWORD(elapsed));
         }
         const auto after=current();
         if (manual && !native && !after.manual &&

@@ -634,7 +634,9 @@ class Live : private RoomFiles
         // native race preparation have separate deadlines.
         DWORD prepared{};
     } launch;
-    static constexpr DWORD loadTimeout=30000, preparationTimeout=60000;
+    // Until automatic launch exists the runner drives to the venue marker
+    // and picks the course, so preparation allows three minutes.
+    static constexpr DWORD loadTimeout=30000, preparationTimeout=180000;
     // A race list (RACE_TOURNAMENTS.md): one fixed set of runners and seat
     // identities for every leg. It survives releaseStart() and each leg's
     // feed.begin(). Every leg reloads the same verified slot 8 in a fresh
@@ -1319,7 +1321,11 @@ public:
         if (launch.mask && inSeries())
         {
             const auto* course=tournament::course(series.plan.leg(series.leg-1));
-            sprintf_s(downloadLine,"Race %u/%u   %.24s",unsigned(series.leg),series.plan.legs(),course ? course->name : "");
+            // Longest: "Race 25/25   " + 18 + "   Air marker" = 44 of 47.
+            const bool drive=courseToPrepare()>=0 && course;
+            sprintf_s(downloadLine,"Race %u/%u   %.18s%s%s%s",unsigned(series.leg),series.plan.legs(),
+                course ? course->name : "",drive ? "   " : "",drive ? tournament::venueShort[course->venue] : "",
+                drive ? " marker" : "");
             return downloadLine;
         }
         if (launch.mask) return "Loading segment. Waiting for all runners.";
@@ -1621,8 +1627,18 @@ public:
                 (menu.selected.newGame() || (readAt(0xB6FC24,0,fade) && fade==0.f));
             // A verified runner can visit the pause menu without losing
             // the grid hold. Never complete a fade or grant weapons here.
+            // A race list leg arms on the native countdown of the selected
+            // course (L49 7-10). From then on the grid hold freezes it until
+            // the shared GO. Unverified live: see research/phase1-findings.md.
+            if (!native)
+                if (const int course=courseToPrepare(); course>=0)
+                {
+                    Observation race{};
+                    if (observeTournament(course,race) && race.value>=native::Countdown &&
+                        race.value<=native::LastCount) courseArmed(series.leg);
+                }
             const bool arrived=grid.update(now,menu.selected,menu.confirmed,
-                clear || (grid.held() && (paused || courseToPrepare()>=0)));
+                clear || (grid.held() && (paused || inSeries())));
 
             if (!net.online())
             {

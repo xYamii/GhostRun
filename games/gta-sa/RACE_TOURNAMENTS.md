@@ -37,9 +37,18 @@ start and detect a finish even on a previously won course.
   runners in a fresh epoch. Stop and a lost runner come first and keep
   partial times. The HUD shows `1/3   Waiting for 2 runners   Next up …`
   after a finish. The end notice shows races finished and the total.
-- **Still open** — phase 1 (the adapter behind `courseToPrepare` /
-  `courseArmed`, GO hold, a tracker finish for `Tournament` legs, and
-  re-arming after a local retry), a per-leg results page, vehicle and
+- **Phase 1, first cut (static evidence only)** — from
+  [research/phase1-findings.md](research/phase1-findings.md).
+  `observeTournament` reads CPRACE's L49 only when G121 = 1, G2209 is
+  the venue and G352 is the course. A leg finishes on 13, or on 14 if
+  the one-tick 13 fell between polls, after 11/12 was seen in that
+  attempt. A place, repeat win or first-win global plays no part. Arming
+  is passive: the runner drives to the marker and picks the course. The
+  leg arms on L49 7–10, and the grid hold then freezes the countdown
+  until shared GO. Preparation allows 180 s.
+- **Still open** — live confirmation of every L49 state above, automatic
+  launch (marker staging and menu confirm), the exact hold point and the
+  skew of the native countdown after GO, a per-leg results page, vehicle and
   distance per course, native map textures, and a Live-level multi-PC
   simulation in GridTests.
 
