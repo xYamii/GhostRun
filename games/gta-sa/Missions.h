@@ -12,9 +12,23 @@ inline constexpr Mission activities[]={
     {123,"FIRETRU","","Firefighter levels"},{117,"TRUCK","","Truck deliveries"},
     {131,"BCOUR","","LS Courier"},{13,"CPRACE","","Tournament win"},
     {122,"AMBULAN","","Paramedic levels"},{0,"","","Tags"},{0,"","","Snapshots"},
-    {0,"","","Horseshoes"},{0,"","","Oysters"},{0,"","","Collectibles"},{0,"","","Unique stunts"}
+    {0,"","","Horseshoes"},{0,"","","Oysters"},{0,"","","Collectibles"},{0,"","","Unique stunts"},
+    {13,"CPRACE","","Race tournament"}
 };
 static_assert(std::size(activities)==std::size(goals));
+
+// One CPRACE step per native course. $RACES_WON[n] ($2300+n) only rises on
+// a first win, so it cannot finish a tournament leg by itself.
+inline const Mission* tournamentStep(int id)
+{
+    static const auto table=[] {
+        std::array<Mission,tournament::courseCount> t{};
+        for (BYTE i=0;i<tournament::courseCount;++i)
+            t[i]={1,"CPRACE","",tournament::courses[i].name,WORD(2300+i),Step::Counter};
+        return t;
+    }();
+    return tournament::course(id) ? &table[id] : nullptr;
+}
 
 constexpr unsigned maxProgress=goals[AllCollectibles].maximum;
 static_assert(maxProgress>=missionCount);
@@ -26,15 +40,20 @@ struct Route
     BYTE activity{};
     const Mission* event{};     // one race, stadium event or school
     Route()=default;
+    // Tournament legs have no manual finish: only the verified native
+    // finish may advance the shared list.
     bool allowsManual() const { return !autoFinish || activity==RaceWin; }
     bool showSplits() const { return !activity; }
-    explicit Route(Segment segment)
+    // A tournament route is one step: the given leg of the race list.
+    explicit Route(Segment segment,unsigned leg=0)
     {
         if (!segment.valid() || !segment.first) return;
+        if (segment.activity==Tournament && leg>=segment.legs()) return;
         if (segment.activity)
         {
             activity=segment.activity;
-            event=activity==RaceWin ? raceEvent(segment.last) : nullptr;
+            event=activity==RaceWin ? raceEvent(segment.last) :
+                activity==Tournament ? tournamentStep(segment.leg(leg)) : nullptr;
             count=activity==RaceWin ? 1 : segment.last;
             std::fill_n(steps,count,event ? event : &activities[activity]);
             autoFinish=true;
@@ -95,7 +114,7 @@ inline bool collectible(BYTE id,int& count)
 // level can start long before success, and the script can exit between polls.
 inline bool observeGoal(BYTE activity,Observation& out)
 {
-    if (!activity || activity==RaceWin) return true;
+    if (!activity || activity==RaceWin || activity==Tournament) return true;
     if (activity==Taxi || activity==Trucking)
         return activityStat(activity==Taxi ? 150 : 161,out.value);
     if (activity==AllCollectibles)
@@ -265,6 +284,9 @@ class MissionTracker
             value=initial==0 && obs.value>0 ? 1 : 0;
         else if (activity==RaceWin)
             value=side.active && changed && raceWin(obs.pass) ? 1 : 0;
+        // Phase 1 of RACE_TOURNAMENTS.md must first capture a per-attempt
+        // CPRACE finish. A pass key or first-win global is not enough.
+        else if (activity==Tournament) value=0;
         if (value>side.completed)
         {
             side.completed=BYTE((std::min)(int(route.count),value));

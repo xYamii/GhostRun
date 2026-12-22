@@ -85,14 +85,15 @@ public:
             constexpr int page=12, height=462;
             rect(x,y,w,height,0xF10D1621);
             rect(x,y,2,height,mint);
-            clock.draw(x+14,y+18,"Mission order",white,rect);
+            const bool races=menu.tournament();
+            clock.draw(x+14,y+18,races ? "Race list" : "Mission order",white,rect);
             right(18,"Backspace   Back",muted);
             spot(x+w-14-normal.width("Backspace   Back"),y+8,normal.width("Backspace   Back"),21,Hotspots::Keys,0,KeyBack);
             rect(x+14,y+35,w-28,1,0xFF2D4351);
-            const auto list=menu.draft.story();
+            const auto list=races ? menu.draft.order : menu.draft.story();
             char where[48]{};
             sprintf_s(where,"%d of %u",list.count ? menu.step+1 : 0,unsigned(list.count));
-            label(53,menu.draft.order.count ? "Custom splits" : "Story order",mint);
+            label(53,races ? "Races in order" : menu.draft.order.count ? "Custom splits" : "Story order",mint);
             right(53,where,muted);
             const int start=std::clamp(menu.step-page/2,0,(std::max)(0,int(list.count)-page));
             if (!list.count) label(84,"No automatic splits in this range.",muted);
@@ -105,14 +106,21 @@ public:
                 if (focus) focusBar(row,accent);
                 char n[12]{},id[12]{};
                 sprintf_s(n,"%02d",i+1);
-                sprintf_s(id,"%03u",unsigned(list.ids[i]));
+                const auto* race=races ? tournament::course(list.ids[i]-1) : nullptr;
+                if (race) strcpy_s(id,tournament::venueShort[race->venue]);
+                else sprintf_s(id,"%03u",unsigned(list.ids[i]));
                 label(row,n,focus ? accent : muted);
-                label(row,storyMission(list.ids[i])->title,white,47);
+                label(row,race ? race->name : races ? "Unknown race" : storyMission(list.ids[i])->title,white,47);
                 right(row,focus && grabbed ? "Moving" : id,focus && grabbed ? amber : muted);
             }
             rect(x+14,y+331,w-28,1,0xFF2D4351);
             const auto warning=menu.orderWarning();
-            label(348,warning ? warning : !Route(menu.draft).autoFinish ?
+            tournament::Preview art{};
+            char preview[48]{};
+            if (races && list.count && tournament::preview(list.ids[menu.step]-1,art))
+                sprintf_s(preview,"%s  %s   Preview unavailable",art.dictionary,art.texture);
+            if (races) label(348,preview,muted);
+            else label(348,warning ? warning : !Route(menu.draft).autoFinish ?
                 "Range ends manually. Edits use timed splits." :
                 "Only steps with an automatic split appear here.",warning ? amber : muted);
             if (edit && grabbed)
@@ -130,7 +138,8 @@ public:
                 bx=button(bx,y+376,"Add after",Hotspots::Keys,0,KeyInsert,rect);
                 button(bx,y+376,"Remove",Hotspots::Keys,0,KeyDelete,rect);
                 label(404,"Enter   Move     Left / Right   Change     Shift   x10",muted);
-                label(424,"Insert   Add after     Delete   Remove",muted);
+                label(424,races ? "Insert   Add copy     Delete   Remove     Ctrl+Del   Only this" :
+                    "Insert   Add after     Delete   Remove",muted);
             }
             else label(374,"Up / Down   Review     Shift   Jump 10",white);
             label(447,edit ? "Back to setup, then Enter there to apply." :
@@ -179,14 +188,21 @@ public:
             }
             auto rightOf=[&](const char* text,DWORD color) { label(row,text,color,edge-normal.width(text)); };
             const DWORD name=menu.skipped(i) ? 0xFF6E808C : focus ? mint : muted;
-            label(row,i==2 && menu.draft.activity ? "Goal" :
+            label(row,i==SegmentMenu::orderField && menu.tournament() ? "Races" :
+                i==2 && menu.draft.activity ? "Goal" :
                 i==2 && menu.draft.order.count ? "Splits" : labels[i],name);
             if (i==SegmentMenu::orderField)
             {
                 if (!menu.hasOrder()) { label(row,"Story routes only",0xFF6E808C,84); continue; }
                 char text[48]{};
                 const auto list=menu.draft.story();
-                if (menu.draft.order.count) sprintf_s(text,"Custom   %u splits",unsigned(list.count));
+                if (menu.tournament())
+                {
+                    const auto* first=tournament::course(menu.draft.leg(0));
+                    sprintf_s(text,"%u   %.30s%s",menu.draft.legs(),first ? first->name : "",
+                        menu.draft.legs()>1 ? " ..." : "");
+                }
+                else if (menu.draft.order.count) sprintf_s(text,"Custom   %u splits",unsigned(list.count));
                 else sprintf_s(text,"Story   %u splits",unsigned(list.count));
                 label(row,text,white,84);
                 if (focus) rightOf(edit ? "Enter   Edit" : "Enter   View",mint);
@@ -289,6 +305,7 @@ public:
         const char* order=menu.draft.order.count ? menu.orderWarning() : nullptr;
         label(bottom+35,
             menu.draft.newGame() ? "New Game   Opening cutscene and skips count." :
+            f==SegmentMenu::orderField && menu.tournament() ? (edit ? "Enter   Edit the race list" : "Enter   See every race") :
             f==SegmentMenu::orderField && menu.hasOrder() ? (edit && menu.draft.order.count ?
                 "Enter   Edit order     Delete   Back to story order" : "Enter   See every split in order") :
             edit && f==SegmentMenu::sourceField && menu.draft.activity && !menu.draft.source ?
@@ -298,6 +315,7 @@ public:
             edit && f==8 ? "Choose a preset or edit the five slots below." :
             order ? order :
             menu.draft.activity==RaceWin ? "First win splits. Repeat wins use Finish now in F6." :
+            menu.tournament() ? "Races run back to back. Automatic launch is in development." :
             menu.draft.first && !Route(menu.draft).autoFinish ? "Use Finish now in F6 during the race." :
             menu.online ? "Start settings apply at GO." :
             "Offline settings apply after loading slot 8.",order && !(f==SegmentMenu::orderField) ? amber : muted);

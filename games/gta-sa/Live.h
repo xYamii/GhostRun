@@ -805,7 +805,10 @@ public:
         if (!profile.initialized())
         {
             wchar_t path[MAX_PATH]{};
-            profile.load(beside(self,L"GhostRunSA.ini",path) ? path : nullptr);
+            const bool found=beside(self,L"GhostRunSA.ini",path);
+            profile.load(found ? path : nullptr);
+            // Development only until the native launch and finish are verified.
+            tournamentsEnabled=found && GetPrivateProfileIntW(L"Development",L"RaceTournaments",0,path)==1;
         }
         profile.applyNickname(me);
     }
@@ -1218,7 +1221,12 @@ public:
         c.hud=hud;
         c.details=details;
         const auto& s=menu.selected;
-        if (s.order.count) sprintf_s(c.segment,"%u custom splits",unsigned(s.order.count));
+        if (s.activity==Tournament)
+        {
+            const auto* first=tournament::course(s.leg(0));
+            sprintf_s(c.segment,"%u %s   %.24s",s.legs(),s.legs()==1 ? "race" : "races",first ? first->name : "");
+        }
+        else if (s.order.count) sprintf_s(c.segment,"%u custom splits",unsigned(s.order.count));
         else if (s.activity==RaceWin)
         {
             const auto* event=raceEvent(s.last);
@@ -1517,7 +1525,8 @@ public:
             if (menu.selected.first)
             {
                 char range[16];
-                if (menu.selected.order.count) sprintf_s(range," %u SPLITS",unsigned(menu.selected.order.count));
+                if (menu.selected.activity==Tournament) sprintf_s(range," %u RACES",menu.selected.legs());
+                else if (menu.selected.order.count) sprintf_s(range," %u SPLITS",unsigned(menu.selected.order.count));
                 else if (menu.selected.activity) sprintf_s(range," GOAL %u",unsigned(menu.selected.last));
                 else sprintf_s(range," %03u-%03u",unsigned(menu.selected.first),unsigned(menu.selected.last));
                 strcat_s(status,range);

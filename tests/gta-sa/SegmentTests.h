@@ -97,9 +97,149 @@ inline void testOrderMenu()
     puts("Story order editor and guest review passed");
 }
 
+// Race tournaments (RACE_TOURNAMENTS.md phase 2): catalogue, race list
+// encoding, per-leg routes, the list editor and setup identity.
+inline void testTournaments()
+{
+    using namespace ghost;
+    namespace t=tournament;
+    t::Preview art{};
+    for (int id=0;id<t::courseCount;++id)
+    {
+        assert(t::course(id) && t::course(id)->id==id && t::preview(id,art));
+        assert(art.dictionary[6]=='1'+id/6 && art.texture[4]=='0'+id/10 && art.texture[5]=='0'+id%10);
+        // Air races are the airport venue. The legacy goal names the same race.
+        assert(t::air(id)==(t::course(id)->venue==t::Airport));
+        if (const int legacy=t::course(id)->legacy; legacy>=0)
+        {
+            const auto& event=raceEvents[legacy];
+            assert(!strncmp(event.title,t::course(id)->name,strlen(t::course(id)->name)));
+            assert(event.flag==2300+id && tournamentStep(id)->flag==event.flag);
+        }
+        assert(!strcmp(tournamentStep(id)->title,t::course(id)->name));
+    }
+    assert(t::course(0)->legacy<0 && t::course(7)->legacy<0 && t::course(8)->legacy<0);
+    assert(!t::course(-1) && !t::course(25) && !t::preview(25,art) && !tournamentStep(26));
+    // Venue boundaries differ from dictionary boundaries.
+    assert(t::preview(5,art) && !strcmp(art.dictionary,"LD_RCE1") && !strcmp(art.texture,"race05"));
+    assert(t::preview(6,art) && !strcmp(art.dictionary,"LD_RCE2"));
+    assert(t::preview(23,art) && !strcmp(art.dictionary,"LD_RCE4"));
+    assert(t::preview(24,art) && !strcmp(art.dictionary,"LD_RCE5") && !strcmp(art.texture,"race24"));
+    assert(t::cycle(24,1,false)==0 && t::cycle(0,-1,false)==24);
+    assert(t::cycle(3,1,true)==9 && t::cycle(3,-1,true)==0 && t::cycle(0,-1,true)==19 && t::cycle(19,1,true)==0);
+    char text[48]{};
+    t::label(16,text);
+    assert(!strcmp(text,"LV   Dam Rider"));
+
+    // IDs travel as n + 1 so zero stays padding.
+    const auto plan=Segment::tournamentFrom(Segment{2,1},Segment::playlist({0,24}));
+    assert(plan.valid() && plan.legs()==2 && plan.leg(0)==0 && plan.leg(1)==24 && plan.leg(2)==-1);
+    assert(plan.order.ids[0]==1 && plan.order.ids[1]==25 && !plan.order.ids[2]);
+    assert(!plan.newGame() && !startsNewGame(Tournament) && !plan.story().count && plan.ordered());
+    auto custom=plan;
+    custom.source=3;
+    custom.hash[0]=1;
+    assert(custom.valid());
+    StoryOrder full;
+    for (auto& id:full.ids) if (full.count<t::maxLegs) id=2, ++full.count;
+    assert(Segment::tournamentFrom(Segment{2,1},full).valid());
+    auto bad=Segment::tournamentFrom(Segment{2,1},full);
+    bad.order.ids[25]=2; bad.order.count=26;
+    assert(!bad.valid());
+    for (auto mutate:{+[](Segment& s){ s.order.ids[1]=0; },+[](Segment& s){ s.order.ids[1]=26; },
+                      +[](Segment& s){ s.order.ids[2]=1; },+[](Segment& s){ s.order={}; },
+                      +[](Segment& s){ s.last=2; },+[](Segment& s){ s.satchel=1; },
+                      +[](Segment& s){ s.first=1; },+[](Segment& s){ s.activity=Story; },
+                      +[](Segment& s){ s.activity=RaceWin; }})
+    {
+        auto broken=plan;
+        mutate(broken);
+        assert(!broken.valid());
+    }
+
+    // One step per leg, no manual finish, and no finish from the first-win
+    // global or a pass key until phase 1 verifies a per-attempt event.
+    const Route first(plan,0), last(plan,1), beyond(plan,2), whole(plan);
+    assert(first.count==1 && first.event==tournamentStep(0) && first.steps[0]==first.event);
+    assert(last.event->flag==2324 && !beyond.count && whole.event==first.event);
+    assert(first.autoFinish && !first.allowsManual() && !first.showSplits());
+    MissionTracker tracker;
+    tracker.begin(1,plan,first);
+    tracker.ingest(first,{"",true,{},0},10);
+    tracker.ingest(first,{"RACE00",false,{},1},20);
+    assert(!tracker.current().completed && tracker.current().failures==1);
+
+    // Setup identity covers the list and its order.
+    const auto swapped=Segment::tournamentFrom(Segment{2,1},Segment::playlist({24,0}));
+    assert(lan::setupId(plan)!=lan::setupId(swapped) && lan::setupId(plan)==lan::setupId(plan));
+    assert(lan::setupId(plan)!=lan::setupId(Segment::tournamentFrom(Segment{2,1},Segment::playlist({0,24,24}))));
+
+    // The host only sees the mode with the development switch.
+    using M=SegmentMenu;
+    tournamentsEnabled=false;
+    M host;
+    host.update(M::Menu,0,false,{});
+    host.field=0;
+    host.update(M::Left,0,false,{});
+    assert(host.draft.activity==UniqueStunts);
+    tournamentsEnabled=true;
+    host={};
+    host.update(M::Menu,0,false,{});
+    host.field=0;
+    host.update(M::Left,0,false,{});
+    assert(host.draft.activity==Tournament && host.draft.valid() && host.draft.legs()==1 && host.draft.leg(0)==1);
+    assert(host.hidden(1) && host.hidden(2) && !host.hidden(M::orderField) && host.hasOrder());
+    // Outside the editor, Delete never clears a race list.
+    host.field=M::orderField;
+    host.update(M::Remove,0,false,{});
+    assert(host.draft.legs()==1);
+    auto key=[&](unsigned k) { host.update(k,0,false,{}); assert(host.draft.valid()); };
+    key(M::Order);
+    assert(host.editingOrder);
+    key(M::Right);
+    assert(host.draft.leg(0)==2);
+    key(M::Insert);
+    key(M::Right|M::Fast);
+    assert(host.draft.legs()==2 && host.step==1 && host.draft.leg(1)==9);
+    key(M::Up|M::Ctrl);
+    assert(host.draft.leg(0)==9 && host.draft.leg(1)==2 && !host.step);
+    key(M::Left|M::Fast);
+    assert(host.draft.leg(0)==0);
+    key(M::Left|M::Fast);
+    assert(host.draft.leg(0)==19);
+    for (int i=0;i<30;++i) key(M::Insert);
+    assert(host.draft.legs()==t::maxLegs && host.step==23);
+    key(M::Remove);
+    assert(host.draft.legs()==24 && host.step==23);
+    key(M::Remove|M::Ctrl);
+    assert(host.draft.legs()==1 && host.draft.leg(0)==2 && !host.step);
+    key(M::Remove);
+    assert(host.draft.legs()==1);
+    key(M::Order);
+    assert(!host.editingOrder && host.field==M::orderField);
+    const auto shared=host.draft;
+    // Leaving the mode clears the list, even once it is disabled again.
+    tournamentsEnabled=false;
+    host.field=0;
+    key(M::Right);
+    assert(host.draft.activity==Story && !host.draft.order.count && host.draft.last==host.draft.first);
+
+    // A guest reviews the host's list but cannot change it.
+    M guest;
+    guest.update(M::Menu,1,false,shared);
+    assert(guest.draft==shared && guest.field==M::orderField && !guest.hidden(guest.field));
+    guest.update(M::Order,1,false,shared);
+    guest.update(M::Right,1,false,shared);
+    guest.update(M::Insert,1,false,shared);
+    guest.update(M::Remove|M::Ctrl,1,false,shared);
+    assert(guest.editingOrder && guest.draft==shared);
+    puts("Race tournament catalogue, lists and editor passed");
+}
+
 inline void testSegments()
 {
     testOrderMenu();
+    testTournaments();
     using namespace ghost;
     using namespace ghost::saves;
     SegmentMenu menu;

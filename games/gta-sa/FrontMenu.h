@@ -132,7 +132,7 @@ struct Page
             {
                 const auto f=t.setupItem(i);
                 if (t.page==T::Setup && f==7) r.mark=Mark::Play;
-                else if ((t.page==T::Setup && f==8) || (t.page==T::Advanced && f!=6))
+                else if ((t.page==T::Setup && (f==8 || (f==3 && t.editor.tournament()))) || (t.page==T::Advanced && f!=6))
                     r.mark=Mark::Next;
                 else if (t.page==T::OrderPage && i>=2) r.mark=Mark::Next;
                 else

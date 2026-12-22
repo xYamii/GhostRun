@@ -173,6 +173,7 @@ struct TitleMenu
         else if (page==Setup) { show(Room); row=racing && !host ? 0 : 1; }
         else if (page==Picker) { show(Setup); row=picker.field; }
         else if (page==Advanced) { show(Setup); row=editor.draft.activity ? 3 : 4; }
+        else if (page==OrderPage && editor.tournament()) { show(Setup); row=2; }
         else if (page==ConditionsPage || page==OrderPage)
         {
             const int previous=page==OrderPage || editor.draft.activity ? 0 : 1;
@@ -223,7 +224,7 @@ struct TitleMenu
         if (page==Picker) return picker.field==2 ? "Start mission" : "Finish mission";
         if (page==Advanced) return "More settings";
         if (page==ConditionsPage) return "Loadout";
-        if (page==OrderPage) return "Story splits";
+        if (page==OrderPage) return editor.tournament() ? "Race list" : "Story splits";
         return page==Players ? "Players" : page==Room ? "Lobby" : "GhostRun";
     }
     const char* setupHint() const
@@ -237,6 +238,17 @@ struct TitleMenu
             return "Choose a recorded ghost with left and right.";
         }
         if (page==OrderPage && editor.orderWarning()) return editor.orderWarning();
+        if (page==OrderPage && editor.tournament())
+        {
+            static char hint[96];
+            tournament::Preview art{};
+            const auto list=editor.draft.order;
+            const int id=list.count ? list.ids[(std::min)(editor.step,int(list.count)-1)]-1 : -1;
+            if (!tournament::preview(id,art)) return "Preview unavailable.";
+            sprintf_s(hint,"%s   Preview %s %s unavailable.",tournament::venueNames[tournament::courses[id].venue],
+                art.dictionary,art.texture);
+            return hint;
+        }
         if (!host) return "The host chooses the segment and starting conditions.";
         if (page!=Setup) return "Use left and right to change a value. Hold Shift for larger steps.";
         if (row==rows()-1) return "Return to the lobby.";
@@ -251,6 +263,7 @@ struct TitleMenu
             return "New Game starts at GO. The opening cutscene and skips count.";
         }
         if (field==8) return editor.draft.activity ? "Adjust health, armour and weapons." : "Edit split order, health, armour and weapons.";
+        if (field==3 && editor.tournament()) return "Press Enter to build the race list.";
         if (field==2 || (field==3 && !editor.draft.activity))
             return editor.skipped(field-1) ? "Custom splits control this field. Use More settings to reset the order." :
                 "Press Enter to search by mission name or number.";
@@ -330,6 +343,7 @@ struct TitleMenu
         if (page==Setup && i==8) { show(Advanced); return; }
         if (page==Advanced && i==5) { show(ConditionsPage); return; }
         if (page==Advanced && i==4 && editor.hasOrder()) { editor.step=0; show(OrderPage); return; }
+        if (page==Setup && i==3 && editor.tournament()) { editor.step=0; show(OrderPage); return; }
         if (page==OrderPage && !i) { editor.updateOrder(flags,direction,0); return; }
         if (page==OrderPage && i==7) { back(); return; }
         if (!host) return;
@@ -379,6 +393,18 @@ struct TitleMenu
                 else sprintf_s(line[3+i],"Weapon %d   Original",i+1);
             }
         }
+        else if (page==OrderPage && editor.tournament())
+        {
+            const auto& list=d.order;
+            if (editor.step>=list.count) editor.step=0;
+            char race[48]{};
+            tournament::label(list.count ? list.ids[editor.step]-1 : -1,race);
+            sprintf_s(line[0],"Race   %d of %d",list.count ? editor.step+1 : 0,list.count);
+            sprintf_s(line[1],"Course   %.32s",race);
+            strcpy_s(line[2],"Move earlier"); strcpy_s(line[3],"Move later");
+            strcpy_s(line[4],"Add to list"); strcpy_s(line[5],"Remove race");
+            strcpy_s(line[6],"Race only this"); strcpy_s(line[7],"Done");
+        }
         else if (page==OrderPage)
         {
             const auto list=d.story();
@@ -411,6 +437,11 @@ struct TitleMenu
                 checkpoint(2,d.first);
                 checkpoint(3,d.last);
                 strcpy_s(line[4],d.order.count ? "Custom splits" : "Story splits");
+            }
+            else if (d.activity==Tournament)
+            {
+                const auto* first=tournament::course(d.leg(0));
+                sprintf_s(line[3],"Races   %u   %.24s%s",d.legs(),first ? first->name : "",d.legs()>1 ? " ..." : "");
             }
             else if (d.activity==RaceWin)
             {

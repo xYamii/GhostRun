@@ -581,6 +581,7 @@ int main()
         assert(t.page==TitleMenu::Setup);
         for (BYTE goal=Taxi;goal<std::size(goals);++goal)
         {
+            if (goal==Tournament) continue; // a race list, tested below
             if (startsNewGame(goal))
             {
                 t.editor.draft=Segment::fresh(goal);
@@ -626,6 +627,41 @@ int main()
             assert(t.page==TitleMenu::Setup && t.row==3 && t.activate(4)==TitleMenu::Publish);
             t.host=false;
             assert(t.rows()==5 && !strcmp(t.label(4),"Back"));
+            t.host=true;
+        }
+        {
+            // The Races row opens the race list editor for hosts and guests.
+            t.editor.draft=Segment::tournamentFrom(Segment{2,1},Segment::playlist({1,16,24}));
+            t.describeSetup();
+            assert(t.rows()==6 && strstr(t.label(2),"Races   3   Little Loop"));
+            assert(front::Page(t).rows[2].mark==front::Mark::Next);
+            t.activate(2);
+            assert(t.page==TitleMenu::OrderPage && !strcmp(t.heading(),"Race list"));
+            t.describeSetup();
+            assert(!strcmp(t.label(0),"Race   1 of 3") && strstr(t.label(1),"LS   Little Loop"));
+            assert(strstr(t.setupHint(),"LD_RCE1 race01"));
+            t.adjust(1,1,false);
+            assert(t.editor.draft.leg(0)==2);
+            t.adjust(1,1,true);
+            assert(t.editor.draft.leg(0)==9 && t.editor.draft.valid());
+            t.activate(4);
+            assert(t.editor.draft.legs()==4 && t.editor.draft.leg(1)==9 && t.editor.step==1);
+            t.activate(3);
+            assert(t.editor.draft.leg(2)==9 && t.editor.draft.leg(1)==16 && t.editor.step==2);
+            t.activate(6);
+            assert(t.editor.draft.legs()==1 && t.editor.draft.leg(0)==9 && t.editor.draft.valid());
+            t.activate(5);
+            assert(t.editor.draft.legs()==1);
+            t.back();
+            assert(t.page==TitleMenu::Setup && t.row==2);
+            t.host=false;
+            t.activate(2);
+            assert(t.page==TitleMenu::OrderPage && strstr(t.setupHint(),"San Fierro"));
+            const auto seen=t.editor.draft;
+            t.adjust(1,1,false);
+            t.activate(4);
+            assert(t.editor.draft==seen);
+            t.back();
             t.host=true;
         }
         t.editor={};
