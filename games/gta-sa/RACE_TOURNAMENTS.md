@@ -16,9 +16,21 @@ start and detect a finish even on a previously won course.
   only), catalogue in `setupId`, protocol 27, tests.
 - **Hidden behind** `[Development] RaceTournaments=1` in GhostRunSA.ini until
   phase 1 lands. Tournament legs never finish yet and have no manual finish.
-- **Still open** — phase 1 (launcher, GO hold, per-attempt finish), vehicle
-  and distance per course, native map textures in FrontNative.h, title
-  pause-menu preview, phases 3 and 4 (per-leg epoch, roster, advance).
+- **Done (phase 3)** — the one-based leg rides in progress `reserved[0]`
+  (validated in `lan::valid`, stripped by `lan::Track`). `Live::Series`
+  fixes the runners and seat names at the first launch and survives
+  `releaseStart()`. Each leg reloads slot 8 in a fresh epoch. Later legs
+  load only original runners. The barrier requires every runner to echo
+  the leg after `courseArmed`. Load (30 s) and preparation (60 s) have
+  separate deadlines. The core lobby takes a fixed roster, so watchers
+  never vote, block or cancel. A runner gone past 30 s, or a seat with
+  a different name, stops the list. The world runs while
+  `courseToPrepare()` names a course, and holds once armed.
+  `Plugin.cpp:830` already opens the frontend for an automatic load.
+- **Still open** — phase 1 (the adapter behind `courseToPrepare` /
+  `courseArmed`, GO hold, per-attempt finish), phase 4 (advance after all
+  finish, per-leg results, HUD "Next up"), vehicle and distance per course,
+  native map textures, and a Live-level multi-PC simulation in GridTests.
 
 ## What players will do
 

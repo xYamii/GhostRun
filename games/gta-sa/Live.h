@@ -161,6 +161,7 @@ class Live : private RoomFiles
         if (!canChangeRole()) return;
         hostOnly=!hostOnly;
         launch={};
+        series={};
         lobby.withdraw(0);
         grid={};
         gate={};
@@ -174,6 +175,7 @@ class Live : private RoomFiles
         retryRound=0;
         editingSetup=hostOnly=mayLaunch=finishPending=false;
         launch={};
+        series={};
         if (pending)
         {
             // Cancel while connecting drops the lookup.
@@ -594,7 +596,54 @@ class Live : private RoomFiles
         DWORD since{},epoch{};
         Segment plan{};
         bool pending{},dispatched{},freshWorld{},failed{},stopped{};
+        // When this PC's world first held for a race list leg. Loading and
+        // native race preparation have separate deadlines.
+        DWORD prepared{};
     } launch;
+    static constexpr DWORD loadTimeout=30000, preparationTimeout=60000;
+    // A race list (RACE_TOURNAMENTS.md): one fixed set of runners and seat
+    // identities for every leg. It survives releaseStart() and each leg's
+    // feed.begin(). Every leg reloads the same verified slot 8 in a fresh
+    // load epoch. Stop, a new setup or leaving the room ends it.
+    struct Series
+    {
+        Segment plan{};
+        BYTE leg{};          // one-based leg being prepared or raced, 0 idle
+        BYTE runners{};      // organizer excluded
+        RunnerName seats[capacity]{};
+        bool active() const { return leg!=0; }
+    } series;
+    // The leg whose native grid this PC verified, held just before GO.
+    BYTE armedLeg{};
+    char seriesLine[64]{};
+    bool listSelected() const { return menu.selected.activity==Tournament; }
+    bool inSeries() const { return series.active() && series.plan==menu.selected; }
+    // Hosts report the current leg; runners echo it once their grid is armed.
+    BYTE reportedLeg() const
+    {
+        if (!inSeries()) return 0;
+        return !net.slot || armedLeg==series.leg ? series.leg : 0;
+    }
+    void beginSeries(BYTE mask,BYTE leg)
+    {
+        series={menu.selected,leg,mask};
+        for (int i=0;i<capacity;++i)
+            if (mask & (1<<i)) series.seats[i]=i==net.slot ? me : net.tracks[i].current.name;
+    }
+    // A series runner whose seat stayed empty past the grace period, or was
+    // taken by someone else, cannot continue: a replacement never inherits it.
+    int lostRunner(DWORD now) const
+    {
+        if (net.slot || !inSeries()) return -1;
+        for (int i=1;i<capacity;++i)
+        {
+            if (!(series.runners & (1<<i))) continue;
+            const auto& t=net.tracks[i];
+            if (!t.stamp || now-t.arrived>=loadTimeout) return i;
+            if (t.active(now) && t.current.name!=series.seats[i]) return i;
+        }
+        return -1;
+    }
 
     void releaseStart()
     {
@@ -604,12 +653,14 @@ class Live : private RoomFiles
         loadingWeapons=false;
         tracker={};
         haveState=false;
+        armedLeg=0;
         lobby.withdraw(net.slot);
     }
     void stopRun(DWORD now,const char* message)
     {
         releaseStart();
         launch={};
+        series={};
         launch.stopped=true;
         say(now,message);
     }
@@ -643,7 +694,7 @@ class Live : private RoomFiles
     bool needsLoad(DWORD now,bool title) const
     {
         if (!menu.selected.first) return false;
-        if (menu.selected.newGame() || (!hostOnly && (title || !grid.held()))) return true;
+        if (menu.selected.newGame() || listSelected() || (!hostOnly && (title || !grid.held()))) return true;
         for (int i=1;i<capacity;++i)
         {
             const auto& peer=net.tracks[i];
@@ -678,26 +729,53 @@ class Live : private RoomFiles
         }
         else if (state.loadMask && (state.loadMask & (1<<net.slot)) && launch.epoch!=clock.epoch)
         {
-            // A late join or reassigned seat must never trigger a load.
-            if (!(lobby.isReady() || (lobby.participants() & (1<<net.slot))) ||
-                !canLoad() || !(clock.segment==menu.selected) || clock.setup!=setupId(menu.selected) ||
-                !clock.files.same(net.publication.offer)) return;
+            // A late join or reassigned seat must never trigger a load. A
+            // later leg of a race list loads only its original runners.
+            const BYTE leg=net.tracks[0].leg;
+            const bool list=clock.segment.activity==Tournament;
+            const bool member=list && leg>1 ?
+                inSeries() && (series.runners & (1<<net.slot)) && (leg==series.leg || leg==series.leg+1) :
+                lobby.isReady() || (lobby.participants() & (1<<net.slot));
+            if (!member || (list && !leg) || !canLoad() || !(clock.segment==menu.selected) ||
+                clock.setup!=setupId(menu.selected) || !clock.files.same(net.publication.offer)) return;
             beginLaunch(now,state.loadMask,clock.epoch);
+            if (list && leg==1) beginSeries(state.loadMask,1);
+            else if (list) series.leg=leg;
         }
         else if (launch.mask && !state.loadMask && !clock.runners && clock.epoch!=launch.epoch)
         {
             stopRun(now,"Start cancelled. Free roam.");
         }
     }
+    // A host-only organizer has no world of its own to hold.
+    bool everyoneInWorld(DWORD now) const
+    {
+        for (int i=1;i<capacity;++i)
+        {
+            if (!(launch.mask & (1<<i))) continue;
+            const auto& peer=net.tracks[i];
+            if (!peer.active(now) || peer.current.presence!=Presence::World ||
+                peer.current.control.epoch!=launch.epoch) return false;
+        }
+        return launch.mask!=0;
+    }
     bool everyoneLoaded(DWORD now) const
     {
-        if (net.slot || !launch.mask || roster(now)!=launch.mask || (!hostOnly && !grid.held())) return false;
+        if (net.slot || !launch.mask || (!hostOnly && !grid.held())) return false;
+        // Watchers may come and go during a race list. Runners may not.
+        const BYTE present=roster(now);
+        const bool list=inSeries();
+        if (list ? (present & launch.mask)!=launch.mask : present!=launch.mask) return false;
+        // A loaded save is not a start: every runner needs the selected
+        // native grid for this leg, held just before GO.
+        if (list && !hostOnly && armedLeg!=series.leg) return false;
         for (int i=1;i<capacity;++i)
         {
             if (!(launch.mask & (1<<i))) continue;
             const auto& peer=net.tracks[i].current;
             if (peer.presence!=Presence::World || peer.signal!=RunSignal::None ||
-                peer.control.epoch!=launch.epoch || !peer.control.ready) return false;
+                peer.control.epoch!=launch.epoch || !peer.control.ready ||
+                (list && net.tracks[i].leg!=series.leg)) return false;
         }
         return true;
     }
@@ -707,14 +785,24 @@ class Live : private RoomFiles
         bool start=host && (command&CmdStart);
         bool reset=changed;
         bool vote=(command&CmdReady)!=0;
-        if (changed) launch={};
+        if (changed) { launch={}; series={}; }
+        if (series.active() && !(series.plan==menu.selected)) series={};
         if (!host) followHost(now);
         const bool retry=host && (command&CmdReset) && lobby.active();
         // Send the final split before returning the room to setup. The feed
         // survives the transition and is cleared by the next race epoch.
         const bool finished=finishPending;
         finishPending=false;
-        if (host && (finished || (command&CmdStop)))
+        const int lost=lostRunner(now);
+        if (host && lost>0 && !finished && !(command&CmdStop))
+        {
+            sprintf_s(seriesLine,"P%d left. Race list stopped.",lost+1);
+            stopRun(now,seriesLine);
+            menu.locked=false;
+            reset=true;
+            start=vote=false;
+        }
+        else if (host && (finished || (command&CmdStop)))
         {
             stopRun(now,finished ? "Race over. Choose a segment." : "Race stopped. Free roam.");
             menu.locked=false;
@@ -724,17 +812,21 @@ class Live : private RoomFiles
         else if (retry || (start && !lobby.active() && needsLoad(now,title)))
         {
             start=false;
-            const BYTE mask=retry ? lobby.participants() : roster(now);
+            // Reset restarts only the current leg of a race list.
+            const BYTE mask=retry ? (inSeries() ? series.runners : lobby.participants()) : roster(now);
             if (!changed && mask && canLoad() && (retry || canLaunch(now)))
             {
                 beginLaunch(now,mask,0);
+                if (listSelected() && !(retry && inSeries())) beginSeries(mask,1);
                 reset=true;
             }
             else if (!launch.mask) say(now,"Waiting for runners and the selected route.");
         }
         if (launch.mask)
         {
-            const bool expired=now-launch.since>30000;
+            if (inSeries() && !launch.prepared && (hostOnly ? everyoneInWorld(now) : grid.held()))
+                launch.prepared=now;
+            const bool expired=launch.prepared ? now-launch.prepared>preparationTimeout : now-launch.since>loadTimeout;
             bool abortLoad=launch.failed || expired || !(launch.plan==menu.selected) || !canLoad();
             if (host)
             {
@@ -744,11 +836,11 @@ class Live : private RoomFiles
                     if ((launch.mask&(1<<i)) && peer.active(now) && peer.current.control.epoch==launch.epoch &&
                         peer.current.signal==RunSignal::Failed) abortLoad=true;
                 }
-                if (roster(now) & ~launch.mask) abortLoad=true;
+                if (!inSeries() && (roster(now) & ~launch.mask)) abortLoad=true;
             }
             if (abortLoad)
             {
-                stopRun(now,expired ? "Start timed out. Free roam." :
+                stopRun(now,expired ? (launch.prepared ? "Race preparation timed out. Free roam." : "Start timed out. Free roam.") :
                     menu.selected.newGame() ? "New Game failed. Start the route again." : "Load failed. Check slot 8 and retry.");
                 launch.failed=!host;
                 reset=host;
@@ -762,7 +854,7 @@ class Live : private RoomFiles
         }
         if (launch.failed) vote=eligible=false;
         auto control=lobby.update(now,net.slot,net.tracks,vote,start,reset,eligible,menu.selected,
-            presence,changed,net.publication.offer,launch.mask!=0);
+            presence,changed,net.publication.offer,launch.mask!=0,inSeries() ? series.runners : 0);
         if (host && launch.mask) launch.epoch=control.epoch;
         if (lobby.active()) launch={};
         return control;
@@ -770,6 +862,7 @@ class Live : private RoomFiles
     void signal(State& state) const
     {
         state.loadMask=net.slot ? 0 : launch.mask;
+        setWireLeg(state,reportedLeg());
         state.signal=net.slot==0 ? (launch.stopped ? RunSignal::Stop : RunSignal::None) :
             launch.failed ? RunSignal::Failed :
             menu.confirmed && menu.selected.first && !grid.held() && !lobby.active() ?
@@ -1005,7 +1098,7 @@ public:
             if (hostOnly)
             {
                 standings={};
-                if (t.running) updateStandings(now,idle.control,roster,Route(menu.selected));
+                if (t.running) updateStandings(now,idle.control,roster,Route(menu.selected,inSeries() ? series.leg-1u : 0u));
             }
             listPlayers(now,t,roster,idle);
             t.soloSlot=menu.confirmed && menu.selected.first;
@@ -1030,8 +1123,21 @@ public:
             loadingWeapons=false;
             noticeAt=now;
         }
-        return grid.held() || gate.frozen(now);
+        return (grid.held() && courseToPrepare()<0) || gate.frozen(now);
     }
+    // For the phase 1 tournament adapter: the native course this PC must
+    // prepare now, or -1. The world runs (scripts and streaming) until the
+    // adapter holds the grid just before native GO and calls courseArmed.
+    int courseToPrepare() const
+    {
+        if (hostOnly || !inSeries() || !launch.mask || !grid.held() || armedLeg==series.leg) return -1;
+        return series.plan.leg(series.leg-1);
+    }
+    void courseArmed(BYTE leg)
+    {
+        if (courseToPrepare()>=0 && leg==series.leg) armedLeg=leg;
+    }
+    BYTE currentLeg() const { return inSeries() ? series.leg : 0; }
     void restarting(DWORD now=GetTickCount())
     {
         if (launch.dispatched && launch.plan.newGame()) launch.freshWorld=true;
@@ -1048,6 +1154,7 @@ public:
             catch (...) { /* The local load still needs verification. */ }
         }
         grid={};
+        armedLeg=0;
         if (!retryRound) { gate={}; tracker={}; }
         loadingWeapons=false;
         notice=nullptr;
@@ -1065,7 +1172,8 @@ public:
                 loading.holding=1;
                 loading.name=me;
                 loading.control=lobby.update(now,net.slot,net.tracks,false,false,false,
-                    false,menu.selected,loading.presence,false,net.publication.offer);
+                    false,menu.selected,loading.presence,false,net.publication.offer,false,
+                    inSeries() ? series.runners : 0);
                 signal(loading);
                 net.sendState(now,loading,true);
             }
@@ -1141,6 +1249,12 @@ public:
     const char* raceLabel() const
     {
         if (notice) return notice;
+        if (launch.mask && inSeries())
+        {
+            const auto* course=tournament::course(series.plan.leg(series.leg-1));
+            sprintf_s(downloadLine,"Race %u/%u   %.24s",unsigned(series.leg),series.plan.legs(),course ? course->name : "");
+            return downloadLine;
+        }
         if (launch.mask) return "Loading segment. Waiting for all runners.";
         if (grid.pending() && loadingWeapons) return "Loading starting weapons";
         if (!net.online()) return nullptr;
@@ -1199,7 +1313,7 @@ public:
         c.canStart=!c.preparing && (lobby.startable() || mayLaunch);
         if (c.running && c.ready && !gate.failed && menu.selected.first)
         {
-            const Route route(menu.selected);
+            const Route route(menu.selected,inSeries() ? series.leg-1u : 0u);
             const auto p=tracker.current();
             c.finishable=!p.manual && ((!route.autoFinish && p.completed==route.count) ||
                 (route.activity==RaceWin && !p.completed));
@@ -1422,7 +1536,8 @@ public:
                 (menu.selected.newGame() || (readAt(0xB6FC24,0,fade) && fade==0.f));
             // A verified runner can visit the pause menu without losing
             // the grid hold. Never complete a fade or grant weapons here.
-            const bool arrived=grid.update(now,menu.selected,menu.confirmed,clear || (paused && grid.held()));
+            const bool arrived=grid.update(now,menu.selected,menu.confirmed,
+                clear || (grid.held() && (paused || courseToPrepare()>=0)));
 
             if (!net.online())
             {
@@ -1458,7 +1573,7 @@ public:
             }
             if (!paused && (control.ready || lobby.active())) notice=nullptr;
             if (lobby.inRace()) grid={};
-            const Route route(menu.selected);
+            const Route route(menu.selected,inSeries() ? series.leg-1u : 0u);
             const auto elapsed=lobby.elapsedAt(now);
             const BYTE mask=lobby.participants();
             const bool participating=control.ready && (mask & (1<<net.slot));
