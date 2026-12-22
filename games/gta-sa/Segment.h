@@ -71,7 +71,8 @@ struct Conditions
 };
 static_assert(sizeof(Conditions)==28);
 
-enum Activity : BYTE { Story, Taxi, Vigilante, Firefighter, Trucking, Courier, RaceWin };
+enum Activity : BYTE { Story, Taxi, Vigilante, Firefighter, Trucking, Courier, RaceWin,
+    Paramedic, AllTags, AllSnapshots, AllHorseshoes, AllOysters, AllCollectibles, UniqueStunts };
 // Races and events: the goal (Segment::last) is 1 for any race tournament
 // win, or 2 + an index here for one event. Each passes when its "won" or
 // "passed" global rises from 0 during the attempt, as the SA LiveSplit
@@ -127,8 +128,18 @@ struct Goal
 inline constexpr Goal goals[]={
     {"Story","",0},{"Taxi","fares",50},{"Vigilante","levels",12},
     {"Firefighter","levels",12},{"Trucking","deliveries",8},
-    {"Courier","runs",4},{"Races and schools","win",BYTE(1+eventCount)}
+    {"LS Courier","runs",4},{"Races and schools","win",BYTE(1+eventCount)},
+    {"Paramedic","levels",12},{"All tags","tags",100},{"All snapshots","snapshots",50},
+    {"All horseshoes","horseshoes",50},{"All oysters","oysters",50},
+    {"All collectibles","collectibles",250},{"69/70 Unique Stunts","jumps",70}
 };
+
+inline constexpr char stuntGoal[]="69 completed, 70 found";
+
+inline constexpr bool startsNewGame(BYTE activity)
+{
+    return activity && activity<std::size(goals) && activity!=Trucking && activity!=RaceWin;
+}
 
 struct V1Replay { int number; const char* path; const char* sha256; };
 inline constexpr V1Replay v1Replays[]={
@@ -149,6 +160,37 @@ struct Segment
     BYTE source{}, reserved[3]{};
     SaveHash hash{};
     StoryOrder order{};
+    // Checkpoint 1 is reserved for a native New Game. No file or loadout.
+    bool newGame() const { return first==1 && startsNewGame(activity); }
+    static Segment fresh(BYTE id)
+    {
+        return startsNewGame(id) ? Segment{1,goals[id].maximum,0,id} : Segment{};
+    }
+    bool fullGoal() const { return last==goals[activity].maximum; }
+    const char* activityName() const
+    {
+        if (!fullGoal())
+        {
+            switch (activity)
+            {
+            case AllTags: return "Tags";
+            case AllSnapshots: return "Snapshots";
+            case AllHorseshoes: return "Horseshoes";
+            case AllOysters: return "Oysters";
+            case AllCollectibles: return "Collectibles";
+            case UniqueStunts: return "Unique Stunts";
+            }
+        }
+        return goals[activity].name;
+    }
+    void goalLabel(char (&text)[48]) const
+    {
+        if (activity==UniqueStunts && fullGoal()) { strcpy_s(text,stuntGoal); return; }
+        if (activity==Trucking && last==1) { strcpy_s(text,"1 delivery"); return; }
+        const auto* unit=goals[activity].unit;
+        // The other units all form the plural by adding 's'.
+        sprintf_s(text,"%u %.*s",unsigned(last),int(strlen(unit))-int(last==1),unit);
+    }
     StoryOrder story() const { return order.count ? order : StoryOrder::range(first,last); }
     bool valid() const
     {
@@ -156,6 +198,8 @@ struct Segment
         if (!settings.valid() || (!first && (settings.custom() || source)) ||
             activity>=std::size(goals) || satchel>1 || (source>7 && source!=packSource) ||
             reserved[0] || reserved[1] || reserved[2] || (!source && hash!=SaveHash{})) return false;
+        if (startsNewGame(activity)) return newGame() && !satchel && !source &&
+            !settings.custom() && last && last<=goals[activity].maximum;
         if (activity) return !satchel && first>=2 && first<=109 && last && last<=goals[activity].maximum;
         if (!first) return !last && !satchel;
         return first>=2 && last>=first && last<=109;
@@ -197,7 +241,7 @@ inline bool readSource(const wchar_t* path,Block& block,SaveHash& hash)
 // the bytes GTA actually consumed again, including padding.
 inline bool matchesSlot(const wchar_t* path,const Segment& plan)
 {
-    if (!plan.first || !plan.valid()) return false;
+    if (!plan.first || !plan.valid() || plan.newGame()) return false;
     auto data=std::unique_ptr<Block>(new(std::nothrow) Block);
     SaveHash hash{};
     if (!data || !readSource(path,*data,hash)) return false;
@@ -439,6 +483,9 @@ using PackList=std::vector<PackItem>;
 struct SegmentMenu
 {
     Segment selected{}, draft{2,5,0,0};
+    // Keep the save selection local while cycling past New Game routes.
+    Segment savedDraft{2,5,0,0};
+    int savedChoice=-1;
     std::shared_ptr<const PackList> packs;
     int choice=-1,selectedChoice=-1;
     const PackItem* packed() const
@@ -467,6 +514,7 @@ struct SegmentMenu
     bool hasOrder() const { return draft.first && !draft.activity; }
     bool hidden(int f) const
     {
+        if (draft.newGame()) return f!=0 && f!=2;
         return Conditions::hidden(f) || (draft.activity && (f==1 || f==orderField));
     }
     void v1Label(char (&text)[48]) const
@@ -564,7 +612,7 @@ struct SegmentMenu
             autoApply=false;
             downloaded=-1;
             draft=selected=host;
-            if (hidden(field)) field=2;
+            if (hidden(field) || draft.newGame()) field=draft.newGame() ? 0 : 2;
             result=saves::Result::None;
         }
         if (keys & Menu)
@@ -574,7 +622,7 @@ struct SegmentMenu
             if (visible)
             {
                 draft=guest || selected.first ? selected : Segment{2,5,0,0};
-                if (hidden(field)) field=2;
+                if (hidden(field) || draft.newGame()) field=draft.newGame() ? 0 : 2;
                 choice=selectedChoice;
                 result=saves::Result::None;
             }
@@ -611,7 +659,7 @@ struct SegmentMenu
             result=saves::Result::None;
             return;
         }
-        if (!direction || field==orderField || hidden(field)) return;
+        if (!direction || field==orderField || skipped(field)) return;
         result=saves::Result::None;
         if (field==sourceField)
         {
@@ -639,10 +687,25 @@ struct SegmentMenu
             const int count=int(std::size(goals))+1;
             const int current=draft.activity ? draft.activity+1 : draft.satchel;
             const int next=(current+direction+count)%count;
+            const BYTE id=BYTE(next>=2 ? next-1 : 0);
+            if (startsNewGame(id))
+            {
+                if (!draft.newGame()) { savedDraft=draft; savedChoice=choice; }
+                draft=Segment::fresh(id);
+                choice=-1;
+                return;
+            }
+            if (draft.newGame())
+            {
+                draft=savedDraft;
+                choice=savedChoice;
+                draft.order={};
+                draft.last=draft.first;
+            }
             draft.satchel=BYTE(next==1);
             if (next>=2) { draft.order={}; draft.last=1; }
             else if (draft.activity) draft.last=draft.first;
-            draft.activity=BYTE(next>=2 ? next-1 : 0);
+            draft.activity=id;
         }
         else
         {
@@ -698,6 +761,9 @@ struct SegmentMenu
         if (mismatch) return "Route mismatch. Match the host's ASI and pack.";
         if (locked) return "Stop the race to change saves.";
         if (!draft.first) return "Waiting for the host to select a segment.";
+        if (draft.newGame()) return !online ? "Create a lobby for a solo New Game run." :
+            confirmed && selected==draft ? "New Game ready. Return to the lobby." :
+            "The opening cutscene counts. Skips are allowed.";
         switch (result)
         {
         case saves::Result::Loaded: return "Slot 8 ready. Use GTA's Load Game menu.";

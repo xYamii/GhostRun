@@ -395,13 +395,12 @@ static void testPauseMenu()
     build();
     assert(!choose(1,1) && s.draft.activity==Taxi);
     build();
-    assert(p.rows()==6 && strstr(p.label(2),"Goal") && strstr(p.label(3),"More settings"));
-    assert(!choose(2,1) && s.draft.last==2);
-    assert(!choose(3));
+    assert(p.rows()==5 && strstr(p.label(0),"New Game") && strstr(p.label(2),"Goal"));
+    assert(!choose(2,1) && s.draft.last==50 && !s.draft.settings.custom());
+    assert(!choose(2,-1) && s.draft.last==49);
     build();
-    assert(!p.back() && p.row==3);
-    build();
-    assert(choose(4)==SegmentMenu::Apply);
+    assert(strstr(p.label(2),"49 fares") && front::Page(p.form,&p).rows[2].arrows);
+    assert(choose(3)==SegmentMenu::Apply);
     s.update(p.back(),-1,false,{});
     assert(!s.visible && p.page==PauseMenu::Home);
     c.link=MenuContext::Online;
@@ -580,8 +579,35 @@ int main()
         t.editor.draft.order=t.editor.draft.story();
         t.activate(3);
         assert(t.page==TitleMenu::Setup);
-        for (BYTE goal=Taxi;goal<=RaceWin;++goal)
+        for (BYTE goal=Taxi;goal<std::size(goals);++goal)
         {
+            if (startsNewGame(goal))
+            {
+                t.editor.draft=Segment::fresh(goal);
+                t.describeSetup();
+                assert(t.rows()==5 && strstr(t.label(0),"New Game") && strstr(t.label(2),"Goal"));
+                if (goal==UniqueStunts) assert(strstr(t.label(2),"69 completed, 70 found"));
+                const front::Page setup(t);
+                assert(setup.rows[0].disabled && setup.rows[1].arrows && setup.rows[2].arrows);
+                t.adjust(0,1,true);
+                assert(t.editor.draft==Segment::fresh(goal));
+                t.adjust(2,-1,false);
+                t.describeSetup();
+                if (goal==UniqueStunts) assert(strstr(t.label(2),"69 jumps") && !strstr(t.label(1),"69/70"));
+                assert(t.editor.draft.last==goals[goal].maximum-1 && t.editor.draft.valid());
+                for (int j=0;j<26;++j) t.adjust(2,-1,true);
+                t.describeSetup();
+                assert(t.editor.draft.last==1 && t.editor.draft.valid() && strstr(t.label(2),"1 "));
+                if (goal==AllTags) assert(!strcmp(t.label(2),"Goal   1 tag"));
+                if (goal==Taxi) assert(!strcmp(t.label(2),"Goal   1 fare"));
+                assert(t.activate(3)==TitleMenu::Publish);
+                t.host=false;
+                t.adjust(2,1,true);
+                assert(t.editor.draft.last==1 && front::Page(t).rows[2].disabled);
+                assert(t.rows()==4 && !strcmp(t.label(3),"Back"));
+                t.host=true;
+                continue;
+            }
             t.editor.draft=Segment{2,1,0,goal};
             t.describeSetup();
             assert(t.rows()==6 && strstr(t.label(2),"Goal") && strstr(t.label(3),"More settings"));
@@ -692,8 +718,19 @@ int main()
         else assert(inked && drawn>100 && drawn<12000 && abs(left+rightEdge-1920)<45 &&
             abs(top+low-1080)<50 && low-top>80);
     }
-    const BuildLabel fallback(nullptr,25),build(GetModuleHandleW(nullptr),25);
-    assert(strstr(fallback.text,modVersion) && strstr(fallback.text,"  p25"));
+    for (const auto size:{SIZE{640,448},SIZE{1920,1080}})
+        for (int step=-1;step<=3;++step)
+        {
+            bool heading=false,number=false;
+            hud.drawNewGame(size.cx,size.cy,Segment::fresh(Taxi),step,[&](int x,int y,int w,int h,DWORD color) {
+                assert(x>=0 && y>=0 && x+w<=size.cx && y+h<=size.cy);
+                heading|=color==0xFFFFBB91;
+                number|=color==0xFFFFB23F || color==0xFF76E04A;
+            });
+            assert(heading==(step!=0) && number==(step>=0));
+        }
+    const BuildLabel fallback(nullptr,26),build(GetModuleHandleW(nullptr),26);
+    assert(strstr(fallback.text,modVersion) && strstr(fallback.text,"  p26"));
     const size_t prefix=strlen(fallback.text);
     assert(!strncmp(fallback.text,build.text,prefix) && build.text[prefix]=='-');
     assert(strlen(build.text)==prefix+9 && strspn(build.text+prefix+1,"0123456789ABCDEF")==8);
@@ -764,7 +801,7 @@ int main()
     spans=ink=0;
     hud.drawMenu(menu,rect);
     assert(ink>100);
-    menu.draft={2,12,0,Firefighter};
+    menu.draft={2,8,0,Trucking};
     menu.draft.source=2;
     menu.result=saves::Result::None;
     menu.field=SegmentMenu::sourceField;
@@ -886,7 +923,7 @@ int main()
         setup.update(mouse.update(0,0,1600,offline,setup,step,&spots),-1,false,{});
         assert(setup.step==2);
         setup.editingOrder=false;
-        setup.draft=Segment{2,1,0,Taxi};
+        setup.draft=Segment::fresh(Taxi);
         spots.clear();
         hud.drawMenu(setup,[&](int,int,int,int,DWORD) {});
         for (int i=0;i<spots.count;++i)

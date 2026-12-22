@@ -21,6 +21,8 @@ GhostRunCheckpoint(int satchel, int number)
 namespace
 {
 constexpr uintptr_t render2D = 0x53E230;
+constexpr uintptr_t hudAfterFade = 0x58D490;
+bool afterFadeHook{},introStepped{};
 ghost::Replay replay;
 ghost::lan::Live lanGame;
 // The live shortcut menu also serves as a fallback on modified GTA menus.
@@ -67,7 +69,7 @@ void drawPlayback(DWORD now, const ghost::Sample& viewer, bool showHud)
         overlay.draw(device,replay,now,viewer,&shared,false,models);
     const bool visible = replay.pose(now,viewer.area,pose,&target);
     const ghost::MenuView view{&ui,&uiContext,&lanGame.menu,&lanGame.feed,&hotspots,&pointer,
-        lanGame.countdown(now)};
+        afterFadeHook && lanGame.menu.selected.newGame() ? -1 : lanGame.countdown(now)};
     const bool shown=view.countdown>=0 || ui.open() || (lanGame.feed.results && lanGame.feed.shown);
     if ((!showHud && !visible && !shown) || !ghost::readAt(0xC97C28,0,device) || !device)
         return;
@@ -86,7 +88,7 @@ const auto gameRead=reinterpret_cast<ReadFileFn>(0x538950);
 void __cdecl restartTimer()
 {
     // Both New Game and Load Game pass here before GenericLoad.
-    freezeFrame=awaitingNativeLoad=false;
+    introStepped=freezeFrame=awaitingNativeLoad=false;
     pauseMenu.show(ghost::PauseMenu::Closed);
     ui.close();
     lanGame.restarting();
@@ -122,7 +124,16 @@ bool __cdecl loadGame(BYTE* flag)
 }
 void __cdecl updateGameTimer()
 {
-    freezeFrame=lanGame.frozen(GetTickCount());
+    const auto now=GetTickCount();
+    if (lanGame.awaitingNewGame())
+    {
+        // CGame::Process can advance the intro even while the screen is black.
+        // A sampleable player can predate frontend teardown. newGameFrame
+        // checks the menu state too, without depending on a particular spawn.
+        ghost::Sample player{};
+        if (ghost::sample(0xB7CD98,player)) lanGame.newGameFrame(now);
+    }
+    freezeFrame=lanGame.frozen(now);
     ghost::pausedStep(freezeFrame,*reinterpret_cast<volatile BYTE*>(0xB7CB48),
         reinterpret_cast<void(__cdecl*)()>(0x561B10));
 }
@@ -133,8 +144,22 @@ void __cdecl processGame()
         ghost::pausedStep(freezeFrame,*reinterpret_cast<volatile BYTE*>(0xB7CB48),
             reinterpret_cast<void(__cdecl*)()>(0x53BEE0));
     });
-    if (!pauseHooks && *reinterpret_cast<volatile BYTE*>(0xB7CB49))
-        lanGame.pausedFrame(GetTickCount());
+    // Do not wait for Render2dStuff. A frozen black camera would prevent
+    // that callback, which in turn would prevent the countdown releasing it.
+    introStepped=false;
+    const bool paused=*reinterpret_cast<volatile BYTE*>(0xB7CB49)!=0;
+    if (!pauseHooks && paused) lanGame.pausedFrame(GetTickCount());
+    if (!paused && !*reinterpret_cast<volatile BYTE*>(0xBA67A4) && lanGame.needsIntroStep())
+    {
+        ghost::Sample player{};
+        uintptr_t entity{};
+        BYTE mode{};
+        if (ghost::readAt(0xA43088,0,mode) && !mode && ghost::sample(0xB7CD98,player,&entity))
+        {
+            lanGame.introStep(moduleHandle,GetTickCount(),player,entity,overlay,replay);
+            introStepped=true;
+        }
+    }
 }
 
 // CPad::UpdateMouse, called by CPad::UpdatePads at the start of each game
@@ -205,9 +230,33 @@ void updatePointer(HWND window, bool opening)
     wasDown = down;
 }
 
+void drawNewGameStart()
+{
+    const auto& plan=lanGame.menu.selected;
+    if (!plan.newGame() || *reinterpret_cast<volatile BYTE*>(0xBA67A4)) return;
+    const int step=lanGame.countdown(GetTickCount());
+    if (step<0 && !lanGame.newGameStarting()) return;
+    IDirect3DDevice9* device{};
+    if (ghost::readAt(0xC97C28,0,device) && device)
+        overlay.drawNewGame(device,plan,step);
+}
+
+// Both the normal and fully faded branches of GTA's Idle call this HUD
+// pass after DoFade. Only draw here, never process the lobby a second time.
+void __cdecl drawAfterFade()
+{
+    reinterpret_cast<void(__cdecl*)()>(hudAfterFade)();
+    drawNewGameStart();
+}
+
 void __cdecl drawFrame()
 {
     reinterpret_cast<void(__cdecl*)()>(render2D)();
+    if (introStepped)
+    {
+        if (!afterFadeHook) drawNewGameStart();
+        return;
+    }
     static unsigned previous = 0;
     DWORD pid{};
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
@@ -246,6 +295,8 @@ void __cdecl drawFrame()
     uintptr_t entity{};
     if (!ghost::sample(0xB7CD98, s, &entity))
         return;
+    // The first player can also be created inside CGame::Process.
+    lanGame.newGameFrame(now);
     lastLive = s;
     uiContext=lanGame.context(replay,hud,overlay.detailsOn());
     static bool wasOpen{};
@@ -431,10 +482,30 @@ void installTitleEntry()
 
 // Use the original loading screen. ProcessFileActions checks the selected
 // zero-based slot and sets up the restart on its next two frontend ticks.
-bool dispatchLoad(BYTE* manager)
+bool dispatchLoad(BYTE* manager,bool fromTitle=false)
 {
     using namespace ghost;
-    if (!manager[0x5C] || !lanGame.takeLoadRequest()) return false;
+    if (!manager[0x5C] || !lanGame.takeLoadRequest(fromTitle)) return false;
+    if (lanGame.menu.selected.newGame())
+    {
+        // US 1.0 "New Game / Yes" action at 0x577332. Never select a
+        // save slot or dispatch a pending native file load as a fresh run.
+        constexpr BYTE signature[]={0x56,0x8B,0xF1,0x57,0x33,0xC0,0xB9,0x0E};
+        BYTE code[sizeof(signature)]{};
+        if (!manager[0x60] && readAt(0x573330,0,code) && !memcmp(code,signature,sizeof(code)))
+        {
+            *reinterpret_cast<BYTE*>(0xB72910)=0; // CGame::bMissionPackGame
+            reinterpret_cast<void(__thiscall*)(BYTE*)>(0x573330)(manager);
+            manager[0x32]=1;
+            awaitingNativeLoad=false;
+            pauseMenu.show(PauseMenu::Closed);
+            titleMenu.show(TitleMenu::Closed);
+            ui.close();
+            return true;
+        }
+        lanGame.loadFailed(GetTickCount());
+        return false;
+    }
     NativeScreen load{},confirm{},loading{};
     auto page=[](BYTE id,NativeScreen& out) {
         return readAt(0x8CE008+id*sizeof(NativeScreen),0,out);
@@ -709,9 +780,10 @@ void __fastcall titleProcess(BYTE* manager,void*)
     checkNativeLoad(manager);
     if (lanGame.loadRequested())
     {
-        if (dispatchLoad(manager)) return;
+        if (dispatchLoad(manager,true)) return;
         titleMenu.show(TitleMenu::Room);
-        strcpy_s(titleMenu.status,"Could not verify slot 8. Prepare the segment again.");
+        strcpy_s(titleMenu.status,lanGame.menu.selected.newGame() ? "Could not start New Game." :
+            "Could not verify slot 8. Prepare the segment again.");
     }
     if (action==TitleMenu::Solo && titleMenu.page==TitleMenu::Closed) selected=1;
     else if (titleMenu.page!=TitleMenu::Closed)
@@ -894,6 +966,8 @@ void install(HMODULE self)
     if (replaceCall(0x53EB12, render2D, uintptr_t(&drawFrame)))
         lanGame.hooksReady=replaceCall(0x53E968,0x561B10,uintptr_t(&updateGameTimer)) &&
             replaceCall(0x53E981,0x53BEE0,uintptr_t(&processGame));
+    if (lanGame.hooksReady)
+        afterFadeHook=replaceCall(0x53EBA2,hudAfterFade,uintptr_t(&drawAfterFade));
     if (lanGame.hooksReady)
         lanGame.loadHook=replaceCall(0x53C6A1,0x5617E0,uintptr_t(&restartTimer)) &&
             replaceCall(0x5D10F5,0x538950,uintptr_t(&readSave)) &&

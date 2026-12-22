@@ -98,7 +98,13 @@ struct PauseMenu
             count=form.rows()-1;
             for (int i=0;i<count;++i) strcpy_s(lines[i],form.label(i));
             prompt=form.setupHint();
-            if (root && form.host)
+            if (root && form.host && segment.draft.newGame())
+            {
+                strcpy_s(lines[count-1],segment.online ? "Share route" : "Select route");
+                if (!segment.online || (segment.confirmed && segment.draft==segment.selected))
+                    prompt=segment.message();
+            }
+            else if (root && form.host)
             {
                 strcpy_s(lines[count-1],segment.online ? "Share segment" :
                     segment.draft.source==packSource ? "Apply pack to slot 8" : "Prepare slot 8");
@@ -272,6 +278,8 @@ struct PauseMenu
             {
                 segment.draft=form.editor.draft;
                 segment.choice=form.editor.choice;
+                segment.savedDraft=form.editor.savedDraft;
+                segment.savedChoice=form.editor.savedChoice;
                 segment.result=saves::Result::None;
             }
             if (before!=form.page || before==TitleMenu::Picker) row=form.row;

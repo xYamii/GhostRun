@@ -136,7 +136,9 @@ and press F10 during gameplay. When alone, you can skip F9.
 Main menu lobby
 Choose GhostRun at the bottom right to create or join a room before loading.
 Only join trusted rooms. Published files download automatically.
-Host: choose Segment setup, select a save and route, then Share save.
+For a New Game activity choose Segment setup > Route, adjust Goal with
+Left / Right (Shift for 10), then select Share route.
+For a save-based segment, select a save and route, then Share save.
 Personal slots include your current replay.rep if present.
 For V1, choose Route and Start. The +REP marker means a built-in F3 replay
 is included. Other V1 starts leave the local replay alone and send none.
@@ -146,7 +148,7 @@ The optional Ghost row is for recordings exported from the pause menu.
 Guests: wait for sync. A protected slot 8 must be backed up and freed
 before Retry download. Use Players to see the roster and ready marks.
 Choose Ready once synced. The host chooses Start race or presses F10.
-GTA loads slot 8 for all runners. The countdown waits for everyone.
+GTA starts New Game or loads slot 8. The countdown waits for everyone.
 Back to main menu keeps the room connected.
 
 Custom packs
@@ -201,8 +203,13 @@ Pausing before GO withdraws your vote. Resume and press F9 again.
 After GO the race clock keeps running through pauses.
 In setup, use Left / Right to change a value and Shift for larger steps.
 Satchel uses alternate V1 saves at San Fierro checkpoints 42-64.
-Taxi and other side activities use Save and Goal. On Save with V1
-selected, use Shift + Left / Right to change the activity checkpoint.
+Taxi, Vigilante, Firefighter, Paramedic, LS Courier, collectible sets
+and 69/70 Unique Stunts use New Game. Start and Reset leave slot 8 and
+replay.rep alone. The opening cutscene counts from GO, including skips.
+All collectibles covers 100 tags and 50 each of snapshots, horseshoes
+and oysters. The full Unique Stunts goal needs 69 completed and all 70
+found in either order. Shorter goals count successful jumps. Trucking
+and races still use saves. Shift + Left / Right changes the V1 checkpoint.
 Choose Start or Finish, click Search and type a name or number. Click a
 match, or press Enter to browse and Enter to pick. Scroll to change pages.
 More settings includes Story splits and starting conditions.

@@ -9,7 +9,7 @@
 namespace ghost::lan
 {
 constexpr int maxBones=42;
-constexpr BYTE protocol=25;
+constexpr BYTE protocol=26;
 
 // FNV-1a identifies accidental setup differences. The local SHA-256 checks
 // still authenticate each checkpoint against the compiled catalogue.
@@ -119,6 +119,7 @@ inline bool valid(const State& s)
         (s.signal==RunSignal::Failed && c.ready) || s.door>maxDoor || (s.door && !s.actor.area) ||
         !s.progress.valid() || !c.segment.valid() || c.request>saves::chunks ||
         (c.segment.source && c.segment.hash==SaveHash{}) ||
+        (c.segment.newGame() && (c.files.length || c.request)) ||
         (c.segment.source==packSource && !c.files.length))
         return false;
     // A name is empty or cleanName text followed only by NUL padding.

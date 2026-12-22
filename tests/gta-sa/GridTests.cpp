@@ -51,40 +51,102 @@ static void testActivityReads()
 {
     auto script=reinterpret_cast<BYTE*>(0xA8B430);
     auto stats=reinterpret_cast<int*>(0xB79000);
-    auto locals=reinterpret_cast<int*>(0xA48960);
     auto globals=reinterpret_cast<int*>(0xA49960);
+    auto& tags=*reinterpret_cast<int*>(0xA9AD74);
+    Observation obs{};
     stats[150-120]=32;
     stats[161-120]=11;
-    locals[51]=4;
-    globals[8213]=6;
-    locals[762]=2;
-    const int expected[]={0,32,4,5,11,2,0};
-    for (BYTE id=1;id<=RaceWin;++id)
+    assert(observeGoal(Taxi,obs) && obs.value==32);
+    assert(observeGoal(Trucking,obs) && obs.value==11);
+    for (auto id:{Paramedic,Firefighter,Vigilante})
     {
-        Observation obs{};
-        strcpy_s(reinterpret_cast<char*>(script+8),8,activities[id].thread);
-        script[0xC4]=script[0xDC]=1;
-        assert(observe(activities[id],obs) && obs.active && observeGoal(id,obs));
-        assert(obs.value==expected[id]);
-        script[0xDC]=0;
-        assert(observe(activities[id],obs) && !obs.active && observeGoal(id,obs));
-        if (id!=Taxi && id!=Trucking) assert(!obs.value);
+        auto& passed=globals[id==Paramedic ? 1487 : id==Vigilante ? 1488 : 1489];
+        auto& level=stats[(id==Paramedic ? 158 : id==Vigilante ? 157 : 159)-120];
+        level=3;
+        assert(observeGoal(id,obs) && obs.value==3);
+        level=12;
+        passed=id==Firefighter ? 1 : 0;
+        assert(observeGoal(id,obs) && obs.value==11);
+        ++passed;
+        assert(observeGoal(id,obs) && obs.value==12);
+        passed=level=0;
     }
-    memset(script,0,0xE0);
-    Segment goal{2,12,0,Firefighter};
-    Route route(goal);
-    MissionTracker tracker;
-    globals[8213]=13;
-    assert(!tracker.tick(0,1,goal,route,0,true,false).completed);
-    strcpy_s(reinterpret_cast<char*>(script+8),8,"FIRETRU");
+    strcpy_s(reinterpret_cast<char*>(script+8),8,"BCOUR");
     script[0xC4]=script[0xDC]=1;
-    globals[8213]=1;
-    assert(tracker.tick(50,1,goal,route,50,true,false).active);
-    globals[8213]=12;
-    assert(tracker.tick(100,1,goal,route,100,true,false).completed==11);
+    globals[1993]=globals[1994]=1;
+    auto locals=reinterpret_cast<int*>(0xA48960);
+    locals[760]=locals[761]=locals[762]=3;
+    for (int other:{2,3})
+    {
+        locals[872]=other;
+        assert(observe(activities[Courier],obs) && obs.active && observeGoal(Courier,obs) && !obs.value);
+    }
+    locals[872]=1;
+    auto courier=Segment::fresh(Courier);
+    courier.last=2;
+    MissionTracker deliveries;
+    locals[761]=1;
+    assert(deliveries.tick(0,1,courier,Route(courier),0,true,false).completed==1);
+    locals[761]=2;
+    assert(deliveries.tick(50,1,courier,Route(courier),50,true,false).completed==2);
+    locals[761]=4;
+    assert(observeGoal(Courier,obs) && obs.value==3);
+    obs.active=false;
+    assert(observeGoal(Courier,obs) && !obs.value);
+    locals[760]=locals[761]=locals[762]=locals[872]=0;
     memset(script,0,0xE0);
-    globals[8213]=13;
-    assert(tracker.tick(150,1,goal,route,150,true,false).completed==12);
+    globals[1992]=1;
+    assert(observe(activities[Courier],obs) && !obs.active && observeGoal(Courier,obs) && obs.value==4);
+    globals[1992]=globals[1993]=globals[1994]=0;
+    stats[144-120]=70;
+    stats[145-120]=68;
+    MissionTracker jumps;
+    const auto stunts=Segment::fresh(UniqueStunts);
+    const Route stuntRoute(stunts);
+    assert(stuntRoute.count==70 && jumps.tick(0,1,stunts,stuntRoute,0,true,false).completed==68);
+    stats[145-120]=69;
+    assert(jumps.tick(50,1,stunts,stuntRoute,50,true,false).completed==stuntRoute.count);
+    stats[144-120]=69;
+    auto pending=jumps.tick(100,2,stunts,stuntRoute,0,true,false,true);
+    assert(pending.completed==69 && !pending.manual);
+    auto landings=stunts;
+    landings.last=69;
+    MissionTracker practiceJumps;
+    assert(practiceJumps.tick(100,1,landings,Route(landings),0,true,false).completed==Route(landings).count);
+    stats[144-120]=70;
+    auto finished=jumps.tick(150,2,stunts,stuntRoute,50,true,false);
+    assert(finished.completed==70 && finished.split==50);
+    stats[145-120]=70;
+    assert(observeGoal(UniqueStunts,obs) && obs.value==70);
+    stats[144-120]=69;
+    assert(!observeGoal(UniqueStunts,obs));
+    stats[144-120]=71;
+    assert(!observeGoal(UniqueStunts,obs));
+    puts("Unique stunts require 69 successful landings and all 70 discoveries in either order");
+    tags=99;
+    stats[231-120]=stats[241-120]=stats[243-120]=50;
+    const auto plan=Segment::fresh(AllCollectibles);
+    const Route route(plan);
+    MissionTracker tracker;
+    assert(tracker.tick(0,1,plan,route,0,true,false).completed==249);
+    stats[231-120]=51;
+    assert(!observeGoal(AllCollectibles,obs));
+    stats[231-120]=50;
+    ++tags;
+    auto done=tracker.tick(50,1,plan,route,50,true,false);
+    assert(done.valid() && done.completed==250 && done.split==50);
+    Board board;
+    board.route=route;
+    SplitLog log;
+    log.record(1,0,done);
+    board.add(0,done,false);
+    board.compare(log,1);
+    board.rank();
+    assert(board.count==1 && board.rows[0].gap==0 && board.finish[0]);
+    tags=stats[231-120]=stats[241-120]=stats[243-120]=0;
+    stats[144-120]=stats[145-120]=stats[150-120]=stats[161-120]=0;
+    assert(!tracker.tick(100,2,plan,route,0,true,false).completed);
+    puts("New Game counters, 250 collectibles, emergency completions and LS-only courier passed");
 }
 
 // The room file loads on a worker thread. Cancelling drops the job.
@@ -630,6 +692,93 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     host.show(TitleMenu::Room);
     guest.show(TitleMenu::Room);
     puts("Racing host, slow guest load, same-save retry and wrong-save withdrawal passed");
+    const auto previousPlan=hostGame.menu.selected;
+    menuStep(hostGame,host,TitleMenu::Edit);
+    host.editor.draft=Segment::fresh(AllTags);
+    for (int j=0;j<9;++j) host.adjust(2,-1,true);
+    const auto tagGoal=host.editor.draft;
+    assert(tagGoal.last==10 && host.edited);
+    menuStep(hostGame,host,TitleMenu::Publish);
+    assert(hostGame.menu.confirmed && !hostGame.expectsLoad());
+    for (int n=0;n<16;++n)
+    {
+        t+=50;
+        menuStep(hostGame,host);
+        menuStep(guestGame,guest,n==6 ? TitleMenu::ToggleReady : TitleMenu::None);
+    }
+    assert(host.canStart && guest.ready && guestGame.menu.selected==tagGoal);
+    assert(strstr(guest.routeName,"Tags (10)") && strstr(host.segmentSummary,"Tags (10)"));
+    assert(!guestGame.context(replay,true,false).canPrepare && !guestGame.expectsLoad());
+    t+=50;
+    menuStep(hostGame,host,TitleMenu::Start);
+    menuStep(guestGame,guest);
+    assert(hostGame.takeLoadRequest(true) && guestGame.takeLoadRequest());
+    auto& fade=*reinterpret_cast<float*>(0xB6FC24);
+    fade=255.f;
+    hostGame.newGameFrame(t);
+    guestGame.newGameFrame(t);
+    assert(hostGame.frozen(t) && !guestGame.frozen(t)); // pause must leave the old world first
+    guestGame.restarting(t+1);
+    guestGame.newGameFrame(t+10);
+    assert(guestGame.frozen(t+10));
+    // A black camera skips Render2dStuff. Only the simulation callback
+    // should run here, including when one runner is still loading.
+    auto intro=[&](lan::Live& g) {
+        assert(g.needsIntroStep());
+        g.introStep<TestWeapons,TestClipboard>(nullptr,t,viewer,ped,overlay,replay);
+    };
+    for (int n=0;n<78;++n)
+    {
+        t+=50;
+        intro(hostGame);
+        intro(guestGame);
+        if (n==10) assert(hostGame.frozen(t) && guestGame.frozen(t));
+    }
+    assert(hostGame.gate.applied() && guestGame.gate.applied());
+    assert(!hostGame.frozen(t) && !guestGame.frozen(t));
+    *reinterpret_cast<int*>(0xA9AD74)=1;
+    t+=50;
+    step(hostGame,t,0);
+    step(guestGame,t,0);
+    assert(hostGame.standings.rows[0].progress.completed==1);
+    t+=50;
+    step(hostGame,t,CmdReset);
+    step(guestGame,t,0);
+    assert(hostGame.takeLoadRequest() && guestGame.takeLoadRequest());
+    *reinterpret_cast<int*>(0xA9AD74)=0;
+    hostGame.restarting(t+1);
+    guestGame.restarting(t+1);
+    hostGame.newGameFrame(t+10);
+    guestGame.newGameFrame(t+10);
+    for (int n=0;n<78;++n)
+    {
+        t+=50;
+        step(hostGame,t,0);
+        step(guestGame,t,0);
+    }
+    assert(hostGame.gate.applied() && guestGame.gate.applied());
+    assert(hostGame.menu.selected==tagGoal && guestGame.menu.selected==tagGoal && !hostGame.standings.rows[0].progress.completed);
+    t+=50;
+    step(hostGame,t,CmdReset);
+    step(guestGame,t,0);
+    assert(hostGame.takeLoadRequest() && guestGame.takeLoadRequest());
+    hostGame.restarting(t+1);
+    hostGame.loaded(t+2,true); // even a matching slot must never stand in for New Game
+    assert(!hostGame.awaitingNewGame() && !hostGame.frozen(t+2));
+    *reinterpret_cast<int*>(0xA9AD74)=0;
+    fade=0.f;
+    t+=50;
+    step(hostGame,t,CmdStop);
+    step(guestGame,t,0);
+    t+=50;
+    paused(hostGame,SegmentMenu::Menu);
+    hostGame.menu.draft=Segment::fresh(Paramedic);
+    hostGame.menu.draft.last=5;
+    paused(hostGame,SegmentMenu::Apply);
+    assert(hostGame.menu.selected.activity==Paramedic && hostGame.menu.selected.last==5 && hostGame.menu.confirmed);
+    paused(hostGame,SegmentMenu::Menu);
+    assert(share::readNative(guestPath.c_str(),check) && check==replacement);
+    puts("Two-player fresh launch, intro fade, reset and save rejection passed");
     int backups=0;
     for (const auto& entry:fs::directory_iterator(scratch))
         if (entry.path().extension()==".grbak")
@@ -662,6 +811,7 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     };
     host.show(TitleMenu::Room);
     title(TitleMenu::Edit);
+    host.editor.draft=previousPlan;
     assert(host.editor.draft.source==1);
     host.adjust(0,-1,false);
     host.adjust(0,-1,false);
@@ -788,7 +938,58 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     step(hostGame,t,CmdStop);
     assert(!hostGame.frozen(t) && !hostGame.context(replay,true,false).racing);
     puts("Solo auto-load, cancelled or wrong load, fade, GO, same-segment reset and stop passed");
+
+    // Reproduce Taxi on the title screen and F10 from the world. The
+    // timer still runs, but GTA renders no world frames until after GO.
+    auto beforeTaxi=hostGame.menu;
+    host.show(TitleMenu::Room);
+    title(TitleMenu::Edit);
+    host.editor.draft=Segment::fresh(Taxi);
+    host.editor.draft.last=3;
+    host.edited=true;
+    title(TitleMenu::Publish);
+    for (bool fromTitle:{true,false})
+    {
+        t+=50;
+        if (fromTitle) title(TitleMenu::Solo);
+        else step(hostGame,t,CmdStart);
+        assert(hostGame.takeLoadRequest(fromTitle));
+        if (!fromTitle) hostGame.restarting(t+1);
+        t+=100;
+        fade=255.f;
+        // GTA creates CJ before CGame::Process has closed the frontend.
+        // Freezing at this point prevents both flags from ever clearing.
+        auto& menuActive=*reinterpret_cast<BYTE*>(0xBA67A4);
+        auto& userPause=*reinterpret_cast<BYTE*>(0xB7CB49);
+        menuActive=userPause=1;
+        for (int n=0;n<4;++n,t+=1050)
+        {
+            hostGame.newGameFrame(t);
+            assert(!hostGame.frozen(t) && hostGame.awaitingNewGame());
+            if (n==1) menuActive=0;
+            if (n==2) { menuActive=1; userPause=0; }
+        }
+        menuActive=userPause=0;
+        hostGame.newGameFrame(t);
+        const auto start=t;
+        for (int n=0;n<80;++n,t+=50)
+        {
+            assert(hostGame.frozen(t)==(n<=60));
+            intro(hostGame);
+            const int expected=n<20 ? 3 : n<40 ? 2 : n<60 ? 1 : 0;
+            assert(hostGame.countdown(t)==expected);
+        }
+        assert(t-start==4000 && hostGame.gate.applied() && !hostGame.frozen(t));
+        fade=0.f;
+        assert(!hostGame.needsIntroStep());
+        step(hostGame,t,0);
+        assert(hostGame.context(replay,true,false).running && hostGame.standings.route.count==3);
+        t+=50;
+        step(hostGame,t,CmdStop);
+    }
+    puts("Solo Taxi at full fade from title and F10, countdown and GO without world rendering passed");
     menuStep(hostGame,host,TitleMenu::Leave);
+    hostGame.menu=beforeTaxi;
     // Apply the same entry in offline practice. Removing the pack before
     // Prepare must not fall through to a personal save or replay.
     pauseHost(SegmentMenu::Menu);

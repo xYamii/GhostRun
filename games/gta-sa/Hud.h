@@ -28,6 +28,28 @@ class Hud : public SharedHud
 {
 public:
     template<class Rect>
+    void drawNewGame(int width,int height,const Segment& plan,int step,Rect rect)
+    {
+        if (width<320 || height<240 || !plan.newGame() || !clock.init(17)) return;
+        if (step!=0)
+        {
+            char goal[48]{},line[96]{};
+            plan.goalLabel(goal);
+            sprintf_s(line,"%s   /   %s",plan.activityName(),goal);
+            fit(clock,line,width-32);
+            auto center=[&](int y,const char* text,DWORD color) {
+                const int x=(width-clock.width(text))/2;
+                clock.draw(x+1,y+1,text,0xFF000000,rect);
+                clock.draw(x,y,text,color,rect);
+            };
+            const int y=height/2-(std::max)(82,height/7);
+            center(y,"GHOSTRUN   /   NEW GAME",amber);
+            center(y+24,line,white);
+            if (step<0) center(height/2,"Waiting for runners...",muted);
+        }
+        drawCountdown(width,height,step,rect);
+    }
+    template<class Rect>
     void drawVersion(int width,int height,const char* text,Rect rect)
     {
         // SpeedrunSilentPatch starts at (10, 448-18) in GTA menu coordinates.
@@ -216,7 +238,7 @@ public:
             }
             if (!i)
             {
-                label(row,menu.draft.activity ? goals[menu.draft.activity].name :
+                label(row,menu.draft.activity ? menu.draft.activityName() :
                     menu.draft.satchel ? "Satchel" : "Main",white,84);
                 continue;
             }
@@ -241,12 +263,7 @@ public:
             if (i==2 && menu.draft.activity)
             {
                 char goal[48]{};
-                const char* unit=goals[menu.draft.activity].unit;
-                if (menu.draft.last==1)
-                    sprintf_s(goal,"1 %s",menu.draft.activity==Trucking ? "delivery" :
-                        menu.draft.activity==Taxi ? "fare" : menu.draft.activity==Courier ? "run" :
-                        menu.draft.activity==RaceWin ? "win" : "level");
-                else sprintf_s(goal,"%u %s",unsigned(menu.draft.last),unit);
+                menu.draft.goalLabel(goal);
                 label(row,goal,white,84);
                 continue;
             }
@@ -271,6 +288,7 @@ public:
               "Enter accepts these settings for the next GO.",muted);
         const char* order=menu.draft.order.count ? menu.orderWarning() : nullptr;
         label(bottom+35,
+            menu.draft.newGame() ? "New Game   Opening cutscene and skips count." :
             f==SegmentMenu::orderField && menu.hasOrder() ? (edit && menu.draft.order.count ?
                 "Enter   Edit order     Delete   Back to story order" : "Enter   See every split in order") :
             edit && f==SegmentMenu::sourceField && menu.draft.activity && !menu.draft.source ?
@@ -289,6 +307,8 @@ public:
         if (menu.downloaded>=0) sprintf_s(download,"Downloading host's save   %d%%",menu.downloaded);
         label(bottom+63,menu.mismatch ? "Incompatible setup" : menu.locked ? "Race in progress" :
             !menu.draft.first ? "No segment selected" :
+            menu.draft.newGame() ? (menu.guest ? "New Game" :
+                menu.online ? "Enter   Share route" : "Enter   Select route") :
             menu.draft.source && menu.guest && menu.downloaded<100 ?
                 (menu.downloaded<0 || !menu.autoApply ? "Enter   Download host's save to slot 8" : download) :
             menu.draft.source==packSource && !menu.guest ? (menu.online ? "Enter   Share pack entry" : "Enter   Apply pack entry") :
@@ -401,6 +421,8 @@ public:
                 else if (p.manual) strcpy_s(task,"Manual finish");
                 else if (p.completed==board->route.count)
                     strcpy_s(task,board->route.autoFinish ? "Finished" : "Finish now in F6");
+                else if (board->route.activity==UniqueStunts && p.completed==69)
+                    strcpy_s(task,"Find last jump");
                 else sprintf_s(task,"%s%s",p.active ? "" : "Next: ",board->route.steps[p.completed]->title);
                 if (p.completed || p.manual)
                     sprintf_s(split,"%02lu:%02lu.%03lu",p.split/60000,p.split/1000%60,p.split%1000);
