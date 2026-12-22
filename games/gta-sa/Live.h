@@ -969,11 +969,18 @@ public:
             wchar_t path[MAX_PATH]{};
             const bool found=beside(self,L"GhostRunSA.ini",path);
             profile.load(found ? path : nullptr);
-            // Development only until the native launch and finish are verified.
-            tournamentsEnabled=found && GetPrivateProfileIntW(L"Development",L"RaceTournaments",0,path)==1;
-            tournament::autoLaunch=!found || GetPrivateProfileIntW(L"Development",L"RaceAutoLaunch",1,path)!=0;
+            developmentFlags(self);
         }
         profile.applyNickname(me);
+    }
+    // Read once at startup: the setup menus need them before any profile page.
+    static void developmentFlags(HMODULE self)
+    {
+        wchar_t path[MAX_PATH]{};
+        const bool found=beside(self,L"GhostRunSA.ini",path);
+        // Development only until the native launch and finish are verified.
+        tournamentsEnabled=found && GetPrivateProfileIntW(L"Development",L"RaceTournaments",0,path)==1;
+        tournament::autoLaunch=!found || GetPrivateProfileIntW(L"Development",L"RaceAutoLaunch",1,path)!=0;
     }
     bool browseFrame(HMODULE self,LobbyBrowser& browser)
     {

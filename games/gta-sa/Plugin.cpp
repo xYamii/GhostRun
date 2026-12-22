@@ -162,6 +162,14 @@ void __cdecl processGame()
     }
 }
 
+// Development flags, read once outside DllMain before any setup menu can
+// show the routes they gate.
+void readFlags()
+{
+    static bool done{};
+    if (!done) { done=true; ghost::lan::Live::developmentFlags(moduleHandle); }
+}
+
 // Race list automatic launch (RaceLaunch.h), after CPad::UpdatePads in
 // CGame::Process and before the scripts read the pad this frame.
 ghost::tournament::CourseLauncher courseLauncher;
@@ -339,6 +347,7 @@ void __cdecl drawAfterFade()
 void __cdecl drawFrame()
 {
     reinterpret_cast<void(__cdecl*)()>(render2D)();
+    readFlags();
     if (introStepped)
     {
         if (!afterFadeHook) drawNewGameStart();
@@ -799,6 +808,7 @@ ghost::front::Event menuEvent(BYTE* manager,ghost::TitleMenu& t,ghost::PauseMenu
 
 void __fastcall titleProcess(BYTE* manager,void*)
 {
+    readFlags();
     using namespace ghost;
     auto& screen=manager[0x15D];
     auto& selected=*reinterpret_cast<int*>(manager+0x54);
@@ -901,6 +911,7 @@ void drawMenuVersion()
 
 void __fastcall titleDraw(BYTE* manager,void*)
 {
+    readFlags();
     const bool open=manager[0x15D]==1 && titleMenu.page!=ghost::TitleMenu::Closed;
     ghost::ScopedTitleScreen layout(open ? startScreen : nullptr,titleMenu);
     reinterpret_cast<NativeMenu>(0x57C290)(manager);
@@ -909,6 +920,7 @@ void __fastcall titleDraw(BYTE* manager,void*)
 
 void __fastcall pauseProcess(BYTE* manager,void*)
 {
+    readFlags();
     using namespace ghost;
     auto& screen=manager[0x15D];
     auto& selected=*reinterpret_cast<int*>(manager+0x54);
@@ -1026,6 +1038,7 @@ void __fastcall pauseProcess(BYTE* manager,void*)
 
 void __fastcall pauseDraw(BYTE* manager,void*)
 {
+    readFlags();
     const bool open=manager[0x15D]==1 && pauseMenu.open();
     ghost::ScopedTitleScreen layout(open ? startScreen : nullptr,pauseMenu.rows(),ghost::pauseScreen,ghost::pauseSlot,
         pauseMenu.page==ghost::PauseMenu::Home ? 380 : 490,pauseMenu.groupBreak());
