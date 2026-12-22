@@ -2,6 +2,7 @@
 #include "Pack.h"
 #include "Menu.h"
 #include "RaceList.h"
+#include "RaceLaunch.h"
 #include <cassert>
 #include <string>
 #include <iostream>
@@ -238,6 +239,82 @@ inline void testTournaments()
 }
 
 // Race tournaments phase 4: advance exactly once after everyone finishes.
+inline void testCourseLauncher()
+{
+    using namespace ghost;
+    using L=tournament::CourseLauncher;
+    L launcher;
+    // Whirly Bird Waypoint (23) at the LV Airport marker.
+    L::Input in{23,1000,true,true,0,1,0,false,-1,3,22};
+    auto act=launcher.step(in);
+    assert(act.place && act.where.x==tournament::markers[3].x && act.where.z>tournament::markers[3].z);
+    assert(launcher.current()==L::Placed && launcher.stageChanged());
+    // TRACE starts CPRACE with the menu: select, settle, then press.
+    in.now=1500; in.cprace=true; in.state=1;
+    act=launcher.step(in);
+    assert(launcher.current()==L::Menu && act.select==23 && act.neutral && !act.press);
+    in.now=1900; in.selected=23;
+    assert(launcher.step(in).press);
+    in.now=2100;
+    assert(!launcher.step(in).press);
+    // Accepted with our course: done, the grid arms on the countdown.
+    in.state=2;
+    act=launcher.step(in);
+    assert(launcher.current()==L::Accepted && act.select<0 && !act.failed);
+    in.state=8;
+    assert(!launcher.step(in).failed);
+    // Armed: Live stops asking.
+    in.course=-1;
+    launcher.step(in);
+    assert(!launcher.active());
+
+    // No placement in a vehicle, while TRACE is busy, or without markers.
+    L other;
+    L::Input car{4,0,true,false,0,1,0,false,-1,0,4};
+    assert(!other.step(car).place && other.current()==L::Waiting && other.status());
+    car.onFoot=true; car.busy=1;
+    assert(!other.step(car).place);
+    car.busy=0; car.gate=0;
+    assert(other.step(car).failed && other.current()==L::Failed);
+    assert(!other.step(car).failed);
+
+    // A marker that never opens is retried, then fails.
+    L stuck;
+    L::Input still{19,0,true,true,0,1,0,false,-1,3,19};
+    unsigned places{};
+    const char* failed{};
+    for (DWORD t=0;t<30000 && !failed;t+=100)
+    {
+        still.now=t;
+        auto a=stuck.step(still);
+        places+=a.place;
+        failed=a.failed;
+    }
+    assert(places==L::maxPlacements && failed);
+
+    // A runner who walked in is taken over; a wrong race fails.
+    L walked;
+    L::Input menu{20,0,true,true,0,1,1,true,1,3,24};
+    act=walked.step(menu);
+    assert(walked.current()==L::Menu);
+    menu.state=2;
+    assert(walked.step(menu).failed);
+    // The menu never accepting fails after the presses run out.
+    L deaf;
+    L::Input open{20,0,true,true,0,1,1,true,1,3,20};
+    deaf.step(open);
+    failed=nullptr;
+    for (open.now=0;open.now<10000 && !failed;open.now+=16)
+        if ((failed=deaf.step(open).failed)) break;
+    assert(failed);
+    // Another venue's menu is not ours.
+    L venue;
+    L::Input sf{20,0,true,true,0,1,0,false,-1,3,20};
+    venue.step(sf);
+    sf.cprace=true; sf.state=1; sf.group=1;
+    assert(venue.step(sf).failed);
+}
+
 inline void testRaceListReferee()
 {
     using namespace ghost;
@@ -300,6 +377,7 @@ inline void testRaceListReferee()
 inline void testSegments()
 {
     testRaceListReferee();
+    testCourseLauncher();
     testOrderMenu();
     testTournaments();
     using namespace ghost;

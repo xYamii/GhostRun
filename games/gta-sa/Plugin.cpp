@@ -162,6 +162,93 @@ void __cdecl processGame()
     }
 }
 
+// Race list automatic launch (RaceLaunch.h), after CPad::UpdatePads in
+// CGame::Process and before the scripts read the pad this frame.
+ghost::tournament::CourseLauncher courseLauncher;
+constexpr uintptr_t updatePads=0x541DD0, loadScene=0x40EB70, pedTeleport=0x5E4110;
+
+void logLaunch(const ghost::tournament::CourseLauncher::Input& in,const char* failed)
+{
+    // Development only: one line per stage change, beside the plugin.
+    wchar_t path[MAX_PATH]{};
+    const DWORD length=GetModuleFileNameW(moduleHandle,path,MAX_PATH);
+    wchar_t* slash=wcsrchr(path,L'\\');
+    if (!length || length>=MAX_PATH || !slash) return;
+    wcscpy_s(slash+1,MAX_PATH-(slash+1-path),L"GhostRunSA-races.log");
+    FILE* file{};
+    if (_wfopen_s(&file,path,L"a") || !file) return;
+    fprintf(file,"%lu course=%d stage=%s world=%d foot=%d area=%u gate=%d busy=%d cprace=%d L49=%d G2209=%d G352=%d%s%s\n",
+        in.now,in.course,courseLauncher.name(courseLauncher.current()),in.world,in.onFoot,unsigned(in.area),
+        in.gate,in.busy,in.cprace,in.state,in.group,in.selected,failed ? " failed: " : "",failed ? failed : "");
+    fclose(file);
+}
+
+bool placePlayer(const ghost::tournament::Marker& where)
+{
+    // CStreaming::LoadScene and CPed::Teleport (CPlayerPed vtable slot 14),
+    // both checked against the US 1.0 executable before calling.
+    struct Vector { float x,y,z; };
+    BYTE scene[8]{};
+    static constexpr BYTE expected[8]{0x83,0xEC,0x1C,0x55,0x8B,0x6C,0x24,0x24};
+    uintptr_t ped{},table{},teleport{};
+    BYTE flags{};
+    if (!ghost::readAt(loadScene,0,scene) || memcmp(scene,expected,sizeof(scene)) ||
+        !ghost::readAt(0xB7CD98,0,ped) || !ped || !ghost::readAt(ped,0,table) ||
+        !ghost::readAt(table,4*14,teleport) || teleport!=pedTeleport ||
+        !ghost::readAt(ped,0x46D,flags) || (flags&1)) return false;
+    const Vector point{where.x,where.y,where.z};
+    reinterpret_cast<void(__cdecl*)(const Vector*)>(loadScene)(&point);
+    reinterpret_cast<void(__thiscall*)(void*,Vector,bool)>(pedTeleport)(reinterpret_cast<void*>(ped),point,true);
+    return true;
+}
+
+void raceLaunchFrame()
+{
+    using Launcher=ghost::tournament::CourseLauncher;
+    const DWORD now=GetTickCount();
+    Launcher::Input in{ghost::tournament::autoLaunch ? lanGame.courseToPrepare() : -1,now};
+    if (in.course<0 && !courseLauncher.active())
+    {
+        lanGame.preparing=nullptr;
+        return;
+    }
+    if (in.course>=0)
+    {
+        BYTE menu{},paused{};
+        float fade{};
+        ghost::Sample player{};
+        in.world=ghost::readAt(0xBA67A4,0,menu) && !menu && ghost::readAt(0xB7CB49,0,paused) && !paused &&
+            ghost::readAt(0xB6FC24,0,fade) && fade==0.f && ghost::sample(0xB7CD98,player);
+        in.onFoot=in.world && !player.riding;
+        in.area=player.area;
+        ghost::Observation thread{};
+        in.cprace=ghost::observe(ghost::activities[ghost::Tournament],thread) && thread.active;
+        ghost::readAt(0xA49960,4*1398,in.gate);
+        ghost::readAt(0xA49960,4*409,in.busy);
+        ghost::readAt(0xA49960,4*ghost::native::tournamentGroup,in.group);
+        ghost::readAt(0xA49960,4*ghost::native::tournamentCourse,in.selected);
+        if (in.cprace) ghost::readAt(0xA48960,4*ghost::native::raceState,in.state);
+    }
+    auto act=courseLauncher.step(in);
+    if (act.place && !placePlayer(act.where))
+        act.failed="Cannot place the player";
+    if (act.select>=0)
+        *reinterpret_cast<volatile int*>(0xA49960+4*ghost::native::tournamentCourse)=act.select;
+    // CPad 0 NewState: sticks at +0, d-pad +0x10-0x17, ButtonCross +0x20.
+    auto* pad=reinterpret_cast<volatile short*>(0xB73458);
+    if (act.neutral)
+        for (int i : {0,1,8,9,10,11}) pad[i]=0;
+    if (act.press) pad[0x20/2]=255;
+    if (courseLauncher.stageChanged() || act.failed) logLaunch(in,act.failed);
+    lanGame.preparing=courseLauncher.status();
+    if (act.failed) lanGame.courseFailed(now,act.failed);
+}
+void __cdecl padsFrame()
+{
+    reinterpret_cast<void(__cdecl*)()>(updatePads)();
+    raceLaunchFrame();
+}
+
 // CPad::UpdateMouse, called by CPad::UpdatePads at the start of each game
 // update. While the menu is open the frame's mouse input moves the menu
 // pointer instead: the camera, aiming and firing see a still mouse. The
@@ -980,6 +1067,9 @@ void install(HMODULE self)
         ghost::readAt(0x45CEA0,1,displacement) && 0x45CEA5u + displacement == 0x156ED70 &&
         ghost::readAt(restoreClothes,0,prologue) && prologue == 0x0824448B)
         replaceCall(0x156EE60, restoreClothes, uintptr_t(&replayClothes));
+    // Race list automatic launch: optional. Without it runners walk into
+    // the marker and pick the course themselves.
+    replaceCall(0x53BEE6, updatePads, uintptr_t(&padsFrame));
     // Menu mouse: optional. Without it the menu works from the keyboard.
     mouseHooked=replaceCall(0x541DD7, updateMouse, uintptr_t(&menuMouse));
     titleHooks=replaceCall(0x53E82D,0x57C290,uintptr_t(&titleDraw)) &&

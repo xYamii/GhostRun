@@ -7,6 +7,7 @@
 #include "Menu.h"
 #include "Pack.h"
 #include "RaceList.h"
+#include "RaceLaunch.h"
 #include <memory>
 #include <thread>
 
@@ -970,6 +971,7 @@ public:
             profile.load(found ? path : nullptr);
             // Development only until the native launch and finish are verified.
             tournamentsEnabled=found && GetPrivateProfileIntW(L"Development",L"RaceTournaments",0,path)==1;
+            tournament::autoLaunch=!found || GetPrivateProfileIntW(L"Development",L"RaceAutoLaunch",1,path)!=0;
         }
         profile.applyNickname(me);
     }
@@ -1205,6 +1207,16 @@ public:
     {
         if (courseToPrepare()>=0 && leg==series.leg) armedLeg=leg;
     }
+    // The automatic launch's status for the race label (null when the
+    // runner goes to the marker by hand), and its failure.
+    const char* preparing{};
+    void courseFailed(DWORD now,const char* why)
+    {
+        if (courseToPrepare()<0) return;
+        char message[48]{};
+        sprintf_s(message,"%.30s. Free roam.",why);
+        stopRun(now,message);
+    }
     BYTE currentLeg() const { return inSeries() ? series.leg : 0; }
     // Per-leg times of the current or last race list, kept for results.
     const RaceListReferee& raceList() const { return referee; }
@@ -1321,11 +1333,13 @@ public:
         if (launch.mask && inSeries())
         {
             const auto* course=tournament::course(series.plan.leg(series.leg-1));
-            // Longest: "Race 25/25   " + 18 + "   Air marker" = 44 of 47.
+            // Longest: "Race 25/25   " + 18 + "   " + 13 = 47 of 47.
             const bool drive=courseToPrepare()>=0 && course;
-            sprintf_s(downloadLine,"Race %u/%u   %.18s%s%s%s",unsigned(series.leg),series.plan.legs(),
-                course ? course->name : "",drive ? "   " : "",drive ? tournament::venueShort[course->venue] : "",
-                drive ? " marker" : "");
+            char where[16]{};
+            if (drive) sprintf_s(where,"%.13s",preparing ? preparing : "");
+            if (drive && !preparing) sprintf_s(where,"%s marker",tournament::venueShort[course->venue]);
+            sprintf_s(downloadLine,"Race %u/%u   %.18s%s%s",unsigned(series.leg),series.plan.legs(),
+                course ? course->name : "",drive ? "   " : "",where);
             return downloadLine;
         }
         if (launch.mask) return "Loading segment. Waiting for all runners.";
