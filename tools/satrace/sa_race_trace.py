@@ -7,10 +7,16 @@ writes game memory, injects code or touches game files.
 
     python tools/satrace/sa_race_trace.py --out research/logs/little-loop-win.tsv
 
+    python tools/satrace/sa_race_trace.py --where
+
+--where only guides you to the four tournament markers: distance, compass
+direction and which way to turn, refreshed twice a second. No log.
+
 Type a line and press Enter at any time to add a NOTE row (for example
 "crossed final checkpoint" or "results screen"). Ctrl+C stops.
 """
 import argparse
+import os
 import ctypes
 import ctypes.wintypes as wt
 import sys
@@ -123,9 +129,45 @@ def player(r):
     return f"state={state} car_model={model} pos={fmt(pos[0])},{fmt(pos[1])},{fmt(pos[2])}"
 
 
+# Script marker centres from research/phase1-findings.md (G562-573).
+MARKERS = [("LS  Los Santos (Little Loop)", 1766.134, -1704.228, 12.473),
+           ("SF  San Fierro", -1922.922, 282.715, 40.039),
+           ("LV  Las Venturas road", 1636.916, 912.948, 9.689),
+           ("AIR LV Airport", 1701.690, 1649.193, 9.630)]
+
+
+def where(r):
+    import math
+    compass = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+    while True:
+        ped = r.u32(PLAYER_PED)
+        car = r.u32(ped + 0x58C) if ped else 0
+        matrix = r.u32((car or ped) + 0x14) if ped else 0
+        if not matrix:
+            print("waiting for the player...", end="\r")
+            time.sleep(0.5)
+            continue
+        x, y, z = (r.f32(matrix + 0x30), r.f32(matrix + 0x34), r.f32(matrix + 0x38))
+        fx, fy = r.f32(matrix + 0x10), r.f32(matrix + 0x14)
+        facing = math.degrees(math.atan2(fx, fy)) % 360   # 0 = north (+y)
+        lines = [f"You: {x:8.1f} {y:8.1f} {z:6.1f}   facing {compass[int((facing+22.5)//45)%8]}"]
+        for name, mx, my, mz in MARKERS:
+            dx, dy = mx - x, my - y
+            dist = math.hypot(dx, dy)
+            bearing = math.degrees(math.atan2(dx, dy)) % 360
+            turn = (bearing - facing + 540) % 360 - 180
+            hint = "AT THE MARKER - walk in on foot" if math.hypot(dist, mz - z) < 3 else \
+                "ahead" if abs(turn) < 20 else f"turn {'right' if turn > 0 else 'left'} {abs(turn):.0f} deg"
+            lines.append(f"  {name:30s} {dist:7.0f} m  {compass[int((bearing+22.5)//45)%8]:2s}  {hint}")
+        os.system("cls")
+        print("\n".join(lines))
+        time.sleep(0.5)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", required=True, help="TSV log to write")
+    ap.add_argument("--out", help="TSV log to write")
+    ap.add_argument("--where", action="store_true", help="guide to the tournament markers instead of logging")
     ap.add_argument("--interval", type=float, default=0.004, help="sample period in seconds")
     ap.add_argument("--pose", type=float, default=0.25, help="player pose period in seconds")
     args = ap.parse_args()
@@ -133,6 +175,13 @@ def main():
     if not pid:
         raise SystemExit("gta_sa.exe is not running")
     r = Reader(pid)
+    if args.where:
+        try:
+            where(r)
+        except KeyboardInterrupt:
+            return
+    if not args.out:
+        ap.error("--out is required unless --where is given")
     log = open(args.out, "w", encoding="utf-8", buffering=1)
     log.write("wall_ms\tgta_ms\tevent\tdetail\n")
     start = time.perf_counter()
