@@ -395,6 +395,9 @@ void __cdecl drawFrame()
     lanGame.newGameFrame(now);
     lastLive = s;
     uiContext=lanGame.context(replay,hud,overlay.detailsOn());
+    // A finished race list returns everyone to the lobby: the F6 menu.
+    if (lanGame.takeLobbyRequest() && !ui.open() && !*reinterpret_cast<volatile BYTE*>(0xBA67A4))
+        ui.page=ghost::MainMenu::Main;
     static bool wasOpen{};
     if (ui.open())
         updatePointer(GetForegroundWindow(), !wasOpen);

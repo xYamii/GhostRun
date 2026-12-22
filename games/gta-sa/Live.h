@@ -86,6 +86,8 @@ class Live : private RoomFiles
 {
     Session net;
     bool editingSetup{},hostOnly{},mayLaunch{},finishPending{},advancePending{};
+    // Set when a race list ends complete: the plugin opens the F6 lobby once.
+    bool lobbyRequested{};
     Lobby lobby;
     MissionTracker tracker;
     Mirror mirror;
@@ -777,6 +779,7 @@ class Live : private RoomFiles
             {
                 const bool complete=inSeries() && referee.leg()==referee.legs() && !referee.waiting();
                 stopRun(now,complete ? "Race list over. See results." : "Race stopped. Free roam.");
+                lobbyRequested=lobbyRequested || complete;
                 launch.epoch=clock.epoch;
             }
         }
@@ -864,6 +867,7 @@ class Live : private RoomFiles
         {
             stopRun(now,finished ? (listSelected() ? "Race list over. See results." : "Race over. Choose a segment.") :
                 "Race stopped. Free roam.");
+            lobbyRequested=lobbyRequested || (finished && listSelected());
             menu.locked=false;
             reset=true;
             start=vote=false;
@@ -1216,6 +1220,8 @@ public:
         if (hostOnly || !inSeries() || !launch.mask || !grid.held() || armedLeg==series.leg) return -1;
         return series.plan.leg(series.leg-1);
     }
+    // True once after a race list ends complete: the plugin opens the lobby.
+    bool takeLobbyRequest() { const bool r=lobbyRequested; lobbyRequested=false; return r; }
     // lead: game ms from now to the native GO, at most the 3 s countdown.
     void courseArmed(BYTE leg,DWORD lead=0)
     {
