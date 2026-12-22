@@ -30,6 +30,8 @@ ghost::MainMenu ui;
 ghost::TitleMenu titleMenu;
 ghost::PauseMenu pauseMenu;
 bool titleHooks{},pauseHooks{},hud=true;
+// A finished race list opening the pause menu's GhostRun page.
+bool lobbyPending{},lobbyOpening{};
 ghost::MenuContext uiContext;
 ghost::Hotspots hotspots;
 ghost::Pointer pointer;
@@ -395,9 +397,13 @@ void __cdecl drawFrame()
     lanGame.newGameFrame(now);
     lastLive = s;
     uiContext=lanGame.context(replay,hud,overlay.detailsOn());
-    // A finished race list returns everyone to the lobby: the F6 menu.
-    if (lanGame.takeLobbyRequest() && !ui.open() && !*reinterpret_cast<volatile BYTE*>(0xBA67A4))
-        ui.page=ghost::MainMenu::Main;
+    // A finished race list returns everyone to the lobby: the pause menu's
+    // GhostRun page, or the F6 menu without the pause hooks.
+    if (lanGame.takeLobbyRequest())
+    {
+        if (pauseHooks) lobbyPending=true;
+        else if (!ui.open() && !*reinterpret_cast<volatile BYTE*>(0xBA67A4)) ui.page=ghost::MainMenu::Main;
+    }
     static bool wasOpen{};
     if (ui.open())
         updatePointer(GetForegroundWindow(), !wasOpen);
@@ -923,6 +929,25 @@ void __fastcall titleDraw(BYTE* manager,void*)
 
 void __fastcall pauseProcess(BYTE* manager,void*)
 {
+    // Open the frontend for a finished race list like the load request
+    // below, then move from GTA's pause screen to the GhostRun page.
+    if (lobbyPending && !manager[0x5C] && !manager[0x32])
+    {
+        manager[0x33]=1;
+        lobbyPending=false;
+        lobbyOpening=true;
+    }
+    else if (lobbyOpening && manager[0x5C])
+    {
+        lobbyOpening=false;
+        if (manager[0x15D]!=1)
+        {
+            ui.close();
+            pauseMenu.show(ghost::PauseMenu::Home);
+            switchScreen(manager,1);
+            *reinterpret_cast<int*>(manager+0x54)=1;
+        }
+    }
     readFlags();
     using namespace ghost;
     auto& screen=manager[0x15D];
