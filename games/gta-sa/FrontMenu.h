@@ -250,4 +250,59 @@ struct Navigation
         return e;
     }
 };
+
+// Track the Windows pointer in a window and use GTA deltas when the
+// pointer is captured. GTA already skips camera inversion in its menus.
+struct CursorMotion
+{
+    bool sampled{},absolute{};
+    int lastX{},lastY{};
+    void update(int& x,int& y,int width,int height,int dx,int dy,
+                int px,int py,int clientWidth,int clientHeight)
+    {
+        const bool inside=px>=0 && py>=0 && px<clientWidth && py<clientHeight;
+        if (!sampled)
+        {
+            // The first sample after opening or Alt+Tab can include motion
+            // from the desktop. Establish the baseline without applying it.
+            if (x<0 || x>=width || y<0 || y>=height) { x=width/2; y=height/2; }
+            sampled=true;
+        }
+        else
+        {
+            if (!inside || (px==clientWidth/2 && py==clientHeight/2)) absolute=false;
+            else if (px!=lastX || py!=lastY) absolute=true;
+            if (absolute)
+            {
+                x=px*width/clientWidth;
+                y=py*height/clientHeight;
+            }
+            else
+            {
+                x=std::clamp(x+dx,0,width-1);
+                y=std::clamp(y+dy,0,height-1);
+            }
+        }
+        lastX=px;
+        lastY=py;
+    }
+};
+
+// GhostRun acts on button-down. GTA can also activate its selected row
+// on release, so give the entire gesture to the page that received it.
+struct MenuExit
+{
+    unsigned held{};
+    void begin(unsigned keys)
+    {
+        using N=Navigation;
+        held=keys&(N::Click|N::Secondary|N::Accept|N::Cancel);
+    }
+    bool consume(unsigned keys)
+    {
+        if (!held) return false;
+        held&=keys;
+        return true; // Include the release frame, then admit the next press.
+    }
+};
 }

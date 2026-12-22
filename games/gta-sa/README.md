@@ -5,7 +5,7 @@ their own game and sees the others as collisionless ghosts. Record runs
 offline, race on a LAN or use a relay to play with friends over the Internet.
 
 The release version and build ID appear at the lower left of GTA's main
-and pause menus and beside the checkered flag on GhostRun pages. Compare
+and pause menus and at the top right of GhostRun pages. Compare
 the ID with the ZIP name or the first line of `INSTALL.txt` to check that
 everyone has the same build.
 

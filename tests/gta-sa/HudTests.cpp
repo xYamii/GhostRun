@@ -18,6 +18,76 @@ struct MenuChecks
         ++strings;
     }
 };
+static void testMenuCursor()
+{
+    ghost::front::CursorMotion motion;
+    int x=500,y=400;
+    auto move=[&](int dx,int dy,int px=400,int py=300) {
+        motion.update(x,y,1600,1200,dx,dy,px,py,800,600);
+    };
+    move(0,-100);
+    assert(x==500 && y==400);
+    move(7,12); // Captured cursor and positive Windows Y delta.
+    assert(x==507 && y==412);
+    move(0,-4);
+    assert(y==408);
+    move(0,10,500,450);
+    assert(x==1000 && y==900);
+    move(0,10,500,450); // A delayed relative sample must not double-count.
+    assert(y==900);
+    motion={}; // Focus loss and return with a stale sample.
+    move(0,-700);
+    assert(y==900);
+    move(0,40);
+    assert(y==940);
+    move(0,500);
+    assert(y==1199);
+    puts("Windowed, captured and refocused cursor checks passed");
+}
+
+static void testReturnToGta()
+{
+    using namespace ghost;
+    using namespace ghost::front;
+    using N=Navigation;
+    for (bool paused:{false,true})
+        for (auto key:{N::Click,N::Accept,N::Secondary,N::Cancel})
+        {
+            TitleMenu title;
+            PauseMenu pause;
+            if (paused)
+            {
+                pause.show(PauseMenu::Home);
+                pause.build(MenuContext{},SegmentMenu{},FinishFeed{},nullptr,nullptr,0);
+                pause.row=pause.rows()-1;
+            }
+            else
+            {
+                title.open();
+                title.row=title.rows()-1;
+            }
+            Page page(paused ? pause.form : title,paused ? &pause : nullptr);
+            const auto back=page.rows[page.back].box;
+            N nav;
+            MenuExit gate;
+            assert(!gate.consume(key));
+            nav.input(page,0,10,0,0,false,0);
+            auto event=nav.input(page,key,20,back.x+8,back.y+8,true,0);
+            assert(event.back);
+            if (paused) { pause.back(); assert(!pause.open()); }
+            else { title.activate(page.back); assert(title.page==TitleMenu::Closed); }
+            gate.begin(nav.previous);
+            assert(gate.consume(key));  // Held while GTA highlights GhostRun.
+            assert(gate.consume(key));
+            assert(gate.consume(0));    // Release belongs to GhostRun too.
+            assert(!gate.consume(key)); // A fresh press works immediately.
+            gate.begin(nav.previous);
+            assert(gate.consume(0));    // Quick tap, no intermediate held frame.
+            assert(!gate.consume(key));
+        }
+    puts("Title and pause menu handoff passed for clicks, right-click, Enter and Escape");
+}
+
 static void testFrontMenu()
 {
     using namespace ghost;
@@ -315,6 +385,8 @@ int main()
     using namespace ghost;
     testPauseMenu();
     testFrontMenu();
+    testMenuCursor();
+    testReturnToGta();
     {
         TitleMenu t;
         NativeMenuEntry slots[4]{};

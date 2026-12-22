@@ -1,3 +1,14 @@
+# GhostRunSA 0.0.8-alfa | Warm menu theme and return to GTA
+
+**Protocol 25 | GTA San Andreas 1.0 US | Win32**
+
+- GhostRun has a new orange ghost emblem, tangerine highlights, cream
+  text and warm charcoal panels. Lobby and mission controls stay in place.
+- Returning to GTA's main or pause menu consumes the click or key release
+  that closed GhostRun, preventing the same input from reopening it.
+- Camera inversion no longer reverses the menu cursor. GhostRun ignores
+  stale mouse movement when switching back to GTA with Alt+Tab.
+
 # GhostRunSA 0.0.7-alfa | Mouse controls and lobby redesign
 
 **Protocol 25 | GTA San Andreas 1.0 US | Win32**

@@ -543,8 +543,21 @@ bool editSearch(ghost::TitleMenu& menu,int& row)
 struct FrontInput
 {
     ghost::front::Navigation nav;
-    bool initialized{};
-    POINT last{};
+    ghost::front::MenuExit exit;
+    static unsigned actionKeys()
+    {
+        using N=ghost::front::Navigation;
+        const auto buttons=reinterpret_cast<const BYTE*>(0xB73418);
+        const auto down=[](int key) { return GetAsyncKeyState(key)<0; };
+        return (down(VK_RETURN) || down(VK_SPACE) ? N::Accept : 0)|(down(VK_ESCAPE) ? N::Cancel : 0)|
+            (down(VK_LBUTTON) || buttons[0] ? N::Click : 0)|(down(VK_RBUTTON) || buttons[2] ? N::Secondary : 0);
+    }
+    bool returningToRoot(bool root)
+    {
+        if (!root) exit={};
+        return exit.held && exit.consume(actionKeys());
+    }
+    ghost::front::CursorMotion cursor;
     ghost::front::Event read(BYTE* manager,const ghost::front::Page& page)
     {
         using N=ghost::front::Navigation;
@@ -554,7 +567,8 @@ struct FrontInput
         const int width=*reinterpret_cast<int*>(0xC17044),height=*reinterpret_cast<int*>(0xC17048);
         if (pid!=GetCurrentProcessId() || width<=0 || height<=0 || manager[0x1AEA] || manager[0x1AEB])
         {
-            initialized=false;
+            cursor={};
+            manager[0xB8]=0;
             return {page.selected};
         }
         auto& x=*reinterpret_cast<int*>(manager+0xBC);
@@ -564,41 +578,18 @@ struct FrontInput
         const auto down=[](int key) { return GetAsyncKeyState(key)<0; };
         unsigned keys=(down(VK_UP) ? N::Up : 0)|(down(VK_DOWN) ? N::Down : 0)|
             (down(VK_LEFT) ? N::Left : 0)|(down(VK_RIGHT) ? N::Right : 0)|
-            (down(VK_RETURN) || down(VK_SPACE) ? N::Accept : 0)|(down(VK_ESCAPE) ? N::Cancel : 0)|
-            (down(VK_LBUTTON) || buttons[0] ? N::Click : 0)|(down(VK_RBUTTON) || buttons[2] ? N::Secondary : 0)|
-            (down(VK_F10) ? N::Start : 0)|(down(VK_CONTROL) && down('V') ? N::Paste : 0)|
+            actionKeys()|(down(VK_F10) ? N::Start : 0)|(down(VK_CONTROL) && down('V') ? N::Paste : 0)|
             (down(VK_PRIOR) ? N::Prior : 0)|(down(VK_NEXT) ? N::Next : 0);
         POINT pos{};
         RECT client{};
         const int oldX=x,oldY=y;
-        bool absolute=false;
-        if (GetCursorPos(&pos))
-        {
-            const bool moved=last.x!=pos.x || last.y!=pos.y;
-            last=pos;
-            if (initialized && moved && ScreenToClient(window,&pos) && GetClientRect(window,&client) &&
-                PtInRect(&client,pos) && (pos.x!=client.right/2 || pos.y!=client.bottom/2))
-            {
-                x=pos.x*width/client.right;
-                y=pos.y*height/client.bottom;
-                absolute=true;
-            }
-        }
-        if (!initialized)
-        {
-            nav={};
-            initialized=true;
-            if (x<0 || x>=width || y<0 || y>=height) { x=width/2; y=height/2; }
-        }
-        else if (!absolute)
-        {
-            x+=int(*reinterpret_cast<BYTE*>(0xBA6744) ? -axis[1] : axis[1]);
-            y+=int(*reinterpret_cast<BYTE*>(0xBA6745) ? -axis[2] : axis[2]);
-        }
-        x=std::clamp(x,0,width-1);
-        y=std::clamp(y,0,height-1);
-        const bool moved=x!=oldX || y!=oldY;
-        const int wheel=int(buttons[4]!=0)-int(buttons[3]!=0);
+        if (!GetCursorPos(&pos) || !ScreenToClient(window,&pos) || !GetClientRect(window,&client))
+            client={};
+        const bool first=!cursor.sampled;
+        if (first) nav={};
+        cursor.update(x,y,width,height,int(axis[1]),int(axis[2]),pos.x,pos.y,client.right,client.bottom);
+        const bool moved=!first && (x!=oldX || y!=oldY);
+        const int wheel=first ? 0 : int(buttons[4]!=0)-int(buttons[3]!=0);
         if (moved || wheel || (keys&(N::Click|N::Secondary))) manager[0xB8]=1;
         else if (keys&(N::Up|N::Down|N::Left|N::Right)) manager[0xB8]=0;
         const ghost::front::Viewport v(width,height);
@@ -660,7 +651,7 @@ void __fastcall titleProcess(BYTE* manager,void*)
     if (screen!=1 && titleMenu.page!=TitleMenu::Closed) titleMenu.show(TitleMenu::Closed);
     const auto before=titleMenu.page;
     const bool custom=customMenus && before!=TitleMenu::Closed;
-    if (!custom) frontInput.initialized=false;
+    if (!custom) frontInput.cursor={};
     if (!custom && before==TitleMenu::Directory && editField(titleMenu.browser)) return;
     if (!custom && editSearch(titleMenu,titleMenu.row))
     {
@@ -669,7 +660,7 @@ void __fastcall titleProcess(BYTE* manager,void*)
         return;
     }
     activated=-1;
-    if (!custom)
+    if (!custom && !frontInput.returningToRoot(screen==34 && manager[0x5C]))
     {
         ScopedTitleScreen layout(before!=TitleMenu::Closed ? startScreen : nullptr,titleMenu);
         reinterpret_cast<NativeMenu>(0x57B440)(manager);
@@ -726,7 +717,11 @@ void __fastcall titleProcess(BYTE* manager,void*)
     }
     else if (before!=TitleMenu::Closed)
     {
-        if (custom && screen==1) switchScreen(manager,34);
+        if (custom && screen==1)
+        {
+            frontInput.exit.begin(frontInput.nav.previous);
+            switchScreen(manager,34);
+        }
         if (screen==34 && nativeEntry) selected=3;
     }
 }
@@ -756,7 +751,7 @@ void __fastcall pauseProcess(BYTE* manager,void*)
     if (pauseHooks && lanGame.loadRequested() && !manager[0x5C] && !manager[0x32]) manager[0x33]=1;
     const bool before=pauseHooks && pauseMenu.open() && manager[0x5C] && screen==1;
     const bool custom=customMenus && before;
-    if (!custom) frontInput.initialized=false;
+    if (!custom) frontInput.cursor={};
     if (before && !custom && ((pauseMenu.page==PauseMenu::Directory && editField(pauseMenu.form.browser)) ||
         (pauseMenu.page==PauseMenu::Setup && editSearch(pauseMenu.form,pauseMenu.row))))
     {
@@ -769,7 +764,7 @@ void __fastcall pauseProcess(BYTE* manager,void*)
         return;
     }
     activated=-1;
-    if (!custom)
+    if (!custom && !frontInput.returningToRoot(screen==pauseScreen && manager[0x5C]))
     {
         ScopedTitleScreen layout(before ? startScreen : nullptr,pauseMenu.rows(),pauseScreen,pauseSlot,pauseMenu.page==PauseMenu::Home ? 380 : 490,pauseMenu.groupBreak());
         reinterpret_cast<NativeMenu>(0x57B440)(manager);
@@ -806,6 +801,7 @@ void __fastcall pauseProcess(BYTE* manager,void*)
         else if (e.start && pauseMenu.page==PauseMenu::Home && pauseMenu.canStart) command=CmdStart;
         if (!pauseMenu.open())
         {
+            frontInput.exit.begin(frontInput.nav.previous);
             switchScreen(manager,pauseScreen);
             selected=pauseSlot;
         }

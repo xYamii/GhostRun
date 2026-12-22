@@ -8,9 +8,9 @@ constexpr DWORD rgba(BYTE r,BYTE g,BYTE b,BYTE a=255)
 {
     return DWORD(r)|(DWORD(g)<<8)|(DWORD(b)<<16)|(DWORD(a)<<24);
 }
-constexpr DWORD ink=rgba(11,21,32),ice=rgba(175,211,247),white=rgba(231,241,250),
-    muted=rgba(156,178,199),green=rgba(127,221,158),gold=rgba(248,201,109),
-    red=rgba(248,136,124),line=rgba(107,147,180,90);
+constexpr DWORD ink=rgba(45,24,24),tangerine=rgba(255,154,83),cream=rgba(255,240,217),
+    peach=rgba(255,195,151),muted=rgba(205,179,164),sage=rgba(167,217,169),
+    honey=rgba(255,210,119),coral=rgba(255,139,125),line=rgba(255,192,146,63);
 enum Face { Gothic, Body, Menu };
 
 // Small single-colour, pixel-aligned menu symbols. Merge horizontal runs
@@ -49,23 +49,33 @@ void draw(Canvas& c,const Page& page,const char* version)
 {
     const auto& t=page.form;
     const bool room=page.lobby;
-    c.rect({0,0,640,448},rgba(0,5,12,68));
-    c.rect({24,66,592,360},rgba(2,7,12,222));
-    c.text(32,32,280,37,Gothic,ice,"GhostRun");
-    // A finish stripe at the edge of the header.
-    for (int j=0;j<2;++j)
-        for (int i=j;i<8;i+=2) c.rect({558.f+6*i,32.f+6*j,6,6},ice);
+    c.rect({0,0,640,448},rgba(39,18,24,110));
+    c.rect({24,66,592,360},rgba(32,24,28,241));
+
+    // A little running ghost, built from the same untextured strips as the icons.
+    c.rect({54,19,14,3},tangerine);
+    c.rect({50,22,22,4},tangerine);
+    c.rect({47,26,28,20},tangerine);
+    c.rect({43,41,9,8},tangerine);
+    c.rect({57,46,7,4},tangerine);
+    c.rect({69,46,6,3},tangerine);
+    c.rect({59,30,4,8},ink);
+    c.rect({68,30,4,8},ink);
+    c.rect({35,28,8,3},peach);
+    c.rect({29,35,14,3},tangerine);
+    c.text(85,34,237,31,Menu,cream,"GhostRun");
+    c.text(606,36,255,12,Body,peach,version,true);
     c.rect({34,91,572,1},line);
+    c.rect({34,90,32,2},tangerine);
     const char* heading=room ? (*t.lobbyName ? t.lobbyName : "Private lobby") :
         page.home ? "Online races" : page.heading;
-    c.text(35,78,room ? 243.f : 440.f,16,Menu,white,heading);
-    c.text(546,38,235,12,Body,white,version,true);
+    c.text(35,78,room ? 243.f : 440.f,16,Menu,tangerine,heading);
     if (room)
     {
         char seats[16]{};
         sprintf_s(seats,"%d / 8",t.players);
-        c.text(596,78,48,14,Menu,ice,seats,true);
-        c.text(533,78,242,13,Body,ice,t.routeName,true);
+        c.text(596,78,48,14,Menu,peach,seats,true);
+        c.text(533,78,242,13,Body,peach,t.routeName,true);
         c.text(46,102,200,11,Body,muted,"PLAYER");
         c.text(266,102,110,11,Body,muted,"ROLE");
         c.text(456,102,90,11,Body,muted,"TO HOST",true);
@@ -74,8 +84,8 @@ void draw(Canvas& c,const Page& page,const char* version)
         {
             const auto& person=t.people[i];
             const float y=121.f+18*i;
-            c.rect({34,y-9,572,18},rgba(49,72,95,i%2 ? 68 : 117));
-            if (person.local) c.rect({34,y-9,2,18},ice);
+            c.rect({34,y-9,572,18},rgba(111,79,71,i%2 ? 42 : 86));
+            if (person.local) c.rect({34,y-9,2,18},tangerine);
             char name[32]{},ping[16]{};
             sprintf_s(name,"%s%s",person.name,person.local ? "   (you)" : "");
             if (person.ping) sprintf_s(ping,"%d ms",person.ping);
@@ -84,11 +94,11 @@ void draw(Canvas& c,const Page& page,const char* version)
             const bool starting=!person.seat && !person.organizer && person.synced && !t.running;
             const char* state=watching ? "Watching" : t.running ? "Racing" :
                 person.ready ? "Ready" : !person.synced ? "Syncing" : starting ? "Hosting" : "Waiting";
-            c.text(46,y,207,14,Body,person.local ? gold : white,name);
-            c.text(266,y,114,13,Body,ice,person.seat ? "Runner" : person.organizer ? "Host only" : "Host + runner");
+            c.text(46,y,207,14,Body,person.local ? honey : cream,name);
+            c.text(266,y,114,13,Body,peach,person.seat ? "Runner" : person.organizer ? "Host only" : "Host + runner");
             c.text(456,y,68,13,Body,muted,ping,true);
-            c.text(582,y,110,13,Body,watching ? muted : t.running || person.ready ? green : ice,state,true);
-            if (!watching && person.ready && !t.running) symbol(c,Mark::Tick,595,y,green,1.2f);
+            c.text(582,y,110,13,Body,watching ? muted : t.running || person.ready ? sage : peach,state,true);
+            if (!watching && person.ready && !t.running) symbol(c,Mark::Tick,595,y,sage,1.2f);
         }
         c.rect({34,259,572,1},line);
     }
@@ -98,14 +108,14 @@ void draw(Canvas& c,const Page& page,const char* version)
         const Rect b=r.box;
         const bool active=i==page.selected;
         const float y=b.y+b.h*.5f,end=b.x+b.w;
-        const DWORD fg=active ? ink : r.disabled ? muted : white;
-        DWORD accent=ice;
-        if (r.mark==Mark::Lock || r.mark==Mark::Flag) accent=gold;
-        if (r.mark==Mark::Play || r.mark==Mark::Tick || r.mark==Mark::Plus) accent=green;
-        if (r.mark==Mark::Exit || r.mark==Mark::Stop) accent=red;
+        const DWORD fg=active ? ink : r.disabled ? muted : cream;
+        DWORD accent=tangerine;
+        if (r.mark==Mark::Lock || r.mark==Mark::Flag) accent=honey;
+        if (r.mark==Mark::Tick) accent=sage;
+        if (r.mark==Mark::Exit || r.mark==Mark::Stop) accent=coral;
         if (active) accent=ink;
-        c.rect(b,active ? (page.editor==i ? gold : ice) : rgba(35,54,76,122));
-        if (active) c.rect({b.x,b.y,3,b.h},page.editor==i ? white : rgba(99,165,223));
+        c.rect(b,active ? (page.editor==i ? honey : tangerine) : rgba(67,49,49,203));
+        if (active) c.rect({b.x,b.y,3,b.h},cream);
         if (r.mark!=Mark::None) symbol(c,r.mark,b.x+16,y,accent);
         const float left=b.x+(r.mark==Mark::None ? 12 : 32);
         const bool compact=page.grid || i==page.back;
@@ -130,7 +140,7 @@ void draw(Canvas& c,const Page& page,const char* version)
             {
                 const float pad=r.arrows ? 32.f : 10.f;
                 c.text(end-pad,y,end-split-2*pad,compact ? 13.f : 15.f,Body,
-                    active ? ink : r.disabled ? muted : ice,r.value,true);
+                    active ? ink : r.disabled ? muted : peach,r.value,true);
             }
         }
     }
@@ -145,7 +155,7 @@ void draw(Canvas& c,const Page& page,const char* version)
         hint="Click Search to filter, or select a mission.";
     c.text(605,406,397,12,Body,muted,hint,true);
     if (room && page.back<=6)
-        c.text(35,369,565,13,Body,ice,summary);
+        c.text(35,369,565,13,Body,peach,summary);
     else if (page.home)
         c.text(35,369,565,13,Body,muted,"Private rooms are hidden from the lobby browser.");
     else if (page.paged)
