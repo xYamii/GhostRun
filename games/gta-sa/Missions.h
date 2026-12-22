@@ -10,13 +10,17 @@ namespace ghost
 inline constexpr Mission activities[]={
     {},{121,"TAXIODD","","Taxi fares"},{124,"COPCAR","","Vigilante levels"},
     {123,"FIRETRU","","Firefighter levels"},{117,"TRUCK","","Truck deliveries"},
-    {131,"BCOUR","","Courier runs"},{13,"CPRACE","","Tournament win"}
+    {131,"BCOUR","","LS Courier"},{13,"CPRACE","","Tournament win"},
+    {122,"AMBULAN","","Paramedic levels"},{0,"","","Tags"},{0,"","","Snapshots"},
+    {0,"","","Horseshoes"},{0,"","","Oysters"},{0,"","","Collectibles"},{0,"","","Unique stunts"}
 };
 static_assert(std::size(activities)==std::size(goals));
 
+constexpr unsigned maxProgress=goals[AllCollectibles].maximum;
+static_assert(maxProgress>=missionCount);
 struct Route
 {
-    const Mission* steps[missionCount]{};
+    const Mission* steps[maxProgress]{};
     unsigned count{};
     bool autoFinish{};
     BYTE activity{};
@@ -57,6 +61,7 @@ struct Observation
 // Reads each route step's strand counter. Steps without one read -1.
 inline bool observeStrands(const Route& route,Observation& out)
 {
+    if (route.activity) return false;
     for (unsigned i=0;i<route.count;++i)
     {
         const auto* s=strandOf(route.steps[i]->checkpoint);
@@ -67,38 +72,69 @@ inline bool observeStrands(const Route& route,Observation& out)
     return true;
 }
 
-// TAXIODD and TRUCK increment cumulative stats. Read mission locals only
-// while the expected script owns them. FIRETRU can exit on its final frame.
-inline bool observeGoal(BYTE activity,Observation& out,bool wasActive=false)
+// SA US 1.0 CStats integer IDs (plugin-sdk eStats) and CTagManager.
+// Validate each component separately, so a bad read can't finish a set.
+inline bool activityStat(unsigned id,int& value)
 {
-    if (!activity) return true;
+    return readAt(0xB79000,4*(id-120),value) && value>=0;
+}
+inline bool collectible(BYTE id,int& count)
+{
+    switch (id)
+    {
+    case AllTags: if (!readAt(0xA9AD74,0,count)) return false; break;
+    case AllSnapshots: if (!activityStat(231,count)) return false; break;
+    case AllHorseshoes: if (!activityStat(241,count)) return false; break;
+    case AllOysters: if (!activityStat(243,count)) return false; break;
+    case UniqueStunts:
+        // New Game category is 69/70. Stat 145 counts completed jumps,
+        // whereas 144 can advance on a failed landing.
+        return activityStat(145,count) && count<=70;
+    default: return false;
+    }
+    return count>=0 && count<=goals[id].maximum;
+}
+
+// Use the main.scm completion globals (LiveSplit-ASL GTASA). The last
+// level can start long before success, and the script can exit between polls.
+inline bool observeGoal(BYTE activity,Observation& out)
+{
+    if (!activity || activity==RaceWin) return true;
     if (activity==Taxi || activity==Trucking)
-        return readAt(0xB79000,4*((activity==Taxi ? 150 : 161)-120),out.value) && out.value>=0;
-    if (!out.active)
+        return activityStat(activity==Taxi ? 150 : 161,out.value);
+    if (activity==AllCollectibles)
     {
-        int level{};
-        if (activity==Firefighter && wasActive && !out.thread[0] &&
-            readAt(0xA49960,4*8213,level) && level==13) out.value=12;
-        return true;
-    }
-    if (activity==Firefighter)
-    {
-        int level{};
-        if (!readAt(0xA49960,4*8213,level) || level<1 || level>13) return false;
-        out.value=level-1;
-    }
-    if (activity==Vigilante && !readAt(0xA48960,4*51,out.value)) return false;
-    if (activity==Courier)
-    {
-        int runs[3]{};
-        if (!readAt(0xA48960,4*760,runs)) return false;
-        for (auto n:runs)
+        out.value=0;
+        for (auto id:{AllTags,AllSnapshots,AllHorseshoes,AllOysters})
         {
-            if (n<0 || n>4) return false;
+            int n{};
+            if (!collectible(id,n)) return false;
             out.value+=n;
         }
+        return true;
     }
-    return out.value>=0 && out.value<=goals[activity].maximum;
+    if (activity>=AllTags) return collectible(activity,out.value);
+
+    unsigned flag{},stat{};
+    switch (activity)
+    {
+    case Vigilante: flag=1488; stat=157; break;
+    case Paramedic: flag=1487; stat=158; break;
+    case Firefighter: flag=1489; stat=159; break;
+    case Courier: flag=1992; break; // LS only. The three cities share BCOUR locals.
+    default: return false;
+    }
+    int passed{};
+    if (!readAt(0xA49960,4*flag,passed) || passed<0 || passed>2) return false;
+    if (passed>=(activity==Firefighter ? 2 : 1)) out.value=goals[activity].maximum;
+    else if (stat)
+    {
+        int level{};
+        if (!activityStat(stat,level)) return false;
+        out.value=(std::min)(level,11);
+    }
+    else out.value=0;
+    return true;
 }
 
 inline bool raceWin(const char* key)
@@ -152,9 +188,9 @@ inline bool observe(const Mission& expected, Observation& out)
     }
 }
 
-using Progress=RaceProgress<missionCount>;
-using SplitLog=SplitHistory<missionCount>;
-using Board=Standings<Route,missionCount>;
+using Progress=RaceProgress<maxProgress>;
+using SplitLog=SplitHistory<maxProgress>;
+using Board=Standings<Route,maxProgress>;
 using FinishFeed=ResultsFeed<Board>;
 static_assert(sizeof(Progress)==12);
 
@@ -169,7 +205,6 @@ class MissionTracker
     char previous[9]{}, script[9]{};
     Progress side{};
     int initial{};
-    bool armed{};
     // Strand counters at the first observation of this race.
     bool strandBase{};
     std::array<int,missionCount> strandStart{};
@@ -202,23 +237,15 @@ class MissionTracker
     {
         if (side.completed>=route.count || side.manual) return;
         const auto activity=route.activity;
-        const bool cumulative=activity==Taxi || activity==Trucking;
         if (!baseline) initial=obs.value;
-        int value=0;
-        if (cumulative)
-            value=obs.value-initial;
+        // A fresh run always starts at zero. The first sample can already
+        // include progress after a skip or a delayed frame.
+        int value=obs.value;
+        if (activity==Trucking) value-=initial;
         else if (activity==RaceWin && route.event)
-            value=initial==0 && obs.value>0 ? 1 : 0;   // won or passed during this race
+            value=initial==0 && obs.value>0 ? 1 : 0;
         else if (activity==RaceWin)
             value=side.active && changed && raceWin(obs.pass) ? 1 : 0;
-        else if (activity==Firefighter && side.active && armed && !obs.active && obs.value==12)
-            value=12;
-        else if (obs.active)
-        {
-            // Require a fresh attempt, not stale mission locals from a save.
-            if (!obs.value) armed=true;
-            if (armed) value=obs.value;
-        }
         if (value>side.completed)
         {
             side.completed=BYTE((std::min)(int(route.count),value));
@@ -226,8 +253,7 @@ class MissionTracker
         }
         if (side.active && !obs.active)
         {
-            if (side.failures<65535 && !cumulative && side.completed<route.count) ++side.failures;
-            armed=false;
+            if (side.failures<65535 && activity!=Taxi && activity!=Trucking && side.completed<route.count) ++side.failures;
         }
         side.active=BYTE(obs.active && side.completed<route.count);
     }
@@ -237,6 +263,7 @@ public:
         *this=MissionTracker{};
         epoch=id;
         selected=plan;
+        if (route.activity) return;
         int ids[missionCount]{};
         for (unsigned i=0;i<route.count;++i) ids[i]=route.steps[i]->checkpoint;
         if (route.count) race.start(ids,route.count,0);
@@ -251,7 +278,7 @@ public:
             const auto& step=*route.steps[race.passedCount()];
             if (!step.event()) race.leave(step.checkpoint,false,elapsed);
         }
-        baseline=strandBase=armed=false;
+        baseline=strandBase=false;
         early=flagStep=side.active=0;
         flagBefore=-1;
         previous[0]=script[0]=0;
@@ -341,7 +368,7 @@ public:
         {
             lastPoll=now;
             Observation obs{};
-            if (observe(*route.steps[p.completed],obs) && observeGoal(route.activity,obs,p.active!=0) &&
+            if ((route.activity>=AllTags || observe(*route.steps[p.completed],obs)) && observeGoal(route.activity,obs) &&
                 (route.activity || observeStrands(route,obs)))
                 ingest(route,obs,DWORD(elapsed));
         }

@@ -90,6 +90,9 @@ to **Host only**. During gameplay use **Esc > GhostRun > Lobby options > Role**.
 keeps P1 and can start one to seven guests. Only runners count toward
 readiness and results. The host sends no ghost or radar marker.
 
+For [New Game routes](#new-game-routes), choose **Share route**. Only runners start a new game.
+For save-based segments, follow these steps.
+
 1. Choose **Segment setup** and **Share save** as usual. Sharing still
    prepares the host's slot 8. The host can stay in the lobby without
    loading it or pressing F9.
@@ -105,6 +108,7 @@ readiness and results. The host sends no ghost or radar marker.
 published through the title lobby. A checksum checks the transfer. It
 cannot establish that a stranger's save is safe to load.
 
+For [New Game routes](#new-game-routes), choose **Share route** and skip the save steps.
 For a [custom pack](#custom-save-and-replay-packs), choose **Share pack entry**.
 The following steps cover the built-in checkpoints and personal slots.
 
@@ -151,7 +155,7 @@ The following steps cover the built-in checkpoints and personal slots.
 
 ## Quick start
 
-1. Use the same **Protocol 25** build on every PC. Close GTA, extract the
+1. Use the same **Protocol 26** build on every PC. Close GTA, extract the
    ZIP and follow `INSTALL.txt`. You need an ASI loader. The full ZIP includes
    `V1.grpack` with 131 checkpoints and five F3 replays. The smaller
    `-no-pack` ZIP works for guests, personal saves and custom packs.
@@ -325,7 +329,7 @@ roster, shown on the standings, status line and ghost tags. A name a
 player sets in GhostRunSA.ini takes priority. Without either, players
 show as P1 to P8.
 
-1. Install the same **protocol 25** GhostRunSA.asi on every PC. Older
+1. Install the same **protocol 26** GhostRunSA.asi on every PC. Older
    builds will not appear in the room. Existing room INIs still work.
    The generator prints a fresh folder inside rooms. Keep the host
    folder private. Copy its GhostRunLAN.ini beside the host ASI.
@@ -573,20 +577,44 @@ clears readiness and requires a fresh sync before starting.
 Under **Route**, Satchel uses alternate San Fierro saves for V1 checkpoints
 42–64. Outside that range it uses the Main saves. Both follow the same splits.
 
-Cycle past Satchel to choose an activity. The setup menu hides **Start**
-and **Story splits**. Choose **Save** and **Goal** instead. On the V1 Save
-row, hold **Shift** and press **Left / Right** to pick a checkpoint where
-the activity is unlocked. Plain arrows switch between V1, packs and
-personal slots. A custom save supplies its own starting location.
-The timer runs from GO, including travel and retries.
+### New Game routes
+
+In a solo or multiplayer lobby, open **Segment setup**, change **Route**
+with the arrows, then choose **Share route**. Check **Start** shows
+**New Game**. The goal is fixed. No pack, replay or slot 8 is required.
+The host can stay in **Host only** mode while the runners play.
+
+When everyone is ready, start the run. GTA begins a new game on each
+runner's PC. The countdown holds the opening before play. The race clock
+starts at GO and includes the opening cutscene, travel and retries.
+Skipping to CJ's house on Grove Street is fine. GhostRun never waits for a
+specific spawn, mission or cutscene ending. **Reset** starts the same
+route from a new game. Loading a save manually withdraws you from the run.
+
+| Route | Finish |
+| --- | --- |
+| All tags | 100 sprayed tags |
+| All snapshots | 50 snapshots |
+| All horseshoes | 50 horseshoes |
+| All oysters | 50 oysters |
+| All collectibles | All four sets above, 250 total |
+| 69/70 Unique Stunts | 69 completed jumps, tracked separately from collectibles |
+| Taxi | 50 paid fares |
+| Vigilante, Firefighter, Paramedic | Complete level 12 of the selected activity |
+| LS Courier | Complete all four runs at Roboi's Food Mart in Los Santos |
+
+The courier score updates on mission completion. SF and LV Courier need
+their own unlocked saves and are outside this release.
+
+### Save-based activities
+
+Choose **Save** and **Goal**. On the V1 Save row, hold **Shift** and
+press **Left / Right** to pick an unlocked checkpoint. Plain arrows
+switch between V1, packs and personal slots.
 
 | Route | Goal | What counts |
 | --- | --- | --- |
-| Taxi | 1–50 fares | Paid fares since GO |
-| Vigilante (police) | 1–12 levels | Best level completed in one attempt |
-| Firefighter | 1–12 levels | Best level completed in one attempt |
 | Trucking | 1–8 deliveries | Successful deliveries since GO |
-| Courier | 1–4 runs | Completed returns to the shop in one attempt |
 | Races and schools | Any race win | Any new tournament win with a changed race pass key |
 | Races and schools | One event | That event's first win or pass during the race |
 
@@ -596,7 +624,7 @@ driving, bike, boat and flight schools. Each splits when its "won" or
 "passed" flag rises during the race, as the SA LiveSplit autosplitter
 splits. A save where the event is already won cannot split again: press
 **F6 > Finish now** at the finish of a repeat win. Standings mark this as manual.
-Agree on a courier location before starting. Activity detection
+Activity detection
 is experimental on the target US game and still needs in-game testing.
 
 ## Automatic splits and standings

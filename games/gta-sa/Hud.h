@@ -271,6 +271,7 @@ public:
               "Enter accepts these settings for the next GO.",muted);
         const char* order=menu.draft.order.count ? menu.orderWarning() : nullptr;
         label(bottom+35,
+            menu.draft.newGame() ? "New Game   Opening cutscene and skips count." :
             f==SegmentMenu::orderField && menu.hasOrder() ? (edit && menu.draft.order.count ?
                 "Enter   Edit order     Delete   Back to story order" : "Enter   See every split in order") :
             edit && f==SegmentMenu::sourceField && menu.draft.activity && !menu.draft.source ?
@@ -289,6 +290,8 @@ public:
         if (menu.downloaded>=0) sprintf_s(download,"Downloading host's save   %d%%",menu.downloaded);
         label(bottom+63,menu.mismatch ? "Incompatible setup" : menu.locked ? "Race in progress" :
             !menu.draft.first ? "No segment selected" :
+            menu.draft.newGame() ? (menu.guest ? "New Game" :
+                menu.online ? "Enter   Share route" : "Enter   Select route") :
             menu.draft.source && menu.guest && menu.downloaded<100 ?
                 (menu.downloaded<0 || !menu.autoApply ? "Enter   Download host's save to slot 8" : download) :
             menu.draft.source==packSource && !menu.guest ? (menu.online ? "Enter   Share pack entry" : "Enter   Apply pack entry") :

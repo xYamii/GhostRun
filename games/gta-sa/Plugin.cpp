@@ -122,7 +122,15 @@ bool __cdecl loadGame(BYTE* flag)
 }
 void __cdecl updateGameTimer()
 {
-    freezeFrame=lanGame.frozen(GetTickCount());
+    const auto now=GetTickCount();
+    if (lanGame.awaitingNewGame())
+    {
+        // CGame::Process can advance the intro even while the screen is black.
+        // Wait only for a sampleable player, never a particular spawn or fade.
+        ghost::Sample player{};
+        if (ghost::sample(0xB7CD98,player)) lanGame.newGameFrame(now);
+    }
+    freezeFrame=lanGame.frozen(now);
     ghost::pausedStep(freezeFrame,*reinterpret_cast<volatile BYTE*>(0xB7CB48),
         reinterpret_cast<void(__cdecl*)()>(0x561B10));
 }
@@ -246,6 +254,8 @@ void __cdecl drawFrame()
     uintptr_t entity{};
     if (!ghost::sample(0xB7CD98, s, &entity))
         return;
+    // The first player can also be created inside CGame::Process.
+    lanGame.newGameFrame(now);
     lastLive = s;
     uiContext=lanGame.context(replay,hud,overlay.detailsOn());
     static bool wasOpen{};
@@ -431,10 +441,30 @@ void installTitleEntry()
 
 // Use the original loading screen. ProcessFileActions checks the selected
 // zero-based slot and sets up the restart on its next two frontend ticks.
-bool dispatchLoad(BYTE* manager)
+bool dispatchLoad(BYTE* manager,bool fromTitle=false)
 {
     using namespace ghost;
-    if (!manager[0x5C] || !lanGame.takeLoadRequest()) return false;
+    if (!manager[0x5C] || !lanGame.takeLoadRequest(fromTitle)) return false;
+    if (lanGame.menu.selected.newGame())
+    {
+        // US 1.0 "New Game / Yes" action at 0x577332. Never select a
+        // save slot or dispatch a pending native file load as a fresh run.
+        constexpr BYTE signature[]={0x56,0x8B,0xF1,0x57,0x33,0xC0,0xB9,0x0E};
+        BYTE code[sizeof(signature)]{};
+        if (!manager[0x60] && readAt(0x573330,0,code) && !memcmp(code,signature,sizeof(code)))
+        {
+            *reinterpret_cast<BYTE*>(0xB72910)=0; // CGame::bMissionPackGame
+            reinterpret_cast<void(__thiscall*)(BYTE*)>(0x573330)(manager);
+            manager[0x32]=1;
+            awaitingNativeLoad=false;
+            pauseMenu.show(PauseMenu::Closed);
+            titleMenu.show(TitleMenu::Closed);
+            ui.close();
+            return true;
+        }
+        lanGame.loadFailed(GetTickCount());
+        return false;
+    }
     NativeScreen load{},confirm{},loading{};
     auto page=[](BYTE id,NativeScreen& out) {
         return readAt(0x8CE008+id*sizeof(NativeScreen),0,out);
@@ -709,9 +739,10 @@ void __fastcall titleProcess(BYTE* manager,void*)
     checkNativeLoad(manager);
     if (lanGame.loadRequested())
     {
-        if (dispatchLoad(manager)) return;
+        if (dispatchLoad(manager,true)) return;
         titleMenu.show(TitleMenu::Room);
-        strcpy_s(titleMenu.status,"Could not verify slot 8. Prepare the segment again.");
+        strcpy_s(titleMenu.status,lanGame.menu.selected.newGame() ? "Could not start New Game." :
+            "Could not verify slot 8. Prepare the segment again.");
     }
     if (action==TitleMenu::Solo && titleMenu.page==TitleMenu::Closed) selected=1;
     else if (titleMenu.page!=TitleMenu::Closed)

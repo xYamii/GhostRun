@@ -149,7 +149,7 @@ class Live : private RoomFiles
         if (!failed) names=cfg.names;
         // A V1 start prepared offline has no publication in a new room.
         // Keep the route but require the host to share it before readying.
-        if (!failed && net.slot==0 && menu.selected.first) menu.confirmed=false;
+        if (!failed && net.slot==0 && menu.selected.first) menu.confirmed=menu.selected.newGame();
         pending.reset();
     }
     bool canChangeRole() const
@@ -368,10 +368,33 @@ class Live : private RoomFiles
         dropped=editingSetup=false;
         return true;
     }
+    bool selectNewGame(Segment plan)
+    {
+        if (!plan.newGame() || !plan.valid()) return false;
+        net.transfer={};
+        net.publication={};
+        menu.draft=menu.selected=plan;
+        menu.choice=menu.selectedChoice=-1;
+        menu.confirmed=true;
+        menu.autoApply=dropped=editingSetup=false;
+        menu.result=saves::Result::None;
+        return true;
+    }
     template<class Storage>
     bool publish(HMODULE self,TitleMenu& t)
     {
         auto& editor=t.editor;
+        if (editor.draft.newGame())
+        {
+            if (!selectNewGame(editor.draft)) return false;
+            menu.packs=editor.packs;
+            menu.savedDraft=editor.savedDraft;
+            menu.savedChoice=editor.savedChoice;
+            t.reference=0;
+            t.dirty=false;
+            t.show(TitleMenu::Room);
+            return true;
+        }
         share::Bytes reference,nativeReplay;
         wchar_t path[MAX_PATH]{};
         if (editor.draft.source!=packSource && t.reference &&
@@ -522,6 +545,7 @@ class Live : private RoomFiles
         else if (hostOnly) sprintf_s(t.readiness,"%d/%d synced   %d in game   %d ready",syncedPlayers,runners,inWorld,votes);
         else if (!host && clock.phase==Phase::Loading) strcpy_s(t.readiness,"Host is loading");
         else if (!host && clock.runners) strcpy_s(t.readiness,"Run in progress");
+        else if (plan.newGame()) sprintf_s(t.readiness,"New Game   %d/%d synced   %d ready",syncedPlayers,runners,votes);
         else if (files.installed) sprintf_s(t.readiness,"%s   %d/%d synced   %d ready",
             files.offer.native ? "Save + replay.rep" : "Save (no replay.rep)",syncedPlayers,runners,votes);
         else if (menu.selected.first || (!host && clock.segment.first))
@@ -535,6 +559,12 @@ class Live : private RoomFiles
         if (!clock.files.length)
         {
             if (files.offer.length) { files={}; menu.confirmed=false; }
+            if (clock.segment.newGame())
+            {
+                menu.confirmed=!menu.mismatch && clock.segment==menu.selected && clock.segment.valid();
+                menu.autoApply=false;
+                net.transfer={};
+            }
             return;
         }
         if (clock.revision!=files.revision || !files.offer.same(clock.files) || (retry && files.failed))
@@ -561,7 +591,7 @@ class Live : private RoomFiles
         BYTE mask{};
         DWORD since{},epoch{};
         Segment plan{};
-        bool pending{},dispatched{},failed{},stopped{};
+        bool pending{},dispatched{},freshWorld{},failed{},stopped{};
     } launch;
 
     void releaseStart()
@@ -611,7 +641,7 @@ class Live : private RoomFiles
     bool needsLoad(DWORD now,bool title) const
     {
         if (!menu.selected.first) return false;
-        if (!hostOnly && (title || !grid.held())) return true;
+        if (menu.selected.newGame() || (!hostOnly && (title || !grid.held()))) return true;
         for (int i=1;i<capacity;++i)
         {
             const auto& peer=net.tracks[i];
@@ -698,7 +728,7 @@ class Live : private RoomFiles
                 beginLaunch(now,mask,0);
                 reset=true;
             }
-            else if (!launch.mask) say(now,"Waiting for runners and the selected save.");
+            else if (!launch.mask) say(now,"Waiting for runners and the selected route.");
         }
         if (launch.mask)
         {
@@ -716,7 +746,8 @@ class Live : private RoomFiles
             }
             if (abortLoad)
             {
-                stopRun(now,expired ? "Start timed out. Free roam." : "Load failed. Check slot 8 and retry.");
+                stopRun(now,expired ? "Start timed out. Free roam." :
+                    menu.selected.newGame() ? "New Game failed. Start the route again." : "Load failed. Check slot 8 and retry.");
                 launch.failed=!host;
                 reset=host;
             }
@@ -749,11 +780,14 @@ public:
     StartGate gate;
     bool hooksReady{},loadHook{};
     bool loadRequested() const { return launch.pending && !launch.failed; }
-    bool takeLoadRequest()
+    bool takeLoadRequest(bool fromTitle=false)
     {
         if (!loadRequested()) return false;
         launch.pending=false;
         launch.dispatched=true;
+        // First boot goes directly from the frontend into the world.
+        // In the pause menu we must first see GTA restart the old world.
+        launch.freshWorld=fromTitle && launch.plan.newGame();
         return true;
     }
     void loadFailed(DWORD now)
@@ -762,7 +796,7 @@ public:
         releaseStart();
         launch.failed=true;
         launch.pending=false;
-        say(now,"Cannot load the selected slot 8.");
+        say(now,menu.selected.newGame() ? "Cannot start New Game." : "Cannot load the selected slot 8.");
     }
     void settingsFrame(HMODULE self,PlayerSettings& profile)
     {
@@ -896,6 +930,8 @@ public:
                         t.editor.draft=menu.selected;
                         t.editor.packs=menu.packs;
                         t.editor.choice=menu.selectedChoice;
+                        t.editor.savedDraft=menu.savedDraft;
+                        t.editor.savedChoice=menu.savedChoice;
                     }
                     packs::refresh(self,t.editor);
                     listReferences(self,t);
@@ -931,7 +967,7 @@ public:
             const bool synced=host || (leader.active(now) && clock.epoch && clock.phase==Phase::Lobby &&
                 clock.segment==menu.selected && clock.setup==setupId(menu.selected));
             const bool eligible=synced && !editingSetup && !dropped && (!menu.selected.first ||
-                (menu.confirmed && (hostOnly || files.installed))) && !net.clockSkew(now);
+                (menu.confirmed && (hostOnly || menu.selected.newGame() || files.installed))) && !net.clockSkew(now);
             State idle{};
             idle.presence=hostOnly ? Presence::Organizer : Presence::Title;
             idle.holding=1;
@@ -969,7 +1005,7 @@ public:
             listPlayers(now,t,roster,idle);
             t.soloSlot=menu.confirmed && menu.selected.first;
             if (loadRequested() || (solo && !menu.selected.first)) t.show(TitleMenu::Closed);
-            else if (solo && !t.preparing) strcpy_s(t.status,"Cannot start. Check game hooks and slot 8.");
+            else if (solo && !t.preparing) strcpy_s(t.status,"Cannot start. Check game hooks and segment.");
             else if (notice && now-noticeAt<5000 && launch.stopped) strcpy_s(t.status,notice);
         }
         catch (...) { t.clearCode(); strcpy_s(t.status,"Room operation failed."); }
@@ -984,7 +1020,7 @@ public:
             grid={};
             gate={};
             lobby.withdraw(net.slot);
-            notice=loadingWeapons ? "Weapon load timed out. Reload slot 8." :
+            notice=menu.selected.newGame() ? "New Game timed out. Start again." : loadingWeapons ? "Weapon load timed out. Reload slot 8." :
                 "Start timed out. Reload slot 8.";
             loadingWeapons=false;
             noticeAt=now;
@@ -993,7 +1029,8 @@ public:
     }
     void restarting(DWORD now=GetTickCount())
     {
-        retryRound=net.online() && !hostOnly && lobby.inRace() && lobby.isReady() &&
+        if (launch.dispatched && launch.plan.newGame()) launch.freshWorld=true;
+        retryRound=!menu.selected.newGame() && net.online() && !hostOnly && lobby.inRace() && lobby.isReady() &&
             gate.applied() && canLoad() ? lobby.round() : 0;
         if (retryRound && haveState)
         {
@@ -1030,9 +1067,20 @@ public:
             catch (...) { notice="Could not announce loading."; noticeAt=now; }
         }
     }
+    bool awaitingNewGame() const
+    {
+        return launch.mask && launch.dispatched && launch.freshWorld && !launch.failed;
+    }
+    void newGameFrame(DWORD now)
+    {
+        if (!awaitingNewGame()) return;
+        if (!canLoad() || !(launch.plan==menu.selected)) { loadFailed(now); return; }
+        launch.dispatched=false;
+        grid.hold(now,menu.selected);
+    }
     bool expectsLoad() const
     {
-        return loadHook && !hostOnly && (!lobby.active() || retryRound) && menu.confirmed && menu.selected.first &&
+        return !menu.selected.newGame() && loadHook && !hostOnly && (!lobby.active() || retryRound) && menu.confirmed && menu.selected.first &&
             (net.online() || menu.selected.settings.custom());
     }
     void loaded(DWORD now,bool matched)
@@ -1100,11 +1148,15 @@ public:
         if (menu.mismatch) return "Route mismatch. Match host ASI and pack.";
         if (!lobby.active() && menu.selected.first)
         {
-            if (!hostOnly && !loadHook) return "Save hook unavailable";
+            if (!hostOnly && !loadHook) return "Game start hook unavailable";
+            if (!menu.confirmed && menu.selected.newGame()) return "Waiting for the New Game route.";
             if (!menu.confirmed) return menu.selected.source ?
                 (net.slot>0 ? "GhostRun > Download host's save" : "GhostRun > Share my save + prepare slot 8") :
                 "GhostRun > Prepare slot 8";
             if (grid.pending()) return "Waiting for the fade to clear";
+            if (menu.selected.newGame() && !hostOnly && !grid.held())
+                return net.slot ? (lobby.isReady() ? "READY   Waiting for host" : "F9 READY   New Game") :
+                    "F10   Start New Game";
             if (!hostOnly && !grid.held()) return net.slot ? (lobby.isReady() ?
                 "READY   Waiting for host" : "F9 READY   Host starts the load") : "F10   Load and start segment";
         }
@@ -1142,9 +1194,9 @@ public:
                 (route.activity==RaceWin && !p.completed));
         }
         const auto& sel=menu.selected;
-        c.canPrepare=sel.first && !launch.mask && !lobby.active() && !menu.mismatch &&
+        c.canPrepare=sel.first && !sel.newGame() && !launch.mask && !lobby.active() && !menu.mismatch &&
             (!net.publication.offer.length || net.publication.failed);
-        c.download=net.online() && net.slot>0 && sel.first;
+        c.download=net.online() && net.slot>0 && sel.first && !sel.newGame();
         c.sharing=net.online() && net.slot==0 && sel.source;
         c.prepared=menu.confirmed;
         if (c.canPrepare && menu.result!=saves::Result::None && menu.result!=saves::Result::Loaded &&
@@ -1270,14 +1322,16 @@ public:
             const bool ownSave=net.slot<=0 && !lobby.active() && !launch.mask && screen!=Screen::Paused && plan.first &&
                 (prepareSlot || (menu.visible && !menu.editingOrder && (pressed&SegmentMenu::Apply) &&
                  !(pressed&(SegmentMenu::Menu|SegmentMenu::Order|SegmentMenu::Left|SegmentMenu::Right))));
-            const bool packed=ownSave && (!plan.source ||
+            const bool fresh=ownSave && plan.newGame();
+            const bool packed=ownSave && !fresh && (!plan.source ||
                 (plan.source==packSource && (!net.online() || (pressed&SegmentMenu::Ctrl))));
-            const bool sharing=ownSave && !packed && net.slot==0 && !mirror.active() && (pressed&SegmentMenu::Ctrl);
+            const bool sharing=ownSave && !fresh && !packed && net.slot==0 && !mirror.active() && (pressed&SegmentMenu::Ctrl);
             share::Bytes nativeReplay;
             const bool readable=!sharing || Storage::currentReplay(nativeReplay);
             if (!readable) say(now,"Cannot read replay.rep. Check file and retry.");
             bool changed=!packed && screen!=Screen::Paused && !shared && readable && menu.apply(pressed,net.transfer,prepareSlot);
-            if (packed)
+            if (fresh) changed=selectNewGame(plan);
+            else if (packed)
             {
                 if (prepareSlot) { menu.draft=menu.selected; menu.choice=menu.selectedChoice; }
                 changed=applyPack<Storage>(self,menu);
@@ -1329,7 +1383,7 @@ public:
             }
             float fade{};
             const bool clear=!native && !loadingWeapons && (grid.pending() || grid.held()) &&
-                readAt(0xB6FC24,0,fade) && fade==0.f;
+                (menu.selected.newGame() || (readAt(0xB6FC24,0,fade) && fade==0.f));
             // A verified runner can visit the pause menu without losing
             // the grid hold. Never complete a fade or grant weapons here.
             const bool arrived=grid.update(now,menu.selected,menu.confirmed,clear || (paused && grid.held()));

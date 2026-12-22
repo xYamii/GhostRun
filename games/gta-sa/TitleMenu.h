@@ -187,6 +187,7 @@ struct TitleMenu
     {
         if (page==Advanced) return i+4+int(editor.draft.activity!=0);
         if (page!=Setup) return i;
+        if (editor.draft.newGame() && i>=3) return 7;
         if (editor.draft.activity && i>=2) ++i;
         return i==4 ? 8 : i==5 ? 7 : i;
     }
@@ -197,7 +198,7 @@ struct TitleMenu
         if (page==Directory) return browser.rows();
         if (page==Players) return players+1;
         if (page==Room) return roomItems()+1;
-        if (page==Setup) return 6+int(host)-int(editor.draft.activity!=0);
+        if (page==Setup) return 6+int(host)-int(editor.draft.activity!=0)-int(editor.draft.newGame());
         if (page==Advanced) return 2+int(!editor.draft.activity)+int(allowGhost);
         if (page==Picker) return picker.rows();
         if (page==ConditionsPage || page==OrderPage) return 9;
@@ -240,6 +241,9 @@ struct TitleMenu
         if (page!=Setup) return "Use left and right to change a value. Hold Shift for larger steps.";
         if (row==rows()-1) return "Return to the lobby.";
         const int field=setupItem(row);
+        if (editor.draft.newGame()) return editor.draft.activity==AllCollectibles ?
+            "100 tags, 50 snapshots, 50 horseshoes and 50 oysters." :
+            "New Game starts at GO. The opening cutscene and skips count.";
         if (field==8) return editor.draft.activity ? "Adjust health, armour and weapons." : "Edit split order, health, armour and weapons.";
         if (field==2 || (field==3 && !editor.draft.activity))
             return editor.skipped(field-1) ? "Custom splits control this field. Use More settings to reset the order." :
@@ -271,13 +275,13 @@ struct TitleMenu
             case RoleAction: return "Host only starts races without taking part.";
             case CopyAction: return "Copy the private invite to the clipboard.";
             case LeaveAction: return "Disconnect from this lobby.";
-            case SegmentAction: return host ? "Choose a save and the missions to race." : "Review the host's route and settings.";
+            case SegmentAction: return host ? "Choose a route and its goal." : "Review the host's route and settings.";
             case StopAction: return "Release everyone to free roam and keep the lobby open.";
             default: break;
             }
         }
         if (page==Room && solo() && !row && !*lobbyName)
-            return soloSlot ? "Load the selected save and start the countdown." : "Choose a game, then press F10 in gameplay.";
+            return soloSlot ? "Start the selected route with a countdown." : "Choose a game, then press F10 in gameplay.";
         if (showRoomSummary && !running && !preparing) return roomSummary;
         if (*readiness) return readiness;
         return host ? "You are hosting this room" : "You are in the room";
@@ -383,7 +387,8 @@ struct TitleMenu
         else if (page==Setup || page==Advanced)
         {
             strcpy_s(line[8],"More settings");
-            if (d.source==packSource) sprintf_s(line[0],"Save   %s",editor.packLabel());
+            if (d.newGame()) strcpy_s(line[0],"Start   New Game");
+            else if (d.source==packSource) sprintf_s(line[0],"Save   %s",editor.packLabel());
             else if (d.source) sprintf_s(line[0],"Save   Slot %d",d.source);
             else
             {
@@ -412,7 +417,7 @@ struct TitleMenu
                 strcpy_s(line[6],editor.packed() && editor.packed()->reference ? "Ghost   Packed" : "Ghost   None");
             else if (host && reference) sprintf_s(line[6],"Ghost   %.15ls",references[reference-1].c_str()+9);
             else strcpy_s(line[6],!host && hasReference ? "Ghost   Shared" : "Ghost   None");
-            strcpy_s(line[7],d.source==packSource ? "Share pack entry" : "Share save");
+            strcpy_s(line[7],d.newGame() ? "Share route" : d.source==packSource ? "Share pack entry" : "Share save");
         }
     }
     Action activate(int i)

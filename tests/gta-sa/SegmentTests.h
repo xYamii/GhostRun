@@ -135,9 +135,12 @@ inline void testSegments()
     assert(!host.apply(SegmentMenu::Apply,transfer) && !transfer.block);
     host.update(SegmentMenu::Down|SegmentMenu::Right,0,false,{});
     host.update(SegmentMenu::Right,0,false,{});
-    assert(host.draft.activity==Taxi && host.draft.last==1 && host.draft.valid());
+    assert(host.draft==Segment::fresh(Taxi) && !host.draft.source && host.draft.valid());
     host.update(SegmentMenu::Down|SegmentMenu::Right|SegmentMenu::Fast,0,false,{});
-    assert(host.field==2 && host.draft.last==11);
+    assert(host.field==0 && host.draft==Segment::fresh(Vigilante));
+    host.update(SegmentMenu::Right,0,false,{});
+    host.update(SegmentMenu::Right,0,false,{});
+    assert(host.draft.activity==Trucking && host.draft.source==1);
     host.draft.source=8;
     assert(!host.draft.valid());
 
@@ -172,7 +175,7 @@ inline void testSegments()
     (*buffer)[7]^=1;
     assert(!validSave(*buffer) && commit(slot.c_str(),*buffer,&id)==Result::Corrupt);
     assert(!fs::exists(slot));
-    Segment timed{2,3,0,Taxi};
+    Segment timed{2,3,0,Trucking};
     timed.source=7;
     assert(stageCustom(slot.c_str(),timed,true,transfer)==Result::Unavailable);
     assert(stageCustom(slot.c_str(),timed,false,transfer)==Result::Loaded);

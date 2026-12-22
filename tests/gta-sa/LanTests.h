@@ -326,7 +326,7 @@ inline void testSnapshot(ghost::lan::Session& host,ghost::lan::Session& guest)
     assert(saves::validSave(data) && saves::digest(data,snapshot.hash));
     snapshot.verified=true;
     auto& plan=h.control.segment;
-    plan={2,3,0,Taxi};
+    plan={2,3,0,Trucking};
     plan.source=1;
     assert(!valid(h));
     plan.hash=snapshot.hash;
@@ -761,7 +761,7 @@ inline void testLan()
         bad.control.segment.order=invalid;
         assert(!valid(bad) && !Route(bad.control.segment).count);
     }
-    bad.control.segment={2,1,0,Taxi};
+    bad.control.segment=Segment::fresh(Taxi);
     bad.control.segment.order=route.order;
     assert(!valid(bad));
     bad.control.segment={};

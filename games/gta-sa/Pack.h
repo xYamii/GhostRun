@@ -115,6 +115,7 @@ inline void refresh(HMODULE self,SegmentMenu& menu)
     };
     menu.choice=find(menu.choice);
     menu.selectedChoice=find(menu.selectedChoice);
+    menu.savedChoice=find(menu.savedChoice);
     menu.packs=std::move(next);
 }
 inline saves::Result prepare(const PackItem* item,Segment& plan,share::Publication& files)

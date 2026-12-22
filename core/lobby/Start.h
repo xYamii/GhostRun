@@ -24,6 +24,13 @@ public:
         waiting=true;
         clearFrame=false;
     }
+    // A native New Game can start inside a fade. Its first world update
+    // is the synchronization point, before the intro can be skipped.
+    void hold(DWORD now,Segment selected)
+    {
+        begin(now,selected);
+        waiting=false;
+    }
     // Called from the timer even when the render hook cannot run.
     bool expired(DWORD now) const
     {

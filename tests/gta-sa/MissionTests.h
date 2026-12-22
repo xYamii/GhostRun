@@ -312,31 +312,37 @@ inline void testMissions()
     t.ingest(staleRoute,{"",true,"CATCUT",1},20);
     t.ingest(staleRoute,{"",false,{},1},30);
     assert(!t.current().completed && t.current().failures==1);
-    for (auto activity:{Taxi,Trucking,Vigilante,Firefighter,Courier})
+    Segment truck{42,2,0,Trucking};
+    Route deliveries(truck);
+    t.begin(8,truck,deliveries);
+    t.ingest(deliveries,{"",false,{},33},0);
+    t.ingest(deliveries,{"",true,{},34},80);
+    assert(t.current().completed==1 && t.current().split==80);
+    t.ingest(deliveries,{"",false,{},35},190);
+    assert(t.current().completed==2 && t.current().split==190);
+    for (BYTE id=1;id<std::size(goals);++id)
     {
-        Segment goal{42,2,0,activity};
+        if (!startsNewGame(id)) continue;
+        Segment goal=Segment::fresh(id);
         Route r(goal);
-        assert(r.count==2 && r.autoFinish && r.activity==activity);
+        assert(goal.valid() && r.count==goals[id].maximum && r.autoFinish && !r.allowsManual());
         t.begin(8,goal,r);
-        const bool cumulative=activity==Taxi || activity==Trucking;
-        const int base=cumulative ? 33 : 0;
-        t.ingest(r,{"",false,{},base},0);
-        if (!cumulative) t.ingest(r,{"",true,{},3},10);
-        assert(!t.current().completed);
-        t.ingest(r,{"",true,{},base},50);
-        t.ingest(r,{"",true,{},base+1},80);
-        t.ingest(r,{"",false,{},base+1},100);
-        t.ingest(r,{"",true,{},base},120);
-        t.ingest(r,{"",true,{},base+1},150);
+        t.ingest(r,{"",false,{},1},80);
         assert(t.current().completed==1 && t.current().split==80);
-        t.ingest(r,{"",true,{},base+2},190);
-        t.ingest(r,{"",false,{},base+3},200);
-        assert(t.current().completed==2 && t.current().split==190 && !t.current().active);
+        t.ingest(r,{"",true,{},0},100);
+        assert(t.current().completed==1);
+        t.ingest(r,{"",false,{},goal.last},190);
+        assert(t.current().valid() && t.current().completed==goal.last && t.current().split==190);
         assert(t.tick(200,8,goal,r,200,true,false,true).manual==0);
-        goal.last=goals[activity].maximum;
-        assert(Route(goal).count==goal.last);
-        ++goal.last;
-        assert(!goal.valid());
+        auto bad=goal;
+        bad.first=2;
+        assert(!bad.valid());
+        bad=goal; bad.source=1;
+        assert(!bad.valid());
+        bad=goal; bad.settings.health=50;
+        assert(!bad.valid());
+        bad=goal; --bad.last;
+        assert(!bad.valid());
     }
     Segment race{25,1,0,RaceWin};
     Route tournament(race);
