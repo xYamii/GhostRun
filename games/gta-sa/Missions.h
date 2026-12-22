@@ -238,7 +238,8 @@ inline bool observe(const Mission& expected, Observation& out)
 // G121 stays 1 after a race: never use it without CPRACE and L49.
 namespace native
 {
-constexpr unsigned tournamentMode=121, tournamentGroup=2209, tournamentCourse=352, raceState=49, raceStart=206;
+constexpr unsigned tournamentMode=121, tournamentGroup=2209, tournamentCourse=352, raceState=49, raceStart=206,
+    countdownDeadline=6960;
 constexpr uintptr_t gameTimer=0xB7CB84;    // CTimer::m_snTimeInMilliseconds
 enum : int { Countdown=7, LastCount=10, Racing=11, Crossing=12, Finished=13, Results=14 };
 }

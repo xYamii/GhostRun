@@ -1201,6 +1201,11 @@ public:
             loadingWeapons=false;
             noticeAt=now;
         }
+        // A race list leg releases the native countdown early by the game
+        // time it has left, so its 3-2-1 runs with the shared one and its GO
+        // lands on the shared GO on every PC.
+        if (gate.frozen(now) && nativeLead && inSeries() && armedLeg==series.leg &&
+            lobby.elapsedAt(now)>=-LONG(nativeLead)) return false;
         return (grid.held() && courseToPrepare()<0) || gate.frozen(now);
     }
     // For the phase 1 tournament adapter: the native course this PC must
@@ -1211,10 +1216,12 @@ public:
         if (hostOnly || !inSeries() || !launch.mask || !grid.held() || armedLeg==series.leg) return -1;
         return series.plan.leg(series.leg-1);
     }
-    void courseArmed(BYTE leg)
+    // lead: game ms from now to the native GO, at most the 3 s countdown.
+    void courseArmed(BYTE leg,DWORD lead=0)
     {
-        if (courseToPrepare()>=0 && leg==series.leg) armedLeg=leg;
+        if (courseToPrepare()>=0 && leg==series.leg) { armedLeg=leg; nativeLead=(std::min)(lead,DWORD(3100)); }
     }
+    DWORD nativeLead{};
     // The automatic launch's status for the race label (null when the
     // runner goes to the marker by hand), and its failure.
     const char* preparing{};
@@ -1673,9 +1680,16 @@ public:
             if (!native)
                 if (const int course=courseToPrepare(); course>=0)
                 {
+                    // Arm from state 8 (the native "3"), once G6960 holds the
+                    // next step's deadline. Live: each step is about 1008 ms
+                    // of game time and GO follows the last deadline by ~12 ms.
                     Observation race{};
-                    if (observeTournament(course,race) && race.value>=native::Countdown &&
-                        race.value<=native::LastCount) courseArmed(series.leg);
+                    int deadline{},clock{};
+                    if (observeTournament(course,race) && race.value>native::Countdown &&
+                        race.value<=native::LastCount && readAt(0xA49960,4*native::countdownDeadline,deadline) &&
+                        readAt(native::gameTimer,0,clock))
+                        courseArmed(series.leg,DWORD(std::clamp(deadline-clock,0,1008)+
+                            (native::LastCount-race.value)*1008+12));
                 }
             const bool arrived=grid.update(now,menu.selected,menu.confirmed,
                 clear || (grid.held() && (paused || inSeries())));
