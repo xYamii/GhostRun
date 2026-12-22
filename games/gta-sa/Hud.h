@@ -17,6 +17,7 @@ struct ListProgress
 {
     BYTE total{};
     BYTE done[8]{};
+    DWORD time[8]{};    // ms over the races in done, kept across races
 };
 
 // What the overlay shows besides the HUD panel.
@@ -438,7 +439,20 @@ public:
             rect(16,top,w,28+20*board->count+(board->early ? 21 : 0),0xDB0D1621);
             normal.draw(27,top+12,"Runner",muted,rect);
             normal.draw(tx,top+12,board->route.activity ? "Activity" : "Mission",muted,rect);
-            normal.draw(16+w-10-normal.width("Last split"),top+12,"Last split",muted,rect);
+            const bool listed=list && list->total;
+            const char* splitHead=listed ? "Total" : "Last split";
+            normal.draw(16+w-10-normal.width(splitHead),top+12,splitHead,muted,rect);
+            // A list compares totals among runners with as many races done.
+            const auto lead=[&](unsigned i) {
+                const BYTE slot=board->rows[i].slot&7;
+                DWORD best=list->time[slot];
+                for (unsigned j=0;j<board->count;++j)
+                {
+                    const BYTE other=board->rows[j].slot&7;
+                    if (list->done[other]==list->done[slot]) best=(std::min)(best,list->time[other]);
+                }
+                return LONG(list->time[slot]-best);
+            };
             for (unsigned i=0;i<board->count;++i)
             {
                 const auto& row=board->rows[i];
@@ -454,14 +468,21 @@ public:
                 else if (board->route.activity==UniqueStunts && p.completed==69)
                     strcpy_s(task,"Find last jump");
                 else sprintf_s(task,"%s%s",p.active ? "" : "Next: ",board->route.steps[p.completed]->title);
-                if (p.completed || p.manual)
+                const BYTE seat=row.slot&7;
+                if (listed && list->done[seat])
+                {
+                    const DWORD t=list->time[seat];
+                    sprintf_s(split,"%02lu:%02lu.%03lu",t/60000,t/1000%60,t%1000);
+                }
+                else if (!listed && (p.completed || p.manual))
                     sprintf_s(split,"%02lu:%02lu.%03lu",p.split/60000,p.split/1000%60,p.split%1000);
                 else strcpy_s(split,"--:--.---");
+                const LONG rowGap=listed ? (list->done[seat] ? lead(i) : 0) : row.gap;
                 const int edge=16+w-10-normal.width(split);
                 char gap[16]{};
-                if (row.gap>0)
+                if (rowGap>0)
                 {
-                    const DWORD g=DWORD(row.gap);
+                    const DWORD g=DWORD(rowGap);
                     if (g<60000) sprintf_s(gap,"+%lu.%03lu",g/1000,g%1000);
                     else sprintf_s(gap,"+%lu:%02lu.%lu",g/60000,g/1000%60,g%1000/100);
                 }

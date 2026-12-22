@@ -1242,12 +1242,18 @@ public:
         progress.total=BYTE(series.plan.legs());
         for (int slot=0;slot<capacity && slot<8;++slot)
             for (unsigned leg=1;leg<=progress.total;++leg)
-                if (referee.time(leg,slot)) ++progress.done[slot];
+                if (const DWORD t=referee.time(leg,slot)) { ++progress.done[slot]; progress.time[slot]+=t-1; }
+        // The current race counts from its finish on the board, before the
+        // referee accepts it.
         for (unsigned i=0;i<standings.count;++i)
         {
             const auto& row=standings.rows[i];
-            if (row.slot<8 && row.progress.completed && !referee.time(series.leg,row.slot) &&
-                progress.done[row.slot]<progress.total) ++progress.done[row.slot];
+            if (row.slot<8 && row.progress.completed && !row.progress.manual && !referee.time(series.leg,row.slot) &&
+                progress.done[row.slot]<progress.total)
+            {
+                ++progress.done[row.slot];
+                progress.time[row.slot]+=row.progress.split;
+            }
         }
         return &progress;
     }
