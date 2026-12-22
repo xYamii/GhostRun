@@ -28,6 +28,28 @@ class Hud : public SharedHud
 {
 public:
     template<class Rect>
+    void drawNewGame(int width,int height,const Segment& plan,int step,Rect rect)
+    {
+        if (width<320 || height<240 || !plan.newGame() || !clock.init(17)) return;
+        if (step!=0)
+        {
+            char goal[48]{},line[96]{};
+            plan.goalLabel(goal);
+            sprintf_s(line,"%s   /   %s",plan.activityName(),goal);
+            fit(clock,line,width-32);
+            auto center=[&](int y,const char* text,DWORD color) {
+                const int x=(width-clock.width(text))/2;
+                clock.draw(x+1,y+1,text,0xFF000000,rect);
+                clock.draw(x,y,text,color,rect);
+            };
+            const int y=height/2-(std::max)(82,height/7);
+            center(y,"GHOSTRUN   /   NEW GAME",amber);
+            center(y+24,line,white);
+            if (step<0) center(height/2,"Waiting for runners...",muted);
+        }
+        drawCountdown(width,height,step,rect);
+    }
+    template<class Rect>
     void drawVersion(int width,int height,const char* text,Rect rect)
     {
         // SpeedrunSilentPatch starts at (10, 448-18) in GTA menu coordinates.

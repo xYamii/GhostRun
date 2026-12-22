@@ -1228,7 +1228,27 @@ public:
         return net.online() && net.publication.installed && lobby.inRace() &&
             net.publication.replay.pose(DWORD(lobby.elapsedAt(now)),area,pose);
     }
-    enum class Screen { Gameplay, Paused, GhostRun };
+    // GTA skips Render2dStuff during a full camera fade. Keep the start
+    // handshake and the race clock on the simulation tick until GO, even
+    // if GTA never renders the world while we're holding the intro.
+    bool newGameStarting() const
+    {
+        return menu.selected.newGame() && !hostOnly && (awaitingNewGame() || grid.held());
+    }
+    bool needsIntroStep() const
+    {
+        if (newGameStarting()) return true;
+        float fade{};
+        return menu.selected.newGame() && lobby.inRace() &&
+            readAt(0xB6FC24,0,fade) && fade>=255.f;
+    }
+    enum class Screen { Gameplay, Paused, GhostRun, Intro };
+    template<class Calls=WeaponCalls,class Clipboard=invite::Clipboard,class Storage=LobbyStorage>
+    void introStep(HMODULE self,DWORD now,const Sample& viewer,uintptr_t entity,Overlay& overlay,const Replay& replay)
+    {
+        newGameFrame(now);
+        frame<Calls,Clipboard,Storage>(self,now,0,viewer,entity,overlay,replay,false,Screen::Intro);
+    }
     template<class Calls=WeaponCalls,class Clipboard=invite::Clipboard,class Storage=LobbyStorage>
     void frame(HMODULE self, DWORD now, unsigned pressed, const Sample& viewer, uintptr_t entity,
                Overlay& overlay, const Replay& replay, bool hud,Screen screen=Screen::Gameplay) noexcept
@@ -1236,7 +1256,7 @@ public:
         try
         {
             standings={};
-            const bool paused=screen!=Screen::Gameplay;
+            const bool paused=screen==Screen::Paused || screen==Screen::GhostRun;
             const bool native=paused || !entity;
             if (retryRound) loaded(now,false); // New Game skipped GenericLoad.
             if (pressed&CmdExport)
@@ -1464,7 +1484,7 @@ public:
                 auto& peer=net.tracks[i];
                 if (!peer.active(now)) continue;
                 ++online;
-                if (paused || peer.current.presence!=Presence::World || peer.current.signal==RunSignal::Retrying) continue;
+                if (paused || screen==Screen::Intro || peer.current.presence!=Presence::World || peer.current.signal==RunSignal::Retrying) continue;
                 // Hiding the HUD hides tags too; the radar arrows go with them.
                 const bool here=sameRoom(viewer.area,viewerDoor,peer.current.actor.area,peer.current.door);
                 if (hud && here) markers.add(peer.pose(now),i);

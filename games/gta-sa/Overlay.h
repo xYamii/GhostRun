@@ -143,6 +143,16 @@ public:
     RunnerNames names{};
     void toggleDetails() { panel.details=!panel.details; }
     bool detailsOn() const { return panel.details; }
+    void drawNewGame(IDirect3DDevice9* dev,const Segment& plan,int step)
+    {
+        D3DVIEWPORT9 port{};
+        if (FAILED(dev->GetViewport(&port))) return;
+        count=0;
+        panel.drawNewGame(int(port.Width),int(port.Height),plan,step,[&](int x,int y,int w,int h,DWORD c) {
+            rect(int(port.X)+x,int(port.Y)+y,w,h,c);
+        });
+        submit(dev,0,false);
+    }
     void drawVersion(IDirect3DDevice9* dev,const char* text)
     {
         D3DVIEWPORT9 port{};

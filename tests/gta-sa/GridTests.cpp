@@ -721,11 +721,17 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     guestGame.restarting(t+1);
     guestGame.newGameFrame(t+10);
     assert(guestGame.frozen(t+10));
+    // A black camera skips Render2dStuff. Only the simulation callback
+    // should run here, including when one runner is still loading.
+    auto intro=[&](lan::Live& g) {
+        assert(g.needsIntroStep());
+        g.introStep<TestWeapons,TestClipboard>(nullptr,t,viewer,ped,overlay,replay);
+    };
     for (int n=0;n<78;++n)
     {
         t+=50;
-        step(hostGame,t,0);
-        step(guestGame,t,0);
+        intro(hostGame);
+        intro(guestGame);
         if (n==10) assert(hostGame.frozen(t) && guestGame.frozen(t));
     }
     assert(hostGame.gate.applied() && guestGame.gate.applied());
@@ -932,7 +938,45 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     step(hostGame,t,CmdStop);
     assert(!hostGame.frozen(t) && !hostGame.context(replay,true,false).racing);
     puts("Solo auto-load, cancelled or wrong load, fade, GO, same-segment reset and stop passed");
+
+    // Reproduce Taxi on the title screen and F10 from the world. The
+    // timer still runs, but GTA renders no world frames until after GO.
+    auto beforeTaxi=hostGame.menu;
+    host.show(TitleMenu::Room);
+    title(TitleMenu::Edit);
+    host.editor.draft=Segment::fresh(Taxi);
+    host.editor.draft.last=3;
+    host.edited=true;
+    title(TitleMenu::Publish);
+    for (bool fromTitle:{true,false})
+    {
+        t+=50;
+        if (fromTitle) title(TitleMenu::Solo);
+        else step(hostGame,t,CmdStart);
+        assert(hostGame.takeLoadRequest(fromTitle));
+        if (!fromTitle) hostGame.restarting(t+1);
+        t+=100;
+        fade=255.f;
+        hostGame.newGameFrame(t);
+        const auto start=t;
+        for (int n=0;n<80;++n,t+=50)
+        {
+            assert(hostGame.frozen(t)==(n<=60));
+            intro(hostGame);
+            const int expected=n<20 ? 3 : n<40 ? 2 : n<60 ? 1 : 0;
+            assert(hostGame.countdown(t)==expected);
+        }
+        assert(t-start==4000 && hostGame.gate.applied() && !hostGame.frozen(t));
+        fade=0.f;
+        assert(!hostGame.needsIntroStep());
+        step(hostGame,t,0);
+        assert(hostGame.context(replay,true,false).running && hostGame.standings.route.count==3);
+        t+=50;
+        step(hostGame,t,CmdStop);
+    }
+    puts("Solo Taxi at full fade from title and F10, countdown and GO without world rendering passed");
     menuStep(hostGame,host,TitleMenu::Leave);
+    hostGame.menu=beforeTaxi;
     // Apply the same entry in offline practice. Removing the pack before
     // Prepare must not fall through to a personal save or replay.
     pauseHost(SegmentMenu::Menu);

@@ -718,6 +718,17 @@ int main()
         else assert(inked && drawn>100 && drawn<12000 && abs(left+rightEdge-1920)<45 &&
             abs(top+low-1080)<50 && low-top>80);
     }
+    for (const auto size:{SIZE{640,448},SIZE{1920,1080}})
+        for (int step=-1;step<=3;++step)
+        {
+            bool heading=false,number=false;
+            hud.drawNewGame(size.cx,size.cy,Segment::fresh(Taxi),step,[&](int x,int y,int w,int h,DWORD color) {
+                assert(x>=0 && y>=0 && x+w<=size.cx && y+h<=size.cy);
+                heading|=color==0xFFFFBB91;
+                number|=color==0xFFFFB23F || color==0xFF76E04A;
+            });
+            assert(heading==(step!=0) && number==(step>=0));
+        }
     const BuildLabel fallback(nullptr,26),build(GetModuleHandleW(nullptr),26);
     assert(strstr(fallback.text,modVersion) && strstr(fallback.text,"  p26"));
     const size_t prefix=strlen(fallback.text);

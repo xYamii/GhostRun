@@ -21,6 +21,8 @@ GhostRunCheckpoint(int satchel, int number)
 namespace
 {
 constexpr uintptr_t render2D = 0x53E230;
+constexpr uintptr_t hudAfterFade = 0x58D490;
+bool afterFadeHook{},introStepped{};
 ghost::Replay replay;
 ghost::lan::Live lanGame;
 // The live shortcut menu also serves as a fallback on modified GTA menus.
@@ -67,7 +69,7 @@ void drawPlayback(DWORD now, const ghost::Sample& viewer, bool showHud)
         overlay.draw(device,replay,now,viewer,&shared,false,models);
     const bool visible = replay.pose(now,viewer.area,pose,&target);
     const ghost::MenuView view{&ui,&uiContext,&lanGame.menu,&lanGame.feed,&hotspots,&pointer,
-        lanGame.countdown(now)};
+        afterFadeHook && lanGame.menu.selected.newGame() ? -1 : lanGame.countdown(now)};
     const bool shown=view.countdown>=0 || ui.open() || (lanGame.feed.results && lanGame.feed.shown);
     if ((!showHud && !visible && !shown) || !ghost::readAt(0xC97C28,0,device) || !device)
         return;
@@ -86,7 +88,7 @@ const auto gameRead=reinterpret_cast<ReadFileFn>(0x538950);
 void __cdecl restartTimer()
 {
     // Both New Game and Load Game pass here before GenericLoad.
-    freezeFrame=awaitingNativeLoad=false;
+    introStepped=freezeFrame=awaitingNativeLoad=false;
     pauseMenu.show(ghost::PauseMenu::Closed);
     ui.close();
     lanGame.restarting();
@@ -141,8 +143,22 @@ void __cdecl processGame()
         ghost::pausedStep(freezeFrame,*reinterpret_cast<volatile BYTE*>(0xB7CB48),
             reinterpret_cast<void(__cdecl*)()>(0x53BEE0));
     });
-    if (!pauseHooks && *reinterpret_cast<volatile BYTE*>(0xB7CB49))
-        lanGame.pausedFrame(GetTickCount());
+    // Do not wait for Render2dStuff. A frozen black camera would prevent
+    // that callback, which in turn would prevent the countdown releasing it.
+    introStepped=false;
+    const bool paused=*reinterpret_cast<volatile BYTE*>(0xB7CB49)!=0;
+    if (!pauseHooks && paused) lanGame.pausedFrame(GetTickCount());
+    if (!paused && !*reinterpret_cast<volatile BYTE*>(0xBA67A4) && lanGame.needsIntroStep())
+    {
+        ghost::Sample player{};
+        uintptr_t entity{};
+        BYTE mode{};
+        if (ghost::readAt(0xA43088,0,mode) && !mode && ghost::sample(0xB7CD98,player,&entity))
+        {
+            lanGame.introStep(moduleHandle,GetTickCount(),player,entity,overlay,replay);
+            introStepped=true;
+        }
+    }
 }
 
 // CPad::UpdateMouse, called by CPad::UpdatePads at the start of each game
@@ -213,9 +229,33 @@ void updatePointer(HWND window, bool opening)
     wasDown = down;
 }
 
+void drawNewGameStart()
+{
+    const auto& plan=lanGame.menu.selected;
+    if (!plan.newGame() || *reinterpret_cast<volatile BYTE*>(0xBA67A4)) return;
+    const int step=lanGame.countdown(GetTickCount());
+    if (step<0 && !lanGame.newGameStarting()) return;
+    IDirect3DDevice9* device{};
+    if (ghost::readAt(0xC97C28,0,device) && device)
+        overlay.drawNewGame(device,plan,step);
+}
+
+// Both the normal and fully faded branches of GTA's Idle call this HUD
+// pass after DoFade. Only draw here, never process the lobby a second time.
+void __cdecl drawAfterFade()
+{
+    reinterpret_cast<void(__cdecl*)()>(hudAfterFade)();
+    drawNewGameStart();
+}
+
 void __cdecl drawFrame()
 {
     reinterpret_cast<void(__cdecl*)()>(render2D)();
+    if (introStepped)
+    {
+        if (!afterFadeHook) drawNewGameStart();
+        return;
+    }
     static unsigned previous = 0;
     DWORD pid{};
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
@@ -925,6 +965,8 @@ void install(HMODULE self)
     if (replaceCall(0x53EB12, render2D, uintptr_t(&drawFrame)))
         lanGame.hooksReady=replaceCall(0x53E968,0x561B10,uintptr_t(&updateGameTimer)) &&
             replaceCall(0x53E981,0x53BEE0,uintptr_t(&processGame));
+    if (lanGame.hooksReady)
+        afterFadeHook=replaceCall(0x53EBA2,hudAfterFade,uintptr_t(&drawAfterFade));
     if (lanGame.hooksReady)
         lanGame.loadHook=replaceCall(0x53C6A1,0x5617E0,uintptr_t(&restartTimer)) &&
             replaceCall(0x5D10F5,0x538950,uintptr_t(&readSave)) &&
