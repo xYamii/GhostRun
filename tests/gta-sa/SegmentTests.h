@@ -1,6 +1,7 @@
 #pragma once
 #include "Pack.h"
 #include "Menu.h"
+#include "RaceList.h"
 #include <cassert>
 #include <string>
 #include <iostream>
@@ -236,8 +237,69 @@ inline void testTournaments()
     puts("Race tournament catalogue, lists and editor passed");
 }
 
+// Race tournaments phase 4: advance exactly once after everyone finishes.
+inline void testRaceListReferee()
+{
+    using namespace ghost;
+    using D=RaceListReferee::Decision;
+    using P=RaceProgress<maxProgress>;
+    const P done{1200,1,0,0}, slower{1500,1,0,0}, open{0,0,1,0}, manual{900,1,0,0,1};
+    RaceListReferee r;
+    r.begin(0b0111,3);
+    assert(r.active() && r.leg()==1 && r.waiting()==3 && r.decide()==D::None);
+    // Nothing counts before the leg's race epoch is known.
+    assert(!r.accept(0,10,1,done,1));
+    r.race(1,10);
+    assert(!r.accept(0,9,1,done,1) && !r.accept(0,10,2,done,1) && !r.accept(3,10,1,done,1));
+    assert(!r.accept(0,10,1,open,1) && !r.accept(0,10,1,manual,1) && !r.accept(0,10,1,done,0));
+    assert(r.accept(0,10,1,done,1) && !r.accept(0,10,1,slower,1));
+    assert(r.time(1,0)==1201 && r.decide()==D::None && r.waiting()==2);
+    assert(r.accept(1,10,1,slower,1) && r.decide()==D::None);
+    assert(r.accept(2,10,1,done,1));
+    assert(r.decide()==D::Advance && r.decide()==D::None && r.sealed());
+    assert(!r.accept(2,10,1,slower,1));
+    assert(r.next() && r.leg()==2 && !r.next());
+    // Replayed finishes from leg 1 never count for leg 2.
+    r.race(2,11);
+    assert(!r.accept(0,10,1,done,1) && !r.accept(0,10,2,done,1));
+    assert(r.accept(0,11,2,done,1));
+    // A local retry keeps the epoch and the others' finishes.
+    r.race(2,11);
+    assert(r.finished()==1);
+    // A host Reset starts the leg over for everyone.
+    r.race(2,12);
+    assert(!r.finished() && !r.time(2,0) && r.time(1,0)==1201);
+    for (int i=0;i<3;++i) assert(r.accept(i,12,2,i==1 ? slower : done,1));
+    assert(r.decide()==D::Advance && r.next() && r.leg()==3);
+    r.race(3,13);
+    for (int i=0;i<2;++i) assert(r.accept(i,13,3,done,1));
+    assert(r.decide()==D::None && r.waiting()==1);
+    assert(r.accept(2,13,3,done,1));
+    // The final leg completes and never wraps to the first.
+    assert(r.decide()==D::Complete && !r.next() && r.leg()==3 && r.decide()==D::None);
+    unsigned count{};
+    assert(r.total(1,count)==1500+1500+1200 && count==3);
+
+    // Stop keeps partial times and refuses later reports.
+    r.begin(0b11,2);
+    r.race(1,20);
+    assert(r.accept(0,20,1,done,1));
+    r.stop();
+    assert(!r.accept(1,20,1,done,1) && r.decide()==D::None && r.total(0,count)==1200 && count==1);
+    // A guest follows the host's leg even after missing a final report.
+    RaceListReferee guest;
+    guest.begin(0b11,2);
+    guest.race(1,30);
+    guest.follow(2);
+    assert(guest.leg()==2 && !guest.finished() && !guest.epoch());
+    guest.follow(3);
+    assert(guest.leg()==2);
+    puts("Race list advances once, seals legs and keeps times passed");
+}
+
 inline void testSegments()
 {
+    testRaceListReferee();
     testOrderMenu();
     testTournaments();
     using namespace ghost;

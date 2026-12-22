@@ -6,6 +6,7 @@
 #include "Radar.h"
 #include "Menu.h"
 #include "Pack.h"
+#include "RaceList.h"
 #include <memory>
 #include <thread>
 
@@ -83,7 +84,7 @@ struct LobbyStorage
 class Live : private RoomFiles
 {
     Session net;
-    bool editingSetup{},hostOnly{},mayLaunch{},finishPending{};
+    bool editingSetup{},hostOnly{},mayLaunch{},finishPending{},advancePending{};
     Lobby lobby;
     MissionTracker tracker;
     Mirror mirror;
@@ -173,9 +174,10 @@ class Live : private RoomFiles
     {
         lobbyName[0]=0;
         retryRound=0;
-        editingSetup=hostOnly=mayLaunch=finishPending=false;
+        editingSetup=hostOnly=mayLaunch=finishPending=advancePending=false;
         launch={};
         series={};
+        referee={};
         if (pending)
         {
             // Cancel while connecting drops the lookup.
@@ -452,7 +454,39 @@ class Live : private RoomFiles
         standings.early=tracker.passedEarly();
         updateBoard(standings,splits,feed,now,control,net,lobby.participants(),local,participating && !gate.failed);
         tracker.trace(standings.diagnostic);
-        if (net.slot==0 && feed.results) finishPending=true;
+        if (inSeries())
+        {
+            // A race list advances on its own roster, never on the feed,
+            // which may finalize with offline runners.
+            judgeLeg(now,control,route,local,participating && !gate.failed);
+            if (net.slot==0)
+            {
+                const auto decision=referee.decide();
+                if (decision==RaceListReferee::Decision::Complete) finishPending=true;
+                if (decision==RaceListReferee::Decision::Advance) advancePending=true;
+            }
+        }
+        else if (net.slot==0 && feed.results) finishPending=true;
+    }
+    // Accept finishes only from the fixed roster, for this setup, revision,
+    // race epoch and leg. The referee latches each seat once.
+    void judgeLeg(DWORD now,const Control& control,const Route& route,Progress local,bool participating)
+    {
+        referee.race(series.leg,control.epoch);
+        for (int i=0;i<capacity;++i)
+        {
+            if (!(series.runners & (1<<i))) continue;
+            if (i==net.slot)
+            {
+                if (participating) referee.accept(i,control.epoch,series.leg,local,route.count);
+                continue;
+            }
+            const auto& t=net.tracks[i];
+            const auto& c=t.current.control;
+            if (!t.active(now) || !c.ready || c.epoch!=control.epoch || c.setup!=control.setup ||
+                c.revision!=control.revision || t.leg!=series.leg) continue;
+            referee.accept(i,control.epoch,series.leg,t.current.progress,route.count);
+        }
     }
     void listPlayers(DWORD now,TitleMenu& t,const RunnerNames& roster,const State& idle) const
     {
@@ -616,6 +650,8 @@ class Live : private RoomFiles
     // The leg whose native grid this PC verified, held just before GO.
     BYTE armedLeg{};
     char seriesLine[64]{};
+    mutable char legLine[64]{};
+    RaceListReferee referee;
     bool listSelected() const { return menu.selected.activity==Tournament; }
     bool inSeries() const { return series.active() && series.plan==menu.selected; }
     // Hosts report the current leg; runners echo it once their grid is armed.
@@ -627,6 +663,7 @@ class Live : private RoomFiles
     void beginSeries(BYTE mask,BYTE leg)
     {
         series={menu.selected,leg,mask};
+        referee.begin(mask,BYTE(menu.selected.legs()));
         for (int i=0;i<capacity;++i)
             if (mask & (1<<i)) series.seats[i]=i==net.slot ? me : net.tracks[i].current.name;
     }
@@ -658,9 +695,21 @@ class Live : private RoomFiles
     }
     void stopRun(DWORD now,const char* message)
     {
+        // A runner leaving a race list keeps its times in the notice.
+        char summary[80]{};
+        if (series.active() && (referee.runners() & (1<<net.slot)))
+        {
+            unsigned count{};
+            char time[16]{};
+            formatTime(referee.total(net.slot,count),time);
+            sprintf_s(summary,"%.30s   %u/%u races   %.12s",message,count,unsigned(referee.legs()),time);
+            message=summary;
+        }
         releaseStart();
         launch={};
         series={};
+        referee.stop();
+        advancePending=false;
         launch.stopped=true;
         say(now,message);
     }
@@ -723,7 +772,8 @@ class Live : private RoomFiles
         {
             if (clock.epoch!=launch.epoch || !launch.stopped)
             {
-                stopRun(now,"Race stopped. Free roam.");
+                const bool complete=inSeries() && referee.leg()==referee.legs() && !referee.waiting();
+                stopRun(now,complete ? "Race list over. See results." : "Race stopped. Free roam.");
                 launch.epoch=clock.epoch;
             }
         }
@@ -740,7 +790,11 @@ class Live : private RoomFiles
                 clock.setup!=setupId(menu.selected) || !clock.files.same(net.publication.offer)) return;
             beginLaunch(now,state.loadMask,clock.epoch);
             if (list && leg==1) beginSeries(state.loadMask,1);
-            else if (list) series.leg=leg;
+            else if (list)
+            {
+                series.leg=leg;
+                referee.follow(leg);
+            }
         }
         else if (launch.mask && !state.loadMask && !clock.runners && clock.epoch!=launch.epoch)
         {
@@ -792,7 +846,8 @@ class Live : private RoomFiles
         // Send the final split before returning the room to setup. The feed
         // survives the transition and is cleared by the next race epoch.
         const bool finished=finishPending;
-        finishPending=false;
+        const bool advance=advancePending;
+        finishPending=advancePending=false;
         const int lost=lostRunner(now);
         if (host && lost>0 && !finished && !(command&CmdStop))
         {
@@ -804,8 +859,19 @@ class Live : private RoomFiles
         }
         else if (host && (finished || (command&CmdStop)))
         {
-            stopRun(now,finished ? "Race over. Choose a segment." : "Race stopped. Free roam.");
+            stopRun(now,finished ? (listSelected() ? "Race list over. See results." : "Race over. Choose a segment.") :
+                "Race stopped. Free roam.");
             menu.locked=false;
+            reset=true;
+            start=vote=false;
+        }
+        else if (host && advance && inSeries() && referee.next())
+        {
+            // Everyone finished this leg: keep the setup locked, load the
+            // next leg for the same runners in a fresh epoch. Sealed once,
+            // so repeated reports never launch twice.
+            series.leg=referee.leg();
+            beginLaunch(now,series.runners,0);
             reset=true;
             start=vote=false;
         }
@@ -1138,6 +1204,8 @@ public:
         if (courseToPrepare()>=0 && leg==series.leg) armedLeg=leg;
     }
     BYTE currentLeg() const { return inSeries() ? series.leg : 0; }
+    // Per-leg times of the current or last race list, kept for results.
+    const RaceListReferee& raceList() const { return referee; }
     void restarting(DWORD now=GetTickCount())
     {
         if (launch.dispatched && launch.plan.newGame()) launch.freshWorld=true;
@@ -1154,8 +1222,7 @@ public:
             catch (...) { /* The local load still needs verification. */ }
         }
         grid={};
-        armedLeg=0;
-        if (!retryRound) { gate={}; tracker={}; }
+        if (!retryRound) { gate={}; tracker={}; armedLeg=0; }
         loadingWeapons=false;
         notice=nullptr;
         lobby.withdraw(net.slot);
@@ -1288,7 +1355,25 @@ public:
         if (!lobby.active() && needsApproval()) return "Prepare slot 8 to accept the settings";
         if (gate.failed) return net.slot ? "Start missed. Wait for host reset." :
             "Start missed. Reset the race in F6.";
+        if (const char* list=listLabel()) return list;
         return standings.finish[0] ? standings.finish : lobby.label();
+    }
+    // "1/3   Waiting for 2 runners   Next up Dam Rider" once this runner
+    // finished a leg.
+    const char* listLabel() const
+    {
+        if (inSeries() && lobby.inRace() && referee.leg()==series.leg &&
+            (hostOnly || (referee.finished() & (1<<net.slot))))
+        {
+            const int waiting=referee.waiting();
+            char wait[32]{};
+            if (waiting) sprintf_s(wait,"   Waiting for %d runner%s",waiting,waiting==1 ? "" : "s");
+            const auto* next=series.leg<series.plan.legs() ? tournament::course(series.plan.leg(series.leg)) : nullptr;
+            sprintf_s(legLine,"%u/%u%s%s%.24s",unsigned(series.leg),series.plan.legs(),wait,
+                next ? "   Next up " : "",next ? next->name : "");
+            return legLine;
+        }
+        return nullptr;
     }
     const char* label() const { return status; }
     MenuContext context(const Replay& replay,bool hud,bool details) const

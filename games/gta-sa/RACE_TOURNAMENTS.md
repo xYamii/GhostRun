@@ -27,10 +27,21 @@ start and detect a finish even on a previously won course.
   a different name, stops the list. The world runs while
   `courseToPrepare()` names a course, and holds once armed.
   `Plugin.cpp:830` already opens the frontend for an automatic load.
+- **Done (phase 4)** — [RaceList.h](RaceList.h) `RaceListReferee`
+  accepts finishes only from the fixed roster, for the setup, revision,
+  race epoch and leg. It latches each seat once and seals each leg once.
+  It returns Advance, or Complete on the last leg, and never wraps. A host
+  Reset (new epoch) restarts the leg for everyone. A local retry keeps it.
+  `Live::updateStandings` uses it instead of `feed.results` for lists, on
+  title and world ticks. The host then reloads the next leg for the same
+  runners in a fresh epoch. Stop and a lost runner come first and keep
+  partial times. The HUD shows `1/3   Waiting for 2 runners   Next up …`
+  after a finish. The end notice shows races finished and the total.
 - **Still open** — phase 1 (the adapter behind `courseToPrepare` /
-  `courseArmed`, GO hold, per-attempt finish), phase 4 (advance after all
-  finish, per-leg results, HUD "Next up"), vehicle and distance per course,
-  native map textures, and a Live-level multi-PC simulation in GridTests.
+  `courseArmed`, GO hold, a tracker finish for `Tournament` legs, and
+  re-arming after a local retry), a per-leg results page, vehicle and
+  distance per course, native map textures, and a Live-level multi-PC
+  simulation in GridTests.
 
 ## What players will do
 
