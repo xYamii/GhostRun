@@ -47,9 +47,23 @@ to one frame, so `0xB7CB84` is confirmed).
 - **G121, G2209 and G352 keep their last values after a race** (all
   already set when the log started). Only CPRACE running with L49
   identifies an attempt.
-- **Still to confirm live:** a failure (crash or abandon), Esc during
-  state 10, a road race with AI (11, place L450, lap total L224), and a
-  repeat or lower-place finish reaching 13.
+
+## Live runs 2 and 3 — failures and Esc
+
+- [logs/air-2fail.tsv](logs/air-2fail.tsv): the player died while racing.
+  L49 stayed 12 from GO (10837381) until CPRACE ended at 10849112, with
+  no 13 or 14. The detector counts a failure and no finish.
+- [logs/air-3-esc.tsv](logs/air-3-esc.tsv): Esc pressed during the countdown,
+  then the plane was destroyed. Each countdown step (8 → 9 → 10 → 12)
+  still took exactly 1007 ms of game time, while 3–4 s of wall time
+  passed. **The countdown runs on game time and freezes while paused.**
+  After the crash L49 went to 0 and CPRACE ended, with no 13 or 14.
+- Both runs started with G2323 = 1 (course already won), so a repeat
+  attempt behaves the same up to GO.
+
+- **Still to confirm live:** a repeat win and a lower place reaching 13,
+  and a road race with AI (state 11, place L450, lap total L224). Also
+  GhostRun's own hold (code pause) on the countdown.
 
 
 
