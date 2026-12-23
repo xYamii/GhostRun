@@ -643,7 +643,7 @@ class Live : private RoomFiles
     // Until automatic launch exists the runner drives to the venue marker
     // and picks the course, so preparation allows three minutes.
     static constexpr DWORD loadTimeout=30000, preparationTimeout=180000;
-    // A race list (RACE_TOURNAMENTS.md): one fixed set of runners and seat
+    // A race list: one fixed set of runners and seat
     // identities for every leg. It survives releaseStart() and each leg's
     // feed.begin(). Every leg reloads the same verified slot 8 in a fresh
     // load epoch. Stop, a new setup or leaving the room ends it.
@@ -1701,7 +1701,7 @@ public:
             // the grid hold. Never complete a fade or grant weapons here.
             // A race list leg arms on the native countdown of the selected
             // course (L49 7-10). From then on the grid hold freezes it until
-            // the shared GO. Unverified live: see research/phase1-findings.md.
+            // the shared GO. Unverified live.
             if (!native)
                 if (const int course=courseToPrepare(); course>=0)
                 {

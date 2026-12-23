@@ -276,7 +276,7 @@ inline bool observeChallenge(BYTE goal,bool wasActive,Observation& out)
     return true;
 }
 
-// Native tournament state of mission 35 (research/phase1-findings.md).
+// Native tournament state of mission 35.
 // TRACE sets G121 = 1 and the venue G2209; G352 is the course; CPRACE keeps
 // its state in L49: 1 menu, 2 accepted, 3-6 setup, 7-10 countdown (8-10 one
 // second each), 11-12 racing (a solo air race goes 10 -> 12), 13 the

@@ -1,11 +1,10 @@
-"""Read-only race tournament trace for GTA San Andreas 1.0 US (phase 1 of
-games/gta-sa/RACE_TOURNAMENTS.md).
+"""Read-only race tournament trace for GTA San Andreas 1.0 US.
 
 Attaches to a running gta_sa.exe with PROCESS_VM_READ only, samples script
 state every few milliseconds and writes a tab-separated log. It never
 writes game memory, injects code or touches game files.
 
-    python tools/satrace/sa_race_trace.py --out research/logs/little-loop-win.tsv
+    python tools/satrace/sa_race_trace.py --out little-loop-win.tsv
 
     python tools/satrace/sa_race_trace.py --where
 
@@ -38,11 +37,11 @@ CODE_PAUSE = 0xB7CB48
 USER_PAUSE = 0xB7CB49
 FADE = 0xB6FC24             # float, 255 = fully faded
 
-# Globals named in RACE_TOURNAMENTS.md and research/phase1-findings.md:
+# Watched globals:
 # driving school (86), story strand (593), mission lock (409), the
 # tournament marker gate (1398), the race deadline (6960) and RACES_WON.
 WATCHED_GLOBALS = [86, 121, 352, 409, 593, 1398, 2209, 6960] + list(range(2300, 2327))
-RACE_STATE_LOCAL = 49       # CPRACE L49, see phase1-findings.md
+RACE_STATE_LOCAL = 49       # CPRACE L49
 
 PROCESS_VM_READ = 0x0010
 PROCESS_QUERY_INFORMATION = 0x0400
@@ -129,7 +128,7 @@ def player(r):
     return f"state={state} car_model={model} pos={fmt(pos[0])},{fmt(pos[1])},{fmt(pos[2])}"
 
 
-# Script marker centres from research/phase1-findings.md (G562-573).
+# Script marker centres (G562-573).
 MARKERS = [("LS  Los Santos (Little Loop)", 1766.134, -1704.228, 12.473),
            ("SF  San Fierro", -1922.922, 282.715, 40.039),
            ("LV  Las Venturas road", 1636.916, 912.948, 9.689),

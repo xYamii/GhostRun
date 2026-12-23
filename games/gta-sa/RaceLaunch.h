@@ -7,7 +7,7 @@
 // its menu (G352) and press accept (pad button 16) until L49 leaves 1. The
 // grid then arms on the native countdown (Live::courseArmed). Pure logic:
 // the plugin reads the game into Input and applies Action on the game thread
-// right after CPad::UpdatePads. See research/phase1-findings.md.
+// right after CPad::UpdatePads.
 namespace ghost::tournament
 {
 // Script marker centres (G562-573). The player stands about 1 m above them.
