@@ -3,10 +3,12 @@ import argparse
 import hashlib
 import json
 import re
+import struct
 import subprocess
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+SAVE = 202752
 ROOT = HERE / "2025" / "V1"
 if not ROOT.is_dir():
     ROOT = HERE.parent / "SpeedrunSilentPatch" / "SilentPatchSA" / "2025" / "V1"
@@ -19,6 +21,36 @@ def replay_catalogue():
             number, path, digest = json.loads("[" + line[1:-2] + "]")
             entries[number] = (path, digest)
     return entries
+
+
+def verify_pack(data):
+    """Verify the GRPACK1 index and each V1 save and replay independently."""
+    entries = [json.loads("[" + line[1:-2] + "]")
+               for line in (HERE / "games/gta-sa/Checkpoints.inc").read_text(encoding="utf-8").splitlines()
+               if line.startswith("{")]
+    replays = replay_catalogue()
+    header = struct.Struct("<8sI32s")
+    record = struct.Struct("<40sII32s")
+    offset = header.size + len(entries) * record.size
+    if len(entries) != 131 or len(replays) != 5 or len(data) < offset:
+        raise ValueError("Invalid V1 catalogue or truncated pack")
+    magic, count, checksum = header.unpack_from(data)
+    if (magic != b"GRPACK1\0" or count != len(entries) or
+            hashlib.sha256(data[header.size:offset]).digest() != checksum):
+        raise ValueError("Invalid V1 pack index")
+    for i, (alt, number, _, path, digest) in enumerate(entries):
+        label, native, reference, checksum = record.unpack_from(data, header.size + i * record.size)
+        name = (("Satchel " if alt else "") + Path(path).stem).encode("ascii")[:39]
+        end = offset + SAVE + native
+        replay = replays.get(number) if not alt else None
+        if (label.rstrip(b"\0") != name or reference or bool(native) != bool(replay) or
+                hashlib.sha256(data[offset:end]).digest() != checksum or
+                hashlib.sha256(data[offset:offset + SAVE]).hexdigest() != digest or
+                (replay and hashlib.sha256(data[offset + SAVE:end]).hexdigest() != replay[1])):
+            raise ValueError(f"Invalid V1 save or replay for {path}")
+        offset = end
+    if offset != len(data):
+        raise ValueError("Invalid V1 pack length")
 
 
 def verify_replays():
@@ -41,7 +73,7 @@ def catalogue():
         number, name = path.stem.split(" ", 1)
         key = (satchel, int(number))
         data = path.read_bytes()
-        if (key in entries or len(data) != 202752 or not data.startswith(b"BLOCK")
+        if (key in entries or len(data) != SAVE or not data.startswith(b"BLOCK")
                 or sum(data[:-4]) != int.from_bytes(data[-4:], "little")):
             raise ValueError(f"Duplicate or invalid checkpoint: {rel}")
         entries[key] = (name, rel.as_posix(), hashlib.sha256(data).hexdigest())

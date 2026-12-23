@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from package import HERE, SAVE, verify_pack
+from catalogue import HERE, SAVE, verify_pack
 from .unlock_races import GLOBAL_BASE, MARKER_GATE, put
 
 

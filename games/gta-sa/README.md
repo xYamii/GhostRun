@@ -157,7 +157,8 @@ The following steps cover the built-in checkpoints and personal slots.
 
 1. Use the same **Protocol 29** build on every PC. Close GTA, extract the
    ZIP and follow `INSTALL.txt`. You need an ASI loader. The full ZIP includes
-   `V1.grpack` with 131 checkpoints and five F3 replays. The smaller
+   `V1.grpack` with 131 checkpoints and five F3 replays, plus
+   `RaceStarts.grpack` with four practice starts. The smaller
    `-no-pack` ZIP works for guests, personal saves and custom packs.
 2. Start GTA, set your nickname in **GhostRun > Player settings** and load a save.
    Open **Esc > GhostRun** in gameplay. Try **Demo room** on a fresh install, or have
@@ -514,12 +515,9 @@ GhostRunPack.exe --check "My route.grpack"
 
 ### RaceStarts practice pack
 
-With `build/V1.grpack` and the Release tools available, run
-`python -m tools.satrace.practice_pack` from the repository root. This
-creates and verifies `dist/RaceStarts.grpack` from checkpoint 72. Move
-any previous output aside before rebuilding. Copy the file next to
-`GhostRunSA.asi`. In **Segment setup**, press Left on **Save** from V1
-to browse the entries.
+Copy `RaceStarts.grpack` from the full ZIP next to `GhostRunSA.asi`.
+In **Segment setup**, press Left on **Save** from V1 to browse the entries.
+Only the host needs the pack for a shared start.
 
 - **Air races** reproduces the unlocked slot 5 practice save at Verdant
   Meadows. Tournament auto-launch moves CJ to the selected venue.
@@ -888,7 +886,10 @@ in DxWnd after changing the game integration.
 To hand a build to another PC, run `python package.py` after building
 and creating build/V1.grpack. It checks the index, save and replay
 hashes against the catalogues in games/gta-sa and writes `dist/GhostRunSA-p<protocol>-<hash>` plus a
-zip. Use `--no-pack` to leave the V1 pack out. Both ZIPs include the
+ZIP. The full build generates `RaceStarts.grpack` from V1 checkpoint 72
+and includes both packs. To rebuild just the practice pack, run
+`python -m tools.satrace.practice_pack` with no existing `dist/RaceStarts.grpack`.
+Use `--no-pack` to omit both packs. Both ZIPs include the
 ASI, GhostRunPack.exe, SHA256SUMS.txt, key-free example INIs and INSTALL.txt.
 Close GTA and back up your previous files before copying the update by hand.
 To restore the previous build, close GTA and copy those backups back.

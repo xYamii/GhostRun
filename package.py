@@ -1,21 +1,18 @@
 """Bundle a tested GhostRunSA build for another PC. Reads local files only.
 
-The output folder and zip hold the ASI, the verified V1 pack, checksums,
+The full folder and ZIP hold the ASI, verified V1 and RaceStarts packs, checksums,
 the standalone pack tool, sample configs and manual installation steps. Room
 INIs from room.py are never included: send each guest their own file.
 """
 import argparse
 import hashlib
-import json
 import re
-import struct
+import tempfile
 import zipfile
 from pathlib import Path
 
-from catalogue import replay_catalogue
-
-HERE = Path(__file__).resolve().parent
-SAVE = 202752
+from catalogue import HERE, SAVE, verify_pack
+from tools.satrace.practice_pack import build_pack, checkpoint
 
 
 def sha256(data):
@@ -35,36 +32,6 @@ def protocol():
     if not match:
         raise ValueError("Protocol constant not found in Lan.h")
     return int(match.group(1))
-
-
-def verify_pack(data):
-    """Verify the GRPACK1 index and each V1 save and replay independently."""
-    entries = [json.loads("[" + line[1:-2] + "]")
-               for line in (HERE / "games/gta-sa/Checkpoints.inc").read_text(encoding="utf-8").splitlines()
-               if line.startswith("{")]
-    replays = replay_catalogue()
-    header = struct.Struct("<8sI32s")
-    record = struct.Struct("<40sII32s")
-    offset = header.size + len(entries) * record.size
-    if len(entries) != 131 or len(replays) != 5 or len(data) < offset:
-        raise ValueError("Invalid V1 catalogue or truncated pack")
-    magic, count, checksum = header.unpack_from(data)
-    if (magic != b"GRPACK1\0" or count != len(entries) or
-            hashlib.sha256(data[header.size:offset]).digest() != checksum):
-        raise ValueError("Invalid V1 pack index")
-    for i, (alt, number, _, path, digest) in enumerate(entries):
-        label, native, reference, checksum = record.unpack_from(data, header.size + i * record.size)
-        name = (("Satchel " if alt else "") + Path(path).stem).encode("ascii")[:39]
-        end = offset + SAVE + native
-        replay = replays.get(number) if not alt else None
-        if (label.rstrip(b"\0") != name or reference or bool(native) != bool(replay) or
-                hashlib.sha256(data[offset:end]).digest() != checksum or
-                hashlib.sha256(data[offset:offset + SAVE]).hexdigest() != digest or
-                (replay and hashlib.sha256(data[offset + SAVE:end]).hexdigest() != replay[1])):
-            raise ValueError(f"Invalid V1 save or replay for {path}")
-        offset = end
-    if offset != len(data):
-        raise ValueError("Invalid V1 pack length")
 
 
 SETTINGS_INI = """; Optional manual settings. GhostRun > Player settings saves these fields.
@@ -97,9 +64,10 @@ Slot=1
 
 
 def install_text(release, proto, asi_hash, with_pack):
-    pack_line = ("Copy V1.grpack too for all 131 checkpoints and 5 F3 replays."
+    pack_line = ("Copy V1.grpack and RaceStarts.grpack beside the ASI.\n"
+                 "   For air races, Chiliad, BMX or NRG-500, press Left from V1 on the Save row."
                  if with_pack else
-                 "This ZIP omits V1.grpack. Only the host or offline player needs it for V1 starts.")
+                 "This ZIP omits both save packs. Guests receive the selected save from the host.")
     return f"""GhostRunSA {release}  p{proto}-{asi_hash[:8]}
 
 Check this line in the lower left of the main menu or pause menu.
@@ -263,8 +231,13 @@ def build(output, include_pack):
     files = {"GhostRunSA.asi": asi}
     if include_pack:
         pack = (HERE / "build" / "V1.grpack").read_bytes()
-        verify_pack(pack)
+        # checkpoint verifies the entire V1 catalogue before extracting the source save.
+        source = checkpoint(pack)
         files["V1.grpack"] = pack
+        with tempfile.TemporaryDirectory() as work:
+            target = Path(work) / "RaceStarts.grpack"
+            build_pack(source, target)
+            files[target.name] = target.read_bytes()
     tool = (HERE / "build" / "Release" / "GhostRunPack.exe").read_bytes()
     if tool[:2] != b"MZ":
         raise ValueError("build/Release/GhostRunPack.exe is not a PE file")
@@ -295,6 +268,6 @@ def build(output, include_pack):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--output", type=Path, default=HERE / "dist")
-    parser.add_argument("--no-pack", action="store_true", help="Leave out V1.grpack")
+    parser.add_argument("--no-pack", action="store_true", help="Leave out V1.grpack and RaceStarts.grpack")
     args = parser.parse_args()
     build(args.output, not args.no_pack)

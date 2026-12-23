@@ -11,8 +11,8 @@ Use the same build on every PC. Existing save packs and relay setups still work.
 - On Mount Chiliad, race for one win or all three. Open **Courses** under
   **Chiliad (custom)** to race a single downhill course or arrange up to
   three in any order. If you lose, retry the same course.
-- The optional [RaceStarts practice pack](README.md#racestarts-practice-pack)
-  has four starts for air races, Chiliad, BMX and NRG-500. The host can
+- The full ZIP includes [RaceStarts.grpack](README.md#racestarts-practice-pack)
+  alongside `V1.grpack` for air races, Chiliad, BMX and NRG-500. The host can
   place `RaceStarts.grpack` beside `GhostRunSA.asi` and press Left from
   V1 on the **Save** row. Guests receive the selected save automatically.
 - **Race tournaments** is experimental. To enable it, set
