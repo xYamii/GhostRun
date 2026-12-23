@@ -143,13 +143,17 @@ void __cdecl processGame()
 {
     // The open menu takes the arrow keys and Enter from the game.
     ghost::blockMovement(lanGame.blockingMovement() || ui.open(),*reinterpret_cast<volatile WORD*>(0xB73566),[] {
-        ghost::pausedStep(freezeFrame,*reinterpret_cast<volatile BYTE*>(0xB7CB48),
+        ghost::worldStep(freezeFrame,*reinterpret_cast<volatile BYTE*>(0xB7CB48),
+            *reinterpret_cast<volatile DWORD*>(0xC1C96C),
             reinterpret_cast<void(__cdecl*)()>(0x53BEE0));
     });
     // Do not wait for Render2dStuff. A frozen black camera would prevent
     // that callback, which in turn would prevent the countdown releasing it.
     introStepped=false;
     const bool paused=*reinterpret_cast<volatile BYTE*>(0xB7CB49)!=0;
+    // Sample the mission's first WAIT even on a fully faded frame.
+    if (!paused && !freezeFrame && !*reinterpret_cast<volatile BYTE*>(0xBA67A4) &&
+        !*reinterpret_cast<volatile BYTE*>(0xA43088)) lanGame.prepareChiliad();
     if (!pauseHooks && paused) lanGame.pausedFrame(GetTickCount());
     if (!paused && !*reinterpret_cast<volatile BYTE*>(0xBA67A4) && lanGame.needsIntroStep())
     {
@@ -472,7 +476,7 @@ constexpr uintptr_t drawBlips = 0x588050;
 void __cdecl radarBlips(DWORD argument)
 {
     reinterpret_cast<void(__cdecl*)(DWORD)>(drawBlips)(argument);
-    lanGame.drawRadar(GetTickCount());
+    ghost::radar::draw(lanGame.radarMarkers(),GetTickCount());
 }
 
 // Both GTA front ends use the same menu table and text lookup sites.

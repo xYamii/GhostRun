@@ -183,6 +183,45 @@ inline void testTournaments()
     host.update(M::Menu,0,false,{});
     host.field=0;
     host.update(M::Left,0,false,{});
+    assert(host.draft.activity==Challenges && host.draft.valid() && !host.draft.newGame());
+    assert(host.draft.last==challenge::BMX && !host.hidden(2) && host.hidden(1));
+    const auto bmx=host.draft;
+    for (BYTE invalid:{BYTE(0),BYTE(challenge::ChiliadCustom+1)})
+    {
+        auto invalidChallenge=bmx;
+        invalidChallenge.last=invalid;
+        assert(!invalidChallenge.valid() && !Route(invalidChallenge).count && !challenge::event(invalid));
+    }
+    host.field=2;
+    host.update(M::Right,0,false,{});
+    assert(host.draft.last==challenge::NRG && lan::setupId(bmx)!=lan::setupId(host.draft));
+    host.update(M::Right|M::Fast,0,false,{});
+    const auto hill=host.draft;
+    assert(hill.customChiliad() && hill.valid() && hill.order.count==3 && !hill.legs());
+    assert(!host.skipped(2) && !host.skipped(M::orderField));
+    for (auto list:{StoryOrder{},Segment::playlist({0,0}),Segment::playlist({0,3}),
+                   Segment::playlist({0,1,2,0})})
+    {
+        auto invalid=hill;
+        invalid.order=list;
+        assert(!invalid.valid() && !Route(invalid).count);
+    }
+    host.field=M::orderField;
+    host.update(M::Order,0,false,{});
+    host.update(M::Left,0,false,{});
+    assert(host.draft.order==Segment::playlist({2,1,0}) && lan::setupId(hill)!=lan::setupId(host.draft));
+    host.update(M::Down|M::Ctrl,0,false,{});
+    assert(host.draft.order==Segment::playlist({1,2,0}));
+    host.update(M::Remove|M::Ctrl,0,false,{});
+    assert(host.draft.valid() && host.draft.order==Segment::playlist({2}));
+    host.update(M::Insert,0,false,{});
+    assert(host.draft.valid() && host.draft.order==Segment::playlist({2,0}));
+    host.update(M::Order,0,false,{});
+    host.field=2;
+    host.update(M::Left,0,false,{});
+    assert(host.draft.last==challenge::ChiliadSeries && !host.draft.order.count && host.draft.valid());
+    host.field=0;
+    host.update(M::Left,0,false,{});
     assert(host.draft.activity==UniqueStunts);
     tournamentsEnabled=true;
     host={};

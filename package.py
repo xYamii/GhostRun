@@ -139,6 +139,9 @@ Only join trusted rooms. Published files download automatically.
 For a New Game activity choose Segment setup > Route, adjust Goal with
 Left / Right (Shift for 10), then select Share route.
 For a save-based segment, select a save and route, then Share save.
+For Challenges, choose BMX, NRG-500 or Chiliad under Goal. Use a save
+near the bike. Get on after GO. Travel and retries count toward the time.
+For Chiliad (custom), open Courses to reorder races or select Race only this.
 Personal slots include your current replay.rep if present.
 For V1, choose Route and Start. The +REP marker means a built-in F3 replay
 is included. Other V1 starts leave the local replay alone and send none.

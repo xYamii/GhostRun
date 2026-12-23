@@ -13,7 +13,7 @@ inline constexpr Mission activities[]={
     {131,"BCOUR","","LS Courier"},{13,"CPRACE","","Tournament win"},
     {122,"AMBULAN","","Paramedic levels"},{0,"","","Tags"},{0,"","","Snapshots"},
     {0,"","","Horseshoes"},{0,"","","Oysters"},{0,"","","Collectibles"},{0,"","","Unique stunts"},
-    {13,"CPRACE","","Race tournament"}
+    {1,"","","Challenges"},{13,"CPRACE","","Race tournament"}
 };
 static_assert(std::size(activities)==std::size(goals));
 
@@ -38,7 +38,7 @@ struct Route
     unsigned count{};
     bool autoFinish{};
     BYTE activity{};
-    const Mission* event{};     // one race, stadium event or school
+    const Mission* event{};     // one race, stadium event, school or challenge
     Route()=default;
     // Tournament legs have no manual finish: only the verified native
     // finish may advance the shared list.
@@ -52,9 +52,17 @@ struct Route
         if (segment.activity)
         {
             activity=segment.activity;
-            event=activity==RaceWin ? raceEvent(segment.last) :
+            if (segment.customChiliad())
+            {
+                count=segment.order.count;
+                for (unsigned i=0;i<count;++i) steps[i]=challenge::course(segment.order.ids[i]);
+                autoFinish=true;
+                return;
+            }
+            event=activity==Challenges ? challenge::event(segment.last) :
+                activity==RaceWin ? raceEvent(segment.last) :
                 activity==Tournament ? tournamentStep(segment.leg(leg)) : nullptr;
-            count=activity==RaceWin ? 1 : segment.last;
+            count=activity==Challenges ? event->target : activity==RaceWin ? 1 : segment.last;
             std::fill_n(steps,count,event ? event : &activities[activity]);
             autoFinish=true;
             return;
@@ -78,6 +86,8 @@ struct Observation
     // Tournament legs: native race time in ms, from L206 (game time at GO)
     // to now, while racing or finished. -1 otherwise.
     int raceMs=-1;
+    int rings=-1;
+    DWORD scriptIP{};
 };
 
 // Reads each route step's strand counter. Steps without one read -1.
@@ -202,6 +212,7 @@ inline bool observe(const Mission& expected, Observation& out)
         memcpy(out.thread,slot.raw+8,8);
         if (!_strnicmp(out.thread,expected.thread,8))
         {
+            memcpy(&out.scriptIP,slot.raw+0x14,sizeof(out.scriptIP));
             out.active=true;
             break;
         }
@@ -227,6 +238,42 @@ inline bool observe(const Mission& expected, Observation& out)
         return !expected.flag || (readAt(0xA49960,4*expected.flag,out.value) &&
             (out.value==0 || out.value==1));
     }
+}
+
+// Stock US main.scm mission 132 starts at 3056863. MTBIKER yields at
+// +103 and +154 before the G1799 branch at +564. Only select a course
+// during this setup, never change the layout under a running race.
+inline void selectChiliadCourse(BYTE id)
+{
+    constexpr DWORD mission=0xA7A6A0;
+    constexpr BYTE branch[]={0x38,0,2,0x1C,0x1C,4,1};
+    BYTE code[sizeof(branch)]{};
+    const auto* course=challenge::course(id);
+    Observation obs{};
+    if (!course || !observe(*course,obs) || !obs.active || !challenge::course(obs.value) ||
+        obs.value==id || (obs.scriptIP!=mission+103 && obs.scriptIP!=mission+154) ||
+        !readAt(mission,564,code) || memcmp(code,branch,sizeof(code))) return;
+    *reinterpret_cast<volatile int*>(0xA49960+4*course->flag)=id;
+}
+
+// main.scm mission 133 uses STUNT for both bikes. G726 selects the bike,
+// L58 marks the playable phase, L59 counts rings and L187 is the total.
+// The last pickup, win and cleanup can all happen between two polls.
+// On a repeat the saved flag is already 1. Check the final locals only
+// on leaving a matching attempt, before any other mission takes them.
+inline bool observeChallenge(BYTE goal,bool wasActive,Observation& out)
+{
+    const auto* event=challenge::event(goal);
+    if (!event || !observe(*event,out)) return false;
+    if (goal>=challenge::Chiliad) return out.value>=1 && out.value<=3;
+    if (!out.active && (!wasActive || out.thread[0])) return true;
+    int bike{},playing{},total{},rings{};
+    if (!readAt(0xA49960,4*726,bike) || !readAt(0xA48960,4*58,playing) ||
+        !readAt(0xA48960,4*187,total) || !readAt(0xA48960,4*59,rings)) return false;
+    if (bike!=goal-1 || playing!=1 || total!=event->target || rings<0 || rings>total)
+        out.active=false;
+    else out.rings=rings;
+    return true;
 }
 
 // Native tournament state of mission 35 (research/phase1-findings.md).
@@ -287,6 +334,7 @@ class MissionTracker
     char previous[9]{}, script[9]{};
     Progress side{};
     int initial{};
+    BYTE downhillWins{};
     // A tournament finish needs a racing state seen in this attempt, so a
     // stale results screen or an earlier attempt never counts.
     bool raceSeen{};
@@ -318,11 +366,60 @@ class MissionTracker
         }
     }
 
+    void updateChallenge(const Route& route,const Observation& obs,DWORD elapsed)
+    {
+        const auto goal=selected.last;
+        if (selected.customChiliad())
+        {
+            // Only a previously observed attempt at the requested course
+            // can win. Selecting the course itself must never earn a split.
+            const int expected=selected.order.ids[side.completed];
+            const bool won=side.active && obs.value==expected%3+1;
+            if (won)
+            {
+                ++side.completed;
+                side.split=elapsed;
+            }
+            else if (side.active && !obs.active && side.failures<65535) ++side.failures;
+            side.active=BYTE(!won && obs.active && obs.value==expected);
+            return;
+        }
+        const bool ended=side.active && !obs.active;
+        bool won=false;
+        if (goal>=challenge::Chiliad)
+        {
+            // Mission 132 advances G1799 only on victory, including 3 -> 1
+            // on a completed save. Count each course once across reloads.
+            won=side.active && initial>=1 && initial<=3 && obs.value==initial%3+1;
+            if (won && !(downhillWins & (1u<<initial)))
+            {
+                downhillWins|=BYTE(1u<<initial);
+                ++side.completed;
+                side.split=elapsed;
+            }
+            initial=obs.value;
+        }
+        else
+        {
+            // G2795/G2796 rise on a first win. An old flag alone is never
+            // a finish. A fresh attempt starts with its own ring count.
+            won=baseline && obs.value==1 && (!initial ||
+                (side.active && obs.rings==int(route.count)));
+            const BYTE count=won ? BYTE(route.count) :
+                obs.active && obs.rings>0 ? BYTE((std::min)(obs.rings,int(route.count)-1)) : 0;
+            if (count!=side.completed) side.split=count ? elapsed : 0;
+            side.completed=count;
+        }
+        if (ended && !won && side.failures<65535) ++side.failures;
+        side.active=BYTE(obs.active && !won && side.completed<route.count);
+    }
+
     void updateGoal(const Route& route,const Observation& obs,DWORD elapsed,bool changed)
     {
         if (side.completed>=route.count || side.manual) return;
         const auto activity=route.activity;
         if (!baseline) initial=obs.value;
+        if (activity==Challenges) { updateChallenge(route,obs,elapsed); return; }
         // A fresh run always starts at zero. The first sample can already
         // include progress after a skip or a delayed frame.
         int value=obs.value;
@@ -380,6 +477,12 @@ public:
             if (!step.event()) race.leave(step.checkpoint,false,elapsed);
         }
         baseline=strandBase=raceSeen=false;
+        if (selected.ringChallenge() && side.completed<route.count)
+        {
+            if (side.active && side.failures<65535) ++side.failures;
+            side.completed=0;
+            side.split=0;
+        }
         early=flagStep=side.active=0;
         flagBefore=-1;
         previous[0]=script[0]=0;
@@ -469,7 +572,8 @@ public:
         {
             lastPoll=now;
             Observation obs{};
-            const bool read=route.activity==Tournament ? observeTournament(routeCourse(route),obs) :
+            const bool read=route.activity==Challenges ? observeChallenge(plan.last,p.active!=0,obs) :
+                route.activity==Tournament ? observeTournament(routeCourse(route),obs) :
                 ((route.activity>=AllTags && route.activity<=UniqueStunts) || observe(*route.steps[p.completed],obs)) &&
                 observeGoal(route.activity,obs) && (route.activity || observeStrands(route,obs));
             if (read) ingest(route,obs,DWORD(elapsed));

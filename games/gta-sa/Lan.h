@@ -9,7 +9,7 @@
 namespace ghost::lan
 {
 constexpr int maxBones=42;
-constexpr BYTE protocol=27;
+constexpr BYTE protocol=29;
 
 // FNV-1a identifies accidental setup differences. The local SHA-256 checks
 // still authenticate each checkpoint against the compiled catalogue.
@@ -40,6 +40,13 @@ inline SetupId setupId(const Segment& plan)
             append(hash,activities[i].thread,strlen(activities[i].thread)+1);
             append(hash,&goals[i].maximum,1);
         }
+        for (const auto& event:challenge::events)
+        {
+            append(hash,event.thread,strlen(event.thread)+1);
+            append(hash,&event.flag,sizeof(event.flag));
+            append(hash,&event.target,1);
+        }
+        for (const auto& course:challenge::courses) append(hash,course.title,strlen(course.title)+1);
         // Race lists name native course IDs: a changed catalogue must not
         // match an older build's list.
         append(hash,&tournament::catalogueVersion,1);

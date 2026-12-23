@@ -612,12 +612,23 @@ int main()
             t.editor.draft=Segment{2,1,0,goal};
             t.describeSetup();
             assert(t.rows()==6 && strstr(t.label(2),"Goal") && strstr(t.label(3),"More settings"));
+            if (goal==Challenges)
+            {
+                t.row=2;
+                assert(strstr(t.label(1),"Challenges") && strstr(t.label(2),"BMX Challenge"));
+                assert(strstr(t.setupHint(),"Glen Park"));
+            }
             for (int i=0;i<t.rows();++i)
                 assert(!strstr(t.label(i),"Start") && !strstr(t.label(i),"splits"));
             t.adjust(0,1,true);
             assert(t.editor.draft.first==3 && !t.editor.draft.source);
             t.adjust(2,1,false);
             assert(t.editor.draft.last==2 && t.editor.draft.first==3);
+            if (goal==Challenges)
+            {
+                t.describeSetup();
+                assert(strstr(t.label(2),"NRG-500 Challenge") && strstr(t.setupHint(),"Easter Basin"));
+            }
             t.activate(3);
             assert(t.page==TitleMenu::Advanced);
             t.activate(0);
@@ -627,6 +638,37 @@ int main()
             assert(t.page==TitleMenu::Setup && t.row==3 && t.activate(4)==TitleMenu::Publish);
             t.host=false;
             assert(t.rows()==5 && !strcmp(t.label(4),"Back"));
+            t.host=true;
+        }
+        {
+            t.editor.draft=Segment{42,challenge::ChiliadSeries,0,Challenges};
+            t.adjust(2,1,false);
+            t.describeSetup();
+            assert(t.rows()==7 && strstr(t.label(2),"Chiliad (custom)") &&
+                strstr(t.label(3),"Bonnet / Birdseye / Cobra"));
+            assert(front::Page(t).rows[3].mark==front::Mark::Next);
+            t.activate(3);
+            t.describeSetup();
+            assert(t.page==TitleMenu::OrderPage && strstr(t.label(1),"Scotch Bonnet Yellow Route"));
+            t.adjust(0,1,false);
+            t.describeSetup();
+            assert(strstr(t.label(1),"Birdseye Winder"));
+            t.activate(2);
+            t.activate(6);
+            t.activate(7);
+            t.describeSetup();
+            assert(t.page==TitleMenu::Setup && t.row==3 && strstr(t.label(3),"Birdseye Winder"));
+            assert(t.activate(5)==TitleMenu::Publish);
+            t.activate(4);
+            assert(t.page==TitleMenu::Advanced);
+            t.back();
+            assert(t.row==4);
+            t.host=false;
+            t.activate(3);
+            t.adjust(1,1,false);
+            t.activate(4);
+            assert(t.page==TitleMenu::OrderPage && t.editor.draft.order==Segment::playlist({1}));
+            t.back();
             t.host=true;
         }
         {

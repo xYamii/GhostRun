@@ -8,7 +8,7 @@ namespace ghost::lan
 template<class Board,class Control,class Session>
 void updateBoard(Board& standings,typename Board::SplitLog& splits,ResultsFeed<Board>& feed,
                  DWORD now,const Control& control,const Session& net,BYTE participants,
-                 typename Board::Progress local,bool participating)
+                 typename Board::Progress local,bool participating,bool resetSplitsOnFailure=false)
 {
     using Progress=typename Board::Progress;
     for (int i=0;i<capacity;++i)
@@ -19,7 +19,7 @@ void updateBoard(Board& standings,typename Board::SplitLog& splits,ResultsFeed<B
             !track.active(now) || !track.current.control.ready ||
             track.current.control.setup!=control.setup || track.current.control.epoch!=control.epoch;
         const auto progress=i==net.slot ? local : missing ? Progress{} : track.current.progress;
-        if (!missing) splits.record(control.epoch,i,progress);
+        if (!missing) splits.record(control.epoch,i,progress,resetSplitsOnFailure ? progress.failures : 0);
         standings.add(i,progress,missing);
     }
     feed.update(now,standings,control.epoch);

@@ -124,4 +124,18 @@ inline void testStart()
     assert(code);
     code=0;
     pausedStep(false,code,[&]{assert(!code);});
+
+    // PreRender queues each visible searchlight again even on a held grid.
+    DWORD lights=2;
+    for (unsigned frame=0;frame<180;++frame)
+    {
+        worldStep(true,code,lights,[&]{assert(code && !lights);});
+        assert(!code);
+        lights+=1+frame%2;
+        assert(lights<=2);
+    }
+    worldStep(false,code,lights,[&]{assert(!code && lights==2);});
+    code=1;
+    worldStep(true,code,lights,[&]{assert(code && !lights);});
+    assert(code);
 }

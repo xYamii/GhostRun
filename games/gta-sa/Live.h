@@ -455,7 +455,8 @@ class Live : private RoomFiles
         standings.names=shown;
         standings.local=net.slot;
         standings.early=tracker.passedEarly();
-        updateBoard(standings,splits,feed,now,control,net,lobby.participants(),local,participating && !gate.failed);
+        updateBoard(standings,splits,feed,now,control,net,lobby.participants(),local,
+            participating && !gate.failed,menu.selected.ringChallenge());
         tracker.trace(standings.diagnostic);
         if (inSeries())
         {
@@ -562,13 +563,15 @@ class Live : private RoomFiles
         sprintf_s(t.playerSummary,"Players   %d/8   %.30s%s",t.players,preview,t.players>2 ? "..." : "");
         const auto& plan=menu.selected;
         if (!plan.first) strcpy_s(t.routeName,"Free roam");
+        else if (plan.customChiliad()) plan.chiliadLabel(t.routeName);
+        else if (plan.activity==Challenges) strcpy_s(t.routeName,challenge::title(plan.last));
         else if (plan.newGame() && !plan.fullGoal())
             sprintf_s(t.routeName,"%s (%u)",plan.activityName(),unsigned(plan.last));
         else if (plan.activity || plan.order.count) strcpy_s(t.routeName,goals[plan.activity].name);
         else sprintf_s(t.routeName,"%.34s  -  %.34s",checkpointName(plan,plan.first),checkpointName(plan,plan.last));
         const char* action=host ? "Segment setup" : "View segment";
         if (!plan.first) strcpy_s(t.segmentSummary,action);
-        else if (plan.activity) sprintf_s(t.segmentSummary,"%s   %.24s",action,t.routeName);
+        else if (plan.activity) sprintf_s(t.segmentSummary,"%s   %.34s",action,t.routeName);
         else if (plan.order.count) sprintf_s(t.segmentSummary,"%s   %d splits",action,plan.order.count);
         else sprintf_s(t.segmentSummary,"%s   %03d - %03d",action,plan.first,plan.last);
         // For an automatic start the host starts with F10 instead of voting.
@@ -948,6 +951,14 @@ public:
     FinishFeed feed;
     StartGate gate;
     bool hooksReady{},loadHook{};
+    void prepareChiliad() const
+    {
+        const auto& plan=menu.selected;
+        if (!plan.customChiliad() || !net.online() || hostOnly || !lobby.inRace() ||
+            !lobby.isReady() || !gate.applied() || retryRound || !(lobby.participants() & (1<<net.slot))) return;
+        const auto done=tracker.current().completed;
+        if (done<plan.order.count) selectChiliadCourse(plan.order.ids[done]);
+    }
     bool loadRequested() const { return launch.pending && !launch.failed; }
     bool takeLoadRequest(bool fromTitle=false)
     {
@@ -1490,7 +1501,9 @@ public:
             const auto* first=tournament::course(s.leg(0));
             sprintf_s(c.segment,"%u %s   %.24s",s.legs(),s.legs()==1 ? "race" : "races",first ? first->name : "");
         }
+        else if (s.customChiliad()) s.chiliadLabel(c.segment);
         else if (s.order.count) sprintf_s(c.segment,"%u custom splits",unsigned(s.order.count));
+        else if (s.activity==Challenges) strcpy_s(c.segment,challenge::title(s.last));
         else if (s.activity==RaceWin)
         {
             const auto* event=raceEvent(s.last);
@@ -1500,7 +1513,7 @@ public:
         else if (s.first) sprintf_s(c.segment,"%03u - %03u%s",unsigned(s.first),unsigned(s.last),s.satchel ? "  Satchel" : "");
         return c;
     }
-    void drawRadar(DWORD now) const noexcept { radar::draw(markers,now); }
+    const radar::Markers& radarMarkers() const noexcept { return markers; }
     bool referencePose(DWORD now,BYTE area,Sample& pose) const
     {
         return net.online() && net.publication.installed && lobby.inRace() &&
@@ -1781,11 +1794,10 @@ public:
                 if (!peer.active(now)) continue;
                 ++online;
                 if (paused || screen==Screen::Intro || peer.current.presence!=Presence::World || peer.current.signal==RunSignal::Retrying) continue;
-                // Hiding the HUD hides tags too; the radar arrows go with them.
-                const bool here=sameRoom(viewer.area,viewerDoor,peer.current.actor.area,peer.current.door);
-                if (hud && here) markers.add(peer.pose(now),i);
-                if (!here ||
-                    !bounded(peer.current.actor.position+viewer.position*-1,drawRange)) continue;
+                if (!sameRoom(viewer.area,viewerDoor,peer.current.actor.area,peer.current.door)) continue;
+                // Keep arrows independent of the overlay, but hide them in native replays.
+                if (!native) markers.add(peer.pose(now),i);
+                if (!bounded(peer.current.actor.position+viewer.position*-1,drawRange)) continue;
                 IDirect3DDevice9* device{};
                 if (!readAt(0xC97C28,0,device) || !device) continue;
                 if (peer.current.entering)
@@ -1806,8 +1818,9 @@ public:
             else if (net.relayQuiet(now)) strcat_s(status,"   NO RELAY");
             if (menu.selected.first)
             {
-                char range[16];
+                char range[24];
                 if (menu.selected.activity==Tournament) sprintf_s(range," %u RACES",menu.selected.legs());
+                else if (menu.selected.activity==Challenges) sprintf_s(range," %.22s",challenge::title(menu.selected.last));
                 else if (menu.selected.order.count) sprintf_s(range," %u SPLITS",unsigned(menu.selected.order.count));
                 else if (menu.selected.activity) sprintf_s(range," GOAL %u",unsigned(menu.selected.last));
                 else sprintf_s(range," %03u-%03u",unsigned(menu.selected.first),unsigned(menu.selected.last));

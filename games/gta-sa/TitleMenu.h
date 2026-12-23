@@ -172,8 +172,8 @@ struct TitleMenu
         }
         else if (page==Setup) { show(Room); row=racing && !host ? 0 : 1; }
         else if (page==Picker) { show(Setup); row=picker.field; }
-        else if (page==Advanced) { show(Setup); row=editor.draft.activity ? 3 : 4; }
-        else if (page==OrderPage && editor.tournament()) { show(Setup); row=2; }
+        else if (page==Advanced) { show(Setup); row=groupBreak(); }
+        else if (page==OrderPage && editor.raceList()) { show(Setup); row=editor.tournament() ? 2 : 3; }
         else if (page==ConditionsPage || page==OrderPage)
         {
             const int previous=page==OrderPage || editor.draft.activity ? 0 : 1;
@@ -188,6 +188,11 @@ struct TitleMenu
     {
         if (page==Advanced) return i+4+int(editor.draft.activity!=0);
         if (page!=Setup) return i;
+        if (editor.draft.customChiliad() && i>=3)
+        {
+            if (i==3) return 4;
+            --i;
+        }
         if (editor.draft.newGame() && i>=3) return 7;
         if (editor.draft.activity && i>=2) ++i;
         return i==4 ? 8 : i==5 ? 7 : i;
@@ -199,7 +204,8 @@ struct TitleMenu
         if (page==Directory) return browser.rows();
         if (page==Players) return players+1;
         if (page==Room) return roomItems()+1;
-        if (page==Setup) return 6+int(host)-int(editor.draft.activity!=0)-int(editor.draft.newGame());
+        if (page==Setup) return 6+int(host)-int(editor.draft.activity!=0)-int(editor.draft.newGame())+
+            int(editor.draft.customChiliad());
         if (page==Advanced) return 2+int(!editor.draft.activity)+int(allowGhost);
         if (page==Picker) return picker.rows();
         if (page==ConditionsPage || page==OrderPage) return 9;
@@ -210,7 +216,7 @@ struct TitleMenu
     {
         if (page==Room && !busy) return rows()-2;
         if (page==Home) return 2;
-        if (page==Setup) return editor.draft.activity ? 3 : 4;
+        if (page==Setup) return editor.draft.activity && !editor.draft.customChiliad() ? 3 : 4;
         if (page==Picker) return 1;
         return 0;
     }
@@ -224,7 +230,8 @@ struct TitleMenu
         if (page==Picker) return picker.field==2 ? "Start mission" : "Finish mission";
         if (page==Advanced) return "More settings";
         if (page==ConditionsPage) return "Loadout";
-        if (page==OrderPage) return editor.tournament() ? "Race list" : "Story splits";
+        if (page==OrderPage) return editor.draft.customChiliad() ? "Chiliad courses" :
+            editor.tournament() ? "Race list" : "Story splits";
         return page==Players ? "Players" : page==Room ? "Lobby" : "GhostRun";
     }
     const char* setupHint() const
@@ -238,6 +245,15 @@ struct TitleMenu
             return "Choose a recorded ghost with left and right.";
         }
         if (page==OrderPage && editor.orderWarning()) return editor.orderWarning();
+        if (editor.draft.customChiliad())
+        {
+            if (page==Setup && setupItem(row)==4) return "Open the list to select one course or change the order.";
+            if (page==OrderPage) return !host ? "Use the first row to review the course order." :
+                row==1 ? "Changing to a course already on the list swaps the two." :
+                "Choose Race only this for a single downhill race.";
+        }
+        if (page==Setup && setupItem(row)==3 && editor.draft.activity==Challenges)
+            return challenge::hint(editor.draft.last);
         if (page==OrderPage && editor.tournament())
         {
             static char hint[96];
@@ -343,7 +359,12 @@ struct TitleMenu
         if (page==Setup && i==8) { show(Advanced); return; }
         if (page==Advanced && i==5) { show(ConditionsPage); return; }
         if (page==Advanced && i==4 && editor.hasOrder()) { editor.step=0; show(OrderPage); return; }
-        if (page==Setup && i==3 && editor.tournament()) { editor.step=0; show(OrderPage); return; }
+        if (page==Setup && ((i==3 && editor.tournament()) || (i==4 && editor.draft.customChiliad())))
+        {
+            editor.step=0;
+            show(OrderPage);
+            return;
+        }
         if (page==OrderPage && !i) { editor.updateOrder(flags,direction,0); return; }
         if (page==OrderPage && i==7) { back(); return; }
         if (!host) return;
@@ -393,12 +414,17 @@ struct TitleMenu
                 else sprintf_s(line[3+i],"Weapon %d   Original",i+1);
             }
         }
-        else if (page==OrderPage && editor.tournament())
+        else if (page==OrderPage && editor.raceList())
         {
             const auto& list=d.order;
             if (editor.step>=list.count) editor.step=0;
             char race[48]{};
-            tournament::label(list.count ? list.ids[editor.step]-1 : -1,race);
+            if (d.customChiliad())
+            {
+                const auto* course=challenge::course(list.ids[editor.step]);
+                strcpy_s(race,course ? course->title : "None");
+            }
+            else tournament::label(list.count ? list.ids[editor.step]-1 : -1,race);
             sprintf_s(line[0],"Race   %d of %d",list.count ? editor.step+1 : 0,list.count);
             sprintf_s(line[1],"Course   %.32s",race);
             strcpy_s(line[2],"Move earlier"); strcpy_s(line[3],"Move later");
@@ -453,6 +479,11 @@ struct TitleMenu
                 char goal[48]{};
                 d.goalLabel(goal);
                 sprintf_s(line[3],"Goal   %s",goal);
+                if (d.customChiliad())
+                {
+                    d.chiliadLabel(goal);
+                    sprintf_s(line[4],"Courses   %s",goal);
+                }
             }
             strcpy_s(line[5],d.activity ? "Loadout" : "Starting conditions");
             if (host && d.source==packSource)

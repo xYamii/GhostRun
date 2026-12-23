@@ -75,7 +75,47 @@ static_assert(sizeof(Conditions)==28);
 
 enum Activity : BYTE { Story, Taxi, Vigilante, Firefighter, Trucking, Courier, RaceWin,
     Paramedic, AllTags, AllSnapshots, AllHorseshoes, AllOysters, AllCollectibles, UniqueStunts,
-    Tournament };
+    Challenges, Tournament };
+
+// The save chooses the starting location and the next downhill course.
+// Segment::last selects a challenge. Mission::target is its ring or win count.
+namespace challenge
+{
+enum Id : BYTE { BMX=1, NRG, Chiliad, ChiliadSeries, ChiliadCustom };
+inline constexpr Mission events[]={
+    {1,"STUNT","","BMX Challenge",2795,Step::Script,19},
+    {1,"STUNT","","NRG-500 Challenge",2796,Step::Script,18},
+    {1,"MTBIKER","","Chiliad (1 win)",1799,Step::Counter,1},
+    {1,"MTBIKER","","Chiliad (3 wins)",1799,Step::Counter,3},
+    {1,"MTBIKER","","Chiliad (custom)",1799,Step::Counter,3}
+};
+// Mission 132 uses the one-based G1799 selector for MTROUT1..3.
+inline constexpr Mission courses[]={
+    {1,"MTBIKER","","Scotch Bonnet Yellow Route",1799,Step::Counter},
+    {1,"MTBIKER","","Birdseye Winder",1799,Step::Counter},
+    {1,"MTBIKER","","Cobra Run",1799,Step::Counter}
+};
+inline constexpr BYTE courseCount=BYTE(std::size(courses));
+inline constexpr const Mission* course(int id)
+{
+    return id>=1 && id<=courseCount ? &courses[id-1] : nullptr;
+}
+inline constexpr const Mission* event(BYTE goal)
+{
+    return goal && goal<=std::size(events) ? &events[goal-1] : nullptr;
+}
+inline const char* title(BYTE goal)
+{
+    const auto* item=event(goal);
+    return item ? item->title : "Choose challenge";
+}
+inline const char* hint(BYTE goal)
+{
+    if (goal==BMX) return "Ride the BMX at Glen Park. Requires 20% cycling skill.";
+    if (goal==NRG) return "Ride the NRG-500 by the dry dock in Easter Basin.";
+    return "Mount Chiliad summit, 07:00 to 18:00. Requires 40% cycling skill.";
+}
+}
 // Tournament: a save-based list of 1-25 native races run back to back
 // (RACE_TOURNAMENTS.md). Segment::order holds native ID + 1 per leg, so
 // zero stays padding. The goal (last) is fixed at one finish per leg.
@@ -138,7 +178,7 @@ inline constexpr Goal goals[]={
     {"Paramedic","levels",12},{"All tags","tags",100},{"All snapshots","snapshots",50},
     {"All horseshoes","horseshoes",50},{"All oysters","oysters",50},
     {"All collectibles","collectibles",250},{"69/70 Unique Stunts","jumps",70},
-    {"Race tournaments","race",1}
+    {"Challenges","",BYTE(std::size(challenge::events))},{"Race tournaments","race",1}
 };
 
 // Race tournaments need the native launcher and per-attempt finish from
@@ -152,7 +192,7 @@ inline constexpr char stuntGoal[]="69 completed, 70 found";
 inline constexpr bool startsNewGame(BYTE activity)
 {
     return activity && activity<std::size(goals) && activity!=Trucking && activity!=RaceWin &&
-        activity!=Tournament;
+        activity!=Challenges && activity!=Tournament;
 }
 
 struct V1Replay { int number; const char* path; const char* sha256; };
@@ -176,6 +216,24 @@ struct Segment
     StoryOrder order{};
     // Checkpoint 1 is reserved for a native New Game. No file or loadout.
     bool newGame() const { return first==1 && startsNewGame(activity); }
+    bool ringChallenge() const { return activity==Challenges && (last==challenge::BMX || last==challenge::NRG); }
+    bool customChiliad() const { return activity==Challenges && last==challenge::ChiliadCustom; }
+    template<size_t N>
+    void chiliadLabel(char (&text)[N]) const
+    {
+        const auto* course=challenge::course(order.ids[0]);
+        if (order.count==1 && course) strcpy_s(text,course->title);
+        else
+        {
+            static constexpr const char* names[]={"","Bonnet","Birdseye","Cobra"};
+            text[0]=0;
+            for (int i=0;i<order.count && i<challenge::courseCount;++i)
+            {
+                if (i) strcat_s(text," / ");
+                if (challenge::course(order.ids[i])) strcat_s(text,names[order.ids[i]]);
+            }
+        }
+    }
     static Segment fresh(BYTE id)
     {
         return startsNewGame(id) ? Segment{1,goals[id].maximum,0,id} : Segment{};
@@ -199,6 +257,11 @@ struct Segment
     }
     void goalLabel(char (&text)[48]) const
     {
+        if (activity==Challenges)
+        {
+            strcpy_s(text,challenge::title(last));
+            return;
+        }
         if (activity==UniqueStunts && fullGoal()) { strcpy_s(text,stuntGoal); return; }
         if (activity==Trucking && last==1) { strcpy_s(text,"1 delivery"); return; }
         if (activity==Tournament)
@@ -210,8 +273,8 @@ struct Segment
         // The other units all form the plural by adding 's'.
         sprintf_s(text,"%u %.*s",unsigned(last),int(strlen(unit))-int(last==1),unit);
     }
-    // Story and tournament routes keep an ordered list in `order`.
-    bool ordered() const { return !activity || activity==Tournament; }
+    // Story, tournament and custom Chiliad routes use the same order field.
+    bool ordered() const { return !activity || activity==Tournament || customChiliad(); }
     StoryOrder story() const
     {
         if (activity) return {};
@@ -250,6 +313,18 @@ struct Segment
         if (activity==Tournament)
         {
             if (!validPlaylist() || last!=1) return false;
+        }
+        else if (customChiliad())
+        {
+            if (!order.count || order.count>challenge::courseCount) return false;
+            unsigned seen=0;
+            for (unsigned i=0;i<order.ids.size();++i)
+            {
+                const auto id=order.ids[i];
+                if (i>=order.count) { if (id) return false; continue; }
+                if (!challenge::course(id) || (seen & (1u<<id))) return false;
+                seen|=1u<<id;
+            }
         }
         else if (!order.valid() || (order.count && (activity || !first))) return false;
         if (!settings.valid() || (!first && (settings.custom() || source)) ||
@@ -570,12 +645,13 @@ struct SegmentMenu
 
     bool hasOrder() const { return draft.first && draft.ordered(); }
     bool tournament() const { return draft.activity==Tournament; }
+    bool raceList() const { return tournament() || draft.customChiliad(); }
     bool hidden(int f) const
     {
         if (draft.newGame()) return f!=0 && f!=2;
         // A race list replaces Start and Goal with the Order row.
         if (tournament()) return Conditions::hidden(f) || f==1 || f==2;
-        return Conditions::hidden(f) || (draft.activity && (f==1 || f==orderField));
+        return Conditions::hidden(f) || (draft.activity && (f==1 || (f==orderField && !draft.customChiliad())));
     }
     void v1Label(char (&text)[48]) const
     {
@@ -588,7 +664,7 @@ struct SegmentMenu
     bool skipped(int f) const
     {
         return hidden(f) || (f==1 && draft.source && draft.order.count) ||
-            (f==2 && draft.order.count) || (f==orderField && !hasOrder());
+            (f==2 && draft.order.count && !draft.activity) || (f==orderField && !hasOrder());
     }
 
     void setCheckpoint(int target,int number)
@@ -613,9 +689,8 @@ struct SegmentMenu
         return "Check that the save allows this mission order.";
     }
 
-    // The race list editor. Insert adds a copy of the focused race after
-    // it, Ctrl + Remove keeps only the focused race ("Race only this") and
-    // Fast jumps to the next venue. The list never becomes empty.
+    // Insert adds the first unused Chiliad course or a copy of a tournament
+    // race. Ctrl + Remove keeps only the focused race. Never empty the list.
     void updatePlaylist(unsigned keys,int move,int direction)
     {
         auto list=draft.order;
@@ -636,9 +711,14 @@ struct SegmentMenu
             list.ids[--list.count]=0;
             if (step==list.count) --step;
         }
-        else if (edit && (keys&Insert) && list.count<tournament::maxLegs)
+        else if (edit && (keys&Insert) && list.count<(draft.customChiliad() ? challenge::courseCount : tournament::maxLegs))
         {
-            const BYTE id=list.ids[step];
+            BYTE id=list.ids[step];
+            if (draft.customChiliad())
+            {
+                id=1;
+                while (std::find(list.ids.begin(),list.ids.end(),id)!=list.ids.end()) ++id;
+            }
             ++step;
             for (int i=list.count;i>step;--i) list.ids[i]=list.ids[i-1];
             list.ids[step]=id;
@@ -652,6 +732,15 @@ struct SegmentMenu
             std::swap(list.ids[step],list.ids[dest]);
             step=dest;
         }
+        else if (edit && direction && draft.customChiliad())
+        {
+            // Swapping with an existing course keeps the order duplicate-free.
+            const BYTE id=BYTE((list.ids[step]-1+direction+challenge::courseCount)%challenge::courseCount+1);
+            auto end=list.ids.begin()+list.count;
+            auto other=std::find(list.ids.begin(),end,id);
+            if (other!=end) *other=list.ids[step];
+            list.ids[step]=id;
+        }
         else if (edit && direction)
             list.ids[step]=BYTE(tournament::cycle(list.ids[step]-1,direction,(keys&Fast)!=0)+1);
         else return;
@@ -661,7 +750,7 @@ struct SegmentMenu
 
     void updateOrder(unsigned keys,int move,int direction)
     {
-        if (tournament()) { updatePlaylist(keys,move,direction); return; }
+        if (raceList()) { updatePlaylist(keys,move,direction); return; }
         auto list=draft.story();
         const bool edit=!guest && !locked;
         if (edit && (keys&Remove) && (keys&Ctrl))
@@ -818,12 +907,18 @@ struct SegmentMenu
         }
         else
         {
-            if (draft.order.count && (field==2 || draft.source)) return;
+            if (!draft.activity && draft.order.count && (field==2 || draft.source)) return;
             auto& value=field==1 ? draft.first : draft.last;
             int next=int(value)+direction*(keys & Fast ? 10 : 1);
             if (draft.activity)
             {
                 value=BYTE(std::clamp(next,1,int(goals[draft.activity].maximum)));
+                if (draft.activity==Challenges)
+                {
+                    if (!draft.customChiliad()) draft.order={};
+                    else if (!draft.order.count) draft.order=Segment::playlist({0,1,2});
+                    step=0;
+                }
                 return;
             }
             setCheckpoint(field,next);

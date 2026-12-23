@@ -30,11 +30,20 @@ class SplitHistory
     static constexpr unsigned steps=MaxSteps;
     DWORD epoch{};
     DWORD times[8][steps]{};
+    WORD attempts[8]{};
 public:
-    void record(DWORD id,int slot,Progress p)
+    void record(DWORD id,int slot,Progress p,WORD attempt=0)
     {
         if (id!=epoch) { *this={}; epoch=id; }
-        if (!id || unsigned(slot)>=8 || !p.valid() || !p.completed || p.completed>steps) return;
+        if (!id || unsigned(slot)>=8 || !p.valid()) return;
+        // A retry can invalidate all splits for just this runner. The next
+        // snapshot may already show progress in the new attempt.
+        if (attempts[slot]!=attempt)
+        {
+            std::fill_n(times[slot],steps,0u);
+            attempts[slot]=attempt;
+        }
+        if (!p.completed) return;
         auto& t=times[slot][p.completed-1];
         if (!t) t=p.split+1;
     }

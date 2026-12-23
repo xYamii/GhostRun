@@ -94,8 +94,8 @@ public:
             constexpr int page=12, height=462;
             rect(x,y,w,height,0xF10D1621);
             rect(x,y,2,height,mint);
-            const bool races=menu.tournament();
-            clock.draw(x+14,y+18,races ? "Race list" : "Mission order",white,rect);
+            const bool races=menu.raceList(),chiliad=menu.draft.customChiliad();
+            clock.draw(x+14,y+18,chiliad ? "Chiliad courses" : races ? "Race list" : "Mission order",white,rect);
             right(18,"Backspace   Back",muted);
             spot(x+w-14-normal.width("Backspace   Back"),y+8,normal.width("Backspace   Back"),21,Hotspots::Keys,0,KeyBack);
             rect(x+14,y+35,w-28,1,0xFF2D4351);
@@ -115,20 +115,22 @@ public:
                 if (focus) focusBar(row,accent);
                 char n[12]{},id[12]{};
                 sprintf_s(n,"%02d",i+1);
-                const auto* race=races ? tournament::course(list.ids[i]-1) : nullptr;
+                const auto* race=menu.tournament() ? tournament::course(list.ids[i]-1) : nullptr;
+                const auto* hill=chiliad ? challenge::course(list.ids[i]) : nullptr;
                 if (race) strcpy_s(id,tournament::venueShort[race->venue]);
                 else sprintf_s(id,"%03u",unsigned(list.ids[i]));
                 label(row,n,focus ? accent : muted);
-                label(row,race ? race->name : races ? "Unknown race" : storyMission(list.ids[i])->title,white,47);
+                label(row,hill ? hill->title : race ? race->name : races ? "Unknown race" : storyMission(list.ids[i])->title,white,47);
                 right(row,focus && grabbed ? "Moving" : id,focus && grabbed ? amber : muted);
             }
             rect(x+14,y+331,w-28,1,0xFF2D4351);
             const auto warning=menu.orderWarning();
             tournament::Preview art{};
             char preview[48]{};
-            if (races && list.count && tournament::preview(list.ids[menu.step]-1,art))
+            if (menu.tournament() && list.count && tournament::preview(list.ids[menu.step]-1,art))
                 sprintf_s(preview,"%s  %s   Preview unavailable",art.dictionary,art.texture);
-            if (races) label(348,preview,muted);
+            if (chiliad) label(348,"Choosing a course already on the list swaps the two.",muted);
+            else if (races) label(348,preview,muted);
             else label(348,warning ? warning : !Route(menu.draft).autoFinish ?
                 "Range ends manually. Edits use timed splits." :
                 "Only steps with an automatic split appear here.",warning ? amber : muted);
@@ -137,7 +139,7 @@ public:
                 int bx=button(x+14,y+376,"Up",Hotspots::Keys,0,KeyUp,rect);
                 bx=button(bx,y+376,"Down",Hotspots::Keys,0,KeyDown,rect);
                 button(bx,y+376,"Drop here",Hotspots::Keys,0,KeyEnter,rect,0xFF5A3F25);
-                label(404,"Up / Down   Move this mission     Enter   Drop",muted);
+                label(404,"Up / Down   Move selection     Enter   Drop",muted);
             }
             else if (edit)
             {
@@ -147,7 +149,8 @@ public:
                 bx=button(bx,y+376,"Add after",Hotspots::Keys,0,KeyInsert,rect);
                 button(bx,y+376,"Remove",Hotspots::Keys,0,KeyDelete,rect);
                 label(404,"Enter   Move     Left / Right   Change     Shift   x10",muted);
-                label(424,races ? "Insert   Add copy     Delete   Remove     Ctrl+Del   Only this" :
+                label(424,chiliad ? "Insert   Add missing course     Delete   Remove" :
+                    races ? "Insert   Add copy     Delete   Remove     Ctrl+Del   Only this" :
                     "Insert   Add after     Delete   Remove",muted);
             }
             else label(374,"Up / Down   Review     Shift   Jump 10",white);
@@ -197,7 +200,7 @@ public:
             }
             auto rightOf=[&](const char* text,DWORD color) { label(row,text,color,edge-normal.width(text)); };
             const DWORD name=menu.skipped(i) ? 0xFF6E808C : focus ? mint : muted;
-            label(row,i==SegmentMenu::orderField && menu.tournament() ? "Races" :
+            label(row,i==SegmentMenu::orderField && menu.raceList() ? "Races" :
                 i==2 && menu.draft.activity ? "Goal" :
                 i==2 && menu.draft.order.count ? "Splits" : labels[i],name);
             if (i==SegmentMenu::orderField)
@@ -205,7 +208,8 @@ public:
                 if (!menu.hasOrder()) { label(row,"Story routes only",0xFF6E808C,84); continue; }
                 char text[48]{};
                 const auto list=menu.draft.story();
-                if (menu.tournament())
+                if (menu.draft.customChiliad()) menu.draft.chiliadLabel(text);
+                else if (menu.tournament())
                 {
                     const auto* first=tournament::course(menu.draft.leg(0));
                     sprintf_s(text,"%u   %.30s%s",menu.draft.legs(),first ? first->name : "",
@@ -272,7 +276,7 @@ public:
                 label(row,"From selected save",white,84);
                 continue;
             }
-            if (i==2 && menu.draft.order.count)
+            if (i==2 && !menu.draft.activity && menu.draft.order.count)
             {
                 char summary[48]{};
                 sprintf_s(summary,"Custom   %u",unsigned(menu.draft.order.count));
@@ -314,7 +318,7 @@ public:
         const char* order=menu.draft.order.count ? menu.orderWarning() : nullptr;
         label(bottom+35,
             menu.draft.newGame() ? "New Game   Opening cutscene and skips count." :
-            f==SegmentMenu::orderField && menu.tournament() ? (edit ? "Enter   Edit the race list" : "Enter   See every race") :
+            f==SegmentMenu::orderField && menu.raceList() ? (edit ? "Enter   Edit the race list" : "Enter   See every race") :
             f==SegmentMenu::orderField && menu.hasOrder() ? (edit && menu.draft.order.count ?
                 "Enter   Edit order     Delete   Back to story order" : "Enter   See every split in order") :
             edit && f==SegmentMenu::sourceField && menu.draft.activity && !menu.draft.source ?
@@ -323,6 +327,7 @@ public:
             edit && f>=9 && f<=13 ? "Left / Right   Weapon     Shift + Left / Right   Ammo 10" :
             edit && f==8 ? "Choose a preset or edit the five slots below." :
             order ? order :
+            menu.draft.activity==Challenges ? challenge::hint(menu.draft.last) :
             menu.draft.activity==RaceWin ? "First win splits. Repeat wins use Finish now in F6." :
             menu.tournament() ? "Races run back to back. Automatic launch is in development." :
             menu.draft.first && !Route(menu.draft).autoFinish ? "Use Finish now in F6 during the race." :

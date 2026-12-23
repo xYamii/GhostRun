@@ -47,6 +47,147 @@ struct TestWeapons
     }
 };
 
+static void testChallenges()
+{
+    auto* script=reinterpret_cast<BYTE*>(0xA8B430);
+    auto* globals=reinterpret_cast<int*>(0xA49960);
+    auto* locals=reinterpret_cast<int*>(0xA48960);
+    auto thread=[&](const char* name) {
+        memset(script,0,0xE0);
+        strcpy_s(reinterpret_cast<char*>(script+8),8,name);
+        if (*name) script[0xC4]=script[0xDC]=1;
+    };
+    for (BYTE goal:{challenge::BMX,challenge::NRG})
+    {
+        const Segment plan{42,goal,0,Challenges};
+        const Route route(plan);
+        const int total=goal==challenge::BMX ? 19 : 18;
+        auto& passed=globals[goal==challenge::BMX ? 2795 : 2796];
+        assert(plan.valid() && route.count==unsigned(total) && route.autoFinish && !route.allowsManual());
+        MissionTracker tracker;
+        auto tick=[&](DWORD ms,DWORD id=1) { return tracker.tick(ms,id,plan,route,ms,true,false,true); };
+        assert(!tick(0).completed);
+        thread("stunt");
+        globals[726]=2-goal;
+        locals[58]=1;
+        locals[187]=total;
+        locals[59]=3;
+        assert(!tick(50).active); // Other bike.
+        globals[726]=goal-1;
+        locals[187]=37-total;
+        assert(!tick(100).active); // Wrong layout.
+        locals[187]=total;
+        locals[58]=0;
+        assert(!tick(150).active); // Intro.
+        locals[58]=1;
+        auto partial=tick(200);
+        assert(partial.active && partial.completed==3 && partial.split==200);
+        thread("");
+        auto failed=tick(250);
+        assert(failed.valid() && !failed.completed && !failed.active && failed.failures==1 && !failed.manual);
+        SplitLog splits;
+        DWORD best{};
+        splits.record(1,0,partial,partial.failures);
+        splits.record(1,1,{230,3});
+        assert(splits.best(1,3,best) && best==200);
+        splits.record(1,0,failed,failed.failures);
+        assert(splits.best(1,3,best) && best==230);
+        thread("STUNT");
+        locals[59]=total-1;
+        assert(tick(300).completed==total-1);
+        thread("");
+        passed=1;
+        locals[59]=0; // Even if cleanup clears the locals, the first win survives.
+        assert(tick(350).completed==total && tick(400).split==350);
+        locals[59]=total;
+        assert(!tick(450,2).completed); // Old finish and stale locals.
+        thread("STUNT");
+        locals[59]=4;
+        assert(tick(500,2).completed==4);
+        tracker.retry(525);
+        assert(!tracker.current().completed && tracker.current().failures==1);
+        thread("");
+        locals[59]=total;
+        assert(!tick(550,2).completed);
+        thread("STUNT");
+        locals[59]=total-1;
+        assert(tick(600,2).active);
+        locals[59]=total;
+        thread("");
+        auto repeat=tick(650,2);
+        assert(repeat.completed==total && !repeat.manual && repeat.split==650);
+        passed=globals[726]=locals[58]=locals[59]=locals[187]=0;
+    }
+    for (BYTE goal:{challenge::Chiliad,challenge::ChiliadSeries})
+    {
+        Segment plan{42,goal,0,Challenges};
+        const Route route(plan);
+        MissionTracker tracker;
+        DWORD now=0;
+        auto tick=[&](int next,bool active) {
+            thread(active ? "MTBIKER" : "");
+            globals[1799]=next;
+            now+=50;
+            return tracker.tick(now,1,plan,route,now,true,false);
+        };
+        assert(!tick(2,false).completed && !tick(3,false).completed);
+        assert(tick(3,true).active && tick(3,false).failures==1);
+        assert(tick(3,true).active && tick(1,false).completed==1);
+        if (goal==challenge::ChiliadSeries)
+        {
+            tracker.retry(now);
+            assert(tick(3,true).active && tick(1,false).completed==1);
+            assert(tick(1,true).active && tick(2,false).completed==2);
+            assert(tick(2,true).active && tick(3,false).completed==3);
+        }
+        assert(tracker.current().completed==route.count && tracker.current().split==now);
+    }
+    // Stock MTBIKER only reads the course after its first two WAIT sites.
+    constexpr BYTE branch[]={0x38,0,2,0x1C,0x1C,4,1};
+    auto* test=reinterpret_cast<BYTE*>(0xA7A6A0+564);
+    auto& ip=*reinterpret_cast<DWORD*>(script+0x14);
+    int& course=globals[1799];
+    course=1;
+    thread("MTBIKER");
+    ip=0xA7A6A0+103;
+    selectChiliadCourse(3);
+    assert(course==1); // Unknown mission layout.
+    memcpy(test,branch,sizeof(branch));
+    ip=0xA7A6A0+6312;
+    selectChiliadCourse(3);
+    assert(course==1); // Never replace a race in progress.
+    thread("STUNT");
+    ip=0xA7A6A0+103;
+    selectChiliadCourse(3);
+    assert(course==1);
+    thread("MTBIKER");
+    ip=0xA7A6A0+154;
+    selectChiliadCourse(3);
+    assert(course==3);
+    Segment custom{42,challenge::ChiliadCustom,0,Challenges};
+    custom.order=Segment::playlist({2,1,0});
+    Route order(custom);
+    assert(order.count==3 && order.steps[0]==challenge::course(3) && order.steps[2]==challenge::course(1));
+    MissionTracker customTracker;
+    DWORD now=0;
+    auto sampleCourse=[&](int next,bool active) {
+        thread(active ? "MTBIKER" : "");
+        course=next;
+        now+=50;
+        return customTracker.tick(now,1,custom,order,now,true,false);
+    };
+    assert(!sampleCourse(2,true).active && !sampleCourse(3,false).completed);
+    assert(sampleCourse(3,true).active && sampleCourse(3,false).failures==1);
+    assert(sampleCourse(3,true).active && sampleCourse(1,false).completed==1);
+    customTracker.retry(now);
+    assert(!sampleCourse(1,true).active && sampleCourse(2,true).active);
+    assert(sampleCourse(3,false).completed==2);
+    assert(sampleCourse(1,true).active && sampleCourse(2,false).completed==3);
+    memset(test,0,sizeof(branch));
+    course=0;
+    puts("BMX and NRG rings, retries, repeat wins and Chiliad course rotation passed");
+}
+
 static void testActivityReads()
 {
     auto script=reinterpret_cast<BYTE*>(0xA8B430);
@@ -369,6 +510,11 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     }
     assert(strstr(guestGame.label(),"JOINED") && strstr(hostGame.label(),"2 ONLINE"));
     assert(strstr(guestGame.label(),"Kacper") && strstr(hostGame.label(),"Jeff"));
+    hostGame.frame<TestWeapons,TestClipboard>(nullptr,t,0,viewer,ped,overlay,replay,false);
+    const auto& markers=hostGame.radarMarkers();
+    assert(markers.updated==t && markers.count==1 && markers.items[0].color==radar::colors[1]);
+    hostGame.frame<TestWeapons,TestClipboard>(nullptr,t,0,viewer,0,overlay,replay,false);
+    assert(!markers.count); // GTA's own replay has no live player.
     step(hostGame,t,f8);
     step(guestGame,t,f8);
     // Both clients connect before either has a player. Use the pasted
@@ -776,6 +922,97 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     guest.show(TitleMenu::Room);
     puts("Racing host, slow guest load, same-save retry and wrong-save withdrawal passed");
     const auto previousPlan=hostGame.menu.selected;
+    auto startChallenge=[&](BYTE goal,StoryOrder order,const char* label) {
+        menuStep(hostGame,host,TitleMenu::Edit);
+        host.editor.draft.activity=Challenges;
+        host.editor.draft.last=goal;
+        host.editor.draft.order=order;
+        menuStep(hostGame,host,TitleMenu::Publish);
+        for (int n=0;n<100 && !host.canStart;++n)
+        {
+            t+=50;
+            menuStep(hostGame,host);
+            menuStep(guestGame,guest,guestGame.menu.selected==hostGame.menu.selected && guest.canReady && !guest.ready ?
+                TitleMenu::ToggleReady : TitleMenu::None);
+        }
+        assert(host.canStart && guest.ready && guestGame.menu.selected==hostGame.menu.selected);
+        assert(strstr(guest.routeName,label) && strstr(host.segmentSummary,label));
+        t+=50;
+        menuStep(hostGame,host,TitleMenu::Start);
+        menuStep(guestGame,guest);
+        assert(hostGame.takeLoadRequest() && guestGame.takeLoadRequest());
+        hostGame.restarting(t+1);
+        guestGame.restarting(t+2);
+        hostGame.loaded(t+10,true);
+        guestGame.loaded(t+20,true);
+        for (int n=0;n<80;++n)
+        {
+            t+=50;
+            step(hostGame,t,0);
+            step(guestGame,t,0);
+        }
+        assert(hostGame.gate.applied() && guestGame.gate.applied());
+    };
+    startChallenge(challenge::NRG,{},"NRG-500");
+    assert(hostGame.standings.route.count==18 && guestGame.standings.route.count==18);
+    auto& nrg=*reinterpret_cast<int*>(0xA49960+4*2796);
+    for (int n=0;n<12;++n)
+    {
+        t+=50;
+        nrg=1;
+        step(guestGame,t,0);
+        nrg=n>=4;
+        step(hostGame,t,0);
+        if (n==3) assert(!hostGame.feed.results && hostGame.standings.rows[0].progress.completed==18);
+    }
+    nrg=0;
+    assert(hostGame.feed.results && hostGame.feed.lineCount==2 && hostGame.feed.lines[0].slot==retrySlot);
+    puts("Shared NRG-500 save, countdown, guest finish and two-runner results passed");
+    host.show(TitleMenu::Room);
+    guest.show(TitleMenu::Room);
+    auto& hill=*reinterpret_cast<int*>(0xA49960+4*1799);
+    hill=1;
+    startChallenge(challenge::ChiliadCustom,Segment::playlist({2,1}),"Cobra / Birdseye");
+    auto* slot=reinterpret_cast<BYTE*>(0xA8B430);
+    constexpr BYTE branch[]={0x38,0,2,0x1C,0x1C,4,1};
+    auto* checkCourse=reinterpret_cast<BYTE*>(0xA7A6A0+564);
+    memcpy(checkCourse,branch,sizeof(branch));
+    auto downhill=[&](int expected,bool win) {
+        strcpy_s(reinterpret_cast<char*>(slot+8),8,"MTBIKER");
+        slot[0xC4]=slot[0xDC]=1;
+        *reinterpret_cast<DWORD*>(slot+0x14)=0xA7A6A0+103;
+        for (auto* runnerGame:{&hostGame,&guestGame})
+        {
+            hill=1;
+            runnerGame->prepareChiliad();
+            assert(hill==expected);
+        }
+        t+=50;
+        step(hostGame,t,0);
+        step(guestGame,t,0);
+        memset(slot,0,0xE0);
+        if (win) hill=expected%3+1;
+        t+=50;
+        step(guestGame,t,0);
+        step(hostGame,t,0);
+    };
+    downhill(3,false);
+    assert(!hostGame.standings.rows[0].progress.completed);
+    downhill(3,true);
+    assert(hostGame.standings.rows[0].progress.completed==1 && !hostGame.feed.results);
+    downhill(2,true);
+    for (int n=0;n<10;++n)
+    {
+        t+=50;
+        step(hostGame,t,0);
+        step(guestGame,t,0);
+    }
+    assert(hostGame.feed.results && hostGame.feed.lineCount==2);
+    hill=0;
+    memset(checkCourse,0,sizeof(branch));
+    puts("Chiliad host and guest selected Cobra, retried and finished Birdseye in order");
+    host.show(TitleMenu::Room);
+    guest.show(TitleMenu::Room);
     menuStep(hostGame,host,TitleMenu::Edit);
     host.editor.draft=Segment::fresh(AllTags);
     for (int j=0;j<9;++j) host.adjust(2,-1,true);
@@ -1147,6 +1384,7 @@ int main()
         return 1;
     }
     testActivityReads();
+    testChallenges();
     testTournamentReads();
     testConfigJob();
     testDoors();
