@@ -1,7 +1,7 @@
 """Make a research copy of a GTA SA 1.0 US save with the race tournament
-markers unlocked (phase 1 of games/gta-sa/RACE_TOURNAMENTS.md).
+markers unlocked.
 
-Sets the tournament marker gate G1398 to 1 (see research/phase1-findings.md)
+Sets the tournament marker gate G1398 to 1
 and fixes the save checksum. Optionally sets G86 (driving school passed).
 The race scripts themselves are untouched. This skips the game's own unlock
 sequence, so it is for testing races only, never for unlock research.

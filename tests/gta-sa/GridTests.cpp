@@ -291,7 +291,7 @@ static void testActivityReads()
 }
 
 // The room file loads on a worker thread. Cancelling drops the job.
-// Race tournaments phase 1 (static evidence, research/phase1-findings.md):
+// Race tournaments (static evidence):
 // CPRACE's L49 finish for the selected course only, once per attempt.
 static void testTournamentReads()
 {

@@ -99,7 +99,7 @@ inline void testOrderMenu()
     puts("Story order editor and guest review passed");
 }
 
-// Race tournaments (RACE_TOURNAMENTS.md phase 2): catalogue, race list
+// Race tournaments: catalogue, race list
 // encoding, per-leg routes, the list editor and setup identity.
 inline void testTournaments()
 {

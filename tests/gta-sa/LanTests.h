@@ -219,7 +219,7 @@ inline void testStartRecovery()
     assert(h.control.phase==Phase::Lobby);
 }
 
-// Race tournaments (RACE_TOURNAMENTS.md phase 3): the current leg on the
+// Race tournaments: the current leg on the
 // wire and a fixed roster with watchers.
 inline void testRaceListStarts()
 {

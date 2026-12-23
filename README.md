@@ -2,8 +2,9 @@
 
 GhostRun brings synchronized races, live ghosts and split comparisons to
 single-player games. **San Andreas 1.0 US** is the first playable integration.
+**Vice City** (Japanese executable) is an early alpha.
 
-[GhostRunSA player guide](games/gta-sa/README.md) | [0.0.11-alfa release notes](games/gta-sa/RELEASE_NOTES.md) | [Adding a game](core/README.md)
+[GhostRunSA player guide](games/gta-sa/README.md) | [GhostRunVC player guide](games/gta-vc/README.md) | [0.0.11-alfa release notes](games/gta-sa/RELEASE_NOTES.md) | [Adding a game](core/README.md)
 
 ## Build
 
@@ -15,6 +16,7 @@ msbuild GhostRunSA.vcxproj /p:Configuration=Release /p:Platform=Win32
 ```
 
 This builds `build/Release/GhostRunSA.asi` and `GhostRunPack.exe`.
+Build `GhostRunVC.vcxproj` the same way for `build/Release/GhostRunVC.asi`.
 Each plugin compiles the shared headers into its own binary.
 
 ## Test
@@ -27,6 +29,13 @@ The runner compiles a map race in a temporary directory containing only
 the core and its test. It exercises a countdown, a local room, standings,
 a small save and ghost playback without any game installation.
 
+```bat
+python tests/run.py --vc --vc-exe path\to\gta-vc.exe
+```
+
+This runs the core and Vice City tests. The optional `--vc-exe` also checks every
+hook address against the Japanese executable.
+
 For the full suite, place the released `V1.grpack` in `build/`. If you have the
 original SA catalogue, you can instead build the pack with
 `python catalogue.py --pack build/V1.grpack` after compiling GhostRunPack.
@@ -36,7 +45,7 @@ Keep personal INIs and room codes out of the build directory.
 python tests/run.py
 ```
 
-This rebuilds SA, runs the core and game simulations, exercises UDP and TCP
+This rebuilds SA and VC, runs the core and game simulations, exercises UDP and TCP
 on loopback, and checks both release ZIP variants. For distribution use
 `python package.py` or `python package.py --no-pack`.
 
@@ -47,9 +56,10 @@ on loopback, and checks both release ZIP variants. For distribution use
 | [core](core/) | Shared C++17 code for Windows plugins |
 | [games/gta-common](games/gta-common/) | Vehicle poses, replay interpolation and radar markers |
 | [games/gta-sa](games/gta-sa/) | SA hooks, telemetry, missions, save validation, rendering and native menus |
+| [games/gta-vc](games/gta-vc/) | VC hooks, telemetry, missions, save validation, rendering and native menus |
 | [tools/relay](tools/relay/) | Shared Python relay, room generator and network tests |
 | [tools/packager](tools/packager/) | Windows packager UI and SA file discovery |
-| [tests](tests/) | Independent core fixture and SA integration tests |
+| [tests](tests/) | Independent core fixture, SA and VC integration tests |
 
 The root Visual Studio projects and release scripts target SA. The current
 SA build uses protocol 29 for custom Chiliad courses. All runners need

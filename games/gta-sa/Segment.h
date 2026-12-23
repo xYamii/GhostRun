@@ -116,8 +116,8 @@ inline const char* hint(BYTE goal)
     return "Mount Chiliad summit, 07:00 to 18:00. Requires 40% cycling skill.";
 }
 }
-// Tournament: a save-based list of 1-25 native races run back to back
-// (RACE_TOURNAMENTS.md). Segment::order holds native ID + 1 per leg, so
+// Tournament: a save-based list of 1-25 native races run back to back.
+// Segment::order holds native ID + 1 per leg, so
 // zero stays padding. The goal (last) is fixed at one finish per leg.
 // Races and events: the goal (Segment::last) is 1 for any race tournament
 // win, or 2 + an index here for one event. Each passes when its "won" or
@@ -181,8 +181,8 @@ inline constexpr Goal goals[]={
     {"Challenges","",BYTE(std::size(challenge::events))},{"Race tournaments","race",1}
 };
 
-// Race tournaments need the native launcher and per-attempt finish from
-// phase 1 of RACE_TOURNAMENTS.md. Until those are verified in gameplay the
+// Race tournaments need the native launcher and per-attempt finish.
+// Until those are verified in gameplay the
 // host can only choose the mode with [Development] RaceTournaments=1.
 // Guests still accept and display a host's list.
 inline bool tournamentsEnabled=false;

@@ -6,7 +6,7 @@
 namespace ghost
 {
 // GTA SA 1.0 US race tournaments, keyed by the native course ID that
-// CPRACE selects (global 352). See RACE_TOURNAMENTS.md for the evidence.
+// CPRACE selects (global 352).
 // Venue groups match TRACE's tournament selector (global 2209). Never use
 // an index into raceEvents as a native ID. Stadium IDs 25 and 26 are not
 // tournament courses.

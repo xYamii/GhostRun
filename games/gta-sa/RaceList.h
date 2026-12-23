@@ -6,7 +6,7 @@
 
 namespace ghost
 {
-// Race tournaments, phase 4 of RACE_TOURNAMENTS.md: the host's decision to
+// Race tournaments: the host's decision to
 // advance a race list. Independent of ResultsFeed, which may finalize with
 // offline runners. Every PC feeds it the same reports; only the host acts
 // on decide(). Times survive the end of the list for the results.
