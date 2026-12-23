@@ -9,7 +9,7 @@
 namespace ghost::lan
 {
 constexpr int maxBones=42;
-constexpr BYTE protocol=26;
+constexpr BYTE protocol=29;
 
 // FNV-1a identifies accidental setup differences. The local SHA-256 checks
 // still authenticate each checkpoint against the compiled catalogue.
@@ -39,6 +39,22 @@ inline SetupId setupId(const Segment& plan)
         {
             append(hash,activities[i].thread,strlen(activities[i].thread)+1);
             append(hash,&goals[i].maximum,1);
+        }
+        for (const auto& event:challenge::events)
+        {
+            append(hash,event.thread,strlen(event.thread)+1);
+            append(hash,&event.flag,sizeof(event.flag));
+            append(hash,&event.target,1);
+        }
+        for (const auto& course:challenge::courses) append(hash,course.title,strlen(course.title)+1);
+        // Race lists name native course IDs: a changed catalogue must not
+        // match an older build's list.
+        append(hash,&tournament::catalogueVersion,1);
+        for (const auto& c:tournament::courses)
+        {
+            const BYTE key[]={c.id,BYTE(c.venue)};
+            append(hash,key,sizeof(key));
+            append(hash,c.name,strlen(c.name)+1);
         }
         return hash;
     }();
@@ -95,6 +111,13 @@ struct State
     RunnerName name;    // sender's chosen name, NUL padded; empty for none
 };
 static_assert(sizeof(Header)==16 && sizeof(Pose)==52 && sizeof(State)==1356);
+
+// Race tournaments: the one-based leg rides in the first reserved progress
+// byte. The host sends the leg it is preparing or racing; a runner echoes
+// it once its native grid for that leg is verified, and with its finishes.
+// Zero outside a race list. lan::Track strips it before core sees progress.
+inline BYTE wireLeg(const State& s) { return s.progress.reserved[0]; }
+inline void setWireLeg(State& s,BYTE leg) { s.progress.reserved[0]=leg; }
 static_assert(sizeof(Datagram)==1400 && sizeof(SaveChunk)==sizeof(State));
 static_assert(sizeof(SharedChunk)==sizeof(State));
 
@@ -117,10 +140,17 @@ inline bool valid(const State& s)
         (s.signal==RunSignal::Stop && (!c.epoch || c.runners)) ||
         (s.signal==RunSignal::Retrying && (!c.ready || !s.holding || !c.epoch || s.presence!=Presence::World)) ||
         (s.signal==RunSignal::Failed && c.ready) || s.door>maxDoor || (s.door && !s.actor.area) ||
-        !s.progress.valid() || !c.segment.valid() || c.request>saves::chunks ||
+        !c.segment.valid() || c.request>saves::chunks ||
         (c.segment.source && c.segment.hash==SaveHash{}) ||
         (c.segment.newGame() && (c.files.length || c.request)) ||
         (c.segment.source==packSource && !c.files.length))
+        return false;
+    // Only the host sends a segment, so only its leg is checked against the list.
+    auto progress=s.progress;
+    const BYTE leg=wireLeg(s);
+    progress.reserved[0]=0;
+    if (!progress.valid() || leg>tournament::maxLegs || (leg && !c.epoch) ||
+        (c.segment.first && leg>c.segment.legs()))
         return false;
     // A name is empty or cleanName text followed only by NUL padding.
     const size_t nameEnd=strnlen(s.name.data(),s.name.size());
@@ -165,6 +195,13 @@ inline Transform unpackBone(const Bone& b)
 
 struct Track : VehicleTrack<PeerHistory<State>>
 {
+    BYTE leg{};     // wireLeg of the latest accepted snapshot
+    void update(State s,uint64_t time,DWORD now)
+    {
+        leg=wireLeg(s);
+        setWireLeg(s,0);
+        VehicleTrack::update(s,time,now);
+    }
     bool urgent(const State& next) const
     {
         return next.signal==RunSignal::Retrying && current.signal!=RunSignal::Retrying &&

@@ -94,6 +94,33 @@ class PackTests(unittest.TestCase):
         self.assertFalse(target.exists())
 
     @unittest.skipUnless((HERE / "build/V1.grpack").is_file(), "Build the V1 catalogue first")
+    def test_practice_starts(self):
+        from tools.satrace.practice_pack import build_pack, checkpoint
+
+        source = checkpoint((HERE / "build/V1.grpack").read_bytes())
+        build_pack(source, self.pack)
+        data = self.pack.read_bytes()
+        self.assertEqual(struct.unpack_from("<I", data, 8)[0], 4)
+        offset = 44 + 4 * 80
+        starts = [
+            ("Air races", (328.1, 2527.58, 16.79), (125, 0)),
+            ("Chiliad Challenge", (-2311.73, -1648.22, 484.59), (125, 1000)),
+            ("BMX Challenge", (1949.09, -1377.72, 18.75), (125, 1000)),
+            ("NRG-500 Challenge", (-1693.53, 80.72, 3.75), (1000, 0)),
+        ]
+        for i, (name, position, skills) in enumerate(starts):
+            with self.subTest(name=name):
+                label, native, reference = struct.unpack_from("<40sII", data, 44 + 80 * i)
+                self.assertEqual((label.rstrip(b"\0"), native, reference), (name.encode(), 0, 0))
+                entry = data[offset + i * SAVE:offset + (i + 1) * SAVE]
+                self.assertEqual(sum(entry[:-4]), int.from_bytes(entry[-4:], "little"))
+                for actual, expected in zip(struct.unpack_from("<3f", entry, 55115), position):
+                    self.assertAlmostEqual(actual, expected, delta=0.01)
+                self.assertEqual(struct.unpack_from("<2i", entry, 124631), skills)
+                self.assertEqual(struct.unpack_from("<i", entry, 326 + 4 * 1398)[0], int(i == 0))
+                self.assertEqual(struct.unpack_from("<2i", entry, 326 + 4 * 2795), (0, 0))
+
+    @unittest.skipUnless((HERE / "build/V1.grpack").is_file(), "Build the V1 catalogue first")
     def test_v1_replay_mapping(self):
         data = bytearray((HERE / "build/V1.grpack").read_bytes())
         target = self.pack.with_name("V1.grpack")

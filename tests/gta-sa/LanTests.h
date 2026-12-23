@@ -219,6 +219,87 @@ inline void testStartRecovery()
     assert(h.control.phase==Phase::Lobby);
 }
 
+// Race tournaments (RACE_TOURNAMENTS.md phase 3): the current leg on the
+// wire and a fixed roster with watchers.
+inline void testRaceListStarts()
+{
+    using namespace ghost;
+    using namespace ghost::lan;
+    const auto plan=Segment::tournamentFrom(Segment{2,1},Segment::playlist({1,16,24}));
+    Track tracks[capacity]{};
+    Lobby host,guest,watcher;
+    State h{},g{},w{};
+    for (auto* s:{&h,&g})
+    {
+        s->actor.right={1,0,0};
+        s->actor.forward={0,1,0};
+        s->actor.up={0,0,1};
+    }
+    auto publish=[&](DWORD now,bool start=false,BYTE leg=1,BYTE roster=0b11) {
+        h.control=host.update(now,0,tracks,false,start,false,true,plan,Presence::World,false,{},false,roster);
+        setWireLeg(h,leg);
+        assert(valid(h));
+        tracks[0].update(h,now,now);
+    };
+    auto respond=[&](DWORD now,bool ready=false,BYTE leg=0) {
+        g.control=guest.update(now,1,tracks,ready,false,false,true,plan);
+        setWireLeg(g,leg);
+        assert(valid(g));
+        tracks[1].update(g,now,now);
+    };
+    publish(100);
+    // The track keeps the leg and hands core a clean progress block.
+    assert(tracks[0].leg==1 && !tracks[0].current.progress.reserved[0] && tracks[0].current.progress.valid());
+    // The host's leg must be within its list; nobody else names a list.
+    State bad=h;
+    setWireLeg(bad,4);
+    assert(!valid(bad));
+    setWireLeg(bad,3);
+    assert(valid(bad));
+    bad.control.segment=Segment{2,5};
+    bad.control.setup=setupId(bad.control.segment);
+    assert(!valid(bad));
+    setWireLeg(bad,0);
+    assert(valid(bad));
+    bad=h;
+    bad.progress.reserved[1]=1;
+    assert(!valid(bad));
+    State echo=g;   // a guest names no list: only the leg range applies
+    setWireLeg(echo,tournament::maxLegs);
+    assert(!valid(echo));    // no epoch yet
+    echo.control.epoch=1;
+    assert(valid(echo));
+    setWireLeg(echo,tournament::maxLegs+1);
+    assert(!valid(echo));
+
+    // P3 joined late and only watches: never counted, never blocks, never
+    // receives a starting place, and its departure cancels nothing.
+    h.control=host.update(105,0,tracks,true,false,false,true,plan,Presence::World,false,{},false,0b11);
+    setWireLeg(h,1);
+    tracks[0].update(h,105,105);
+    assert(h.control.ready);
+    w.presence=Presence::Title;
+    w.holding=1;
+    w.control=watcher.update(110,2,tracks,false,false,false,true,plan,Presence::Title);
+    tracks[2].update(w,110,110);
+    respond(120,true,1);
+    assert(tracks[1].leg==1 && g.control.ready);
+    publish(130,true,1,0);
+    assert(!host.active());  // without a fixed roster P3 blocks the start
+    publish(140,true,1,0b11);
+    assert(host.active() && h.control.runners==0b11);
+    respond(150,false,1);
+    assert(g.control.countdownAck);
+    tracks[2]={};
+    publish(160,false,1,0b11);
+    assert(host.active());
+    // A runner leaving still cancels the start.
+    tracks[1]={};
+    publish(170,false,1,0b11);
+    assert(!host.active());
+    puts("Race list legs on the wire and fixed roster passed");
+}
+
 // Exercise the real relay with independent clocks and split trackers.
 // Times are simulated. The sleeps only give loopback traffic time to arrive.
 inline void testRoomRace(ghost::lan::Session (&peers)[ghost::lan::capacity])
@@ -686,6 +767,7 @@ inline void testReplayAndReset()
 
 inline void testLan()
 {
+    testRaceListStarts();
     using namespace ghost;
     using namespace ghost::lan;
     testOrganizer();

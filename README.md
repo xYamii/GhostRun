@@ -3,7 +3,7 @@
 GhostRun brings synchronized races, live ghosts and split comparisons to
 single-player games. **San Andreas 1.0 US** is the first playable integration.
 
-[GhostRunSA player guide](games/gta-sa/README.md) | [0.0.10-alfa release notes](games/gta-sa/RELEASE_NOTES.md) | [Adding a game](core/README.md)
+[GhostRunSA player guide](games/gta-sa/README.md) | [0.0.11-alfa release notes](games/gta-sa/RELEASE_NOTES.md) | [Adding a game](core/README.md)
 
 ## Build
 
@@ -52,6 +52,6 @@ on loopback, and checks both release ZIP variants. For distribution use
 | [tests](tests/) | Independent core fixture and SA integration tests |
 
 The root Visual Studio projects and release scripts target SA. The current
-SA build uses protocol 26 for New Game routes. All runners need
+SA build uses protocol 29 for custom Chiliad courses. All runners need
 the same update to join these rooms. GRPACK1, GRR1 and the existing
 relay framing remain compatible.

@@ -67,10 +67,13 @@ public:
         return true;
     }
     const char* label() const { return line; }
+    // A nonzero roster fixes the host's runners for a series of starts.
+    // Other connected players are watchers: they never vote, block or
+    // cancel a start, and never receive a starting place.
     Control update(DWORD now, int slot, const Track (&tracks)[capacity],
                    bool toggleReady, bool startKey, bool resetKey, bool eligible=true,
                    Segment selected={},Presence presence=Presence::World,bool republish=false,Offer files={},
-                   bool preparing=false)
+                   bool preparing=false,BYTE roster=0)
     {
         const auto& host=tracks[0];
         const auto setup=Rules::setupId(selected);
@@ -128,6 +131,7 @@ public:
         {
             if (i==slot || !tracks[i].active(now)) continue;
             if (!i && tracks[i].current.presence==Presence::Organizer) continue;
+            if (!slot && roster && !(roster & (1<<i))) continue;
             present|=BYTE(1<<i);
             ++connected;
             auto& peer=tracks[i].current.control;
@@ -138,7 +142,7 @@ public:
             if (peer.ready && now-tracks[i].arrived<readyTimeout) ++confirmed;
             if (!peer.countdownAck) acknowledged=false;
         }
-        const bool lostPeer=(lastPresent & ~present & ~1)!=0;
+        const bool lostPeer=(lastPresent & ~present & ~1 & (slot || !roster ? 0xFF : roster))!=0;
         lastPresent=present;
         // A lone runner can start with F10. Never turn a disconnect, a
         // title-screen vote or an empty organizer room into a solo start.

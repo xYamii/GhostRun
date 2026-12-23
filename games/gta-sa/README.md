@@ -155,9 +155,10 @@ The following steps cover the built-in checkpoints and personal slots.
 
 ## Quick start
 
-1. Use the same **Protocol 26** build on every PC. Close GTA, extract the
+1. Use the same **Protocol 29** build on every PC. Close GTA, extract the
    ZIP and follow `INSTALL.txt`. You need an ASI loader. The full ZIP includes
-   `V1.grpack` with 131 checkpoints and five F3 replays. The smaller
+   `V1.grpack` with 131 checkpoints and five F3 replays, plus
+   `RaceStarts.grpack` with four practice starts. The smaller
    `-no-pack` ZIP works for guests, personal saves and custom packs.
 2. Start GTA, set your nickname in **GhostRun > Player settings** and load a save.
    Open **Esc > GhostRun** in gameplay. Try **Demo room** on a fresh install, or have
@@ -241,7 +242,7 @@ Other players in the same interior show as small coloured arrows on the
 radar and the pause-menu map, pointing where they face, one colour per
 slot (P1 yellow, P2 blue, P3 red, P4 green, P5 purple, P6 orange, P7
 cyan, P8 pink). Players beyond the radar's range sit on its edge. Turning
-the HUD off hides the arrows with the rest of the HUD.
+off the GhostRun HUD leaves the player arrows visible on GTA's radar and map.
 
 Shops and restaurants that share one interior (every Burger Shot, every
 24/7 of a kind) keep their runners apart: each runner also sends the
@@ -329,7 +330,7 @@ roster, shown on the standings, status line and ghost tags. A name a
 player sets in GhostRunSA.ini takes priority. Without either, players
 show as P1 to P8.
 
-1. Install the same **protocol 26** GhostRunSA.asi on every PC. Older
+1. Install the same **protocol 29** GhostRunSA.asi on every PC. Older
    builds will not appear in the room. Existing room INIs still work.
    The generator prints a fresh folder inside rooms. Keep the host
    folder private. Copy its GhostRunLAN.ini beside the host ASI.
@@ -512,6 +513,25 @@ GhostRunPack.exe --build "My saves" "My route.grpack"
 GhostRunPack.exe --check "My route.grpack"
 ```
 
+### RaceStarts practice pack
+
+Copy `RaceStarts.grpack` from the full ZIP next to `GhostRunSA.asi`.
+In **Segment setup**, press Left on **Save** from V1 to browse the entries.
+Only the host needs the pack for a shared start.
+
+- **Air races** reproduces the unlocked slot 5 practice save at Verdant
+  Meadows. Tournament auto-launch moves CJ to the selected venue.
+- **Chiliad Challenge** starts near the summit bike at 07:29 with full
+  cycling skill and no downhill wins.
+- **BMX Challenge** starts beside the Glen Park skate park BMX with
+  full cycling skill.
+- **NRG-500 Challenge** starts by the motorcycle at the Easter Basin
+  dry dock with full motorcycle skill.
+
+For the three bike entries, select **Route > Challenges**, set **Goal**
+to match the save and choose **Share save**. Use **Chiliad (custom)**
+to choose the downhill courses.
+
 ## Use your own starting save
 
 Save normally in **slot 1–7** on the host. Pick a save with the desired
@@ -625,10 +645,16 @@ switch between V1, packs and personal slots.
 | Route | Goal | What counts |
 | --- | --- | --- |
 | Trucking | 1–8 deliveries | Successful deliveries since GO |
+| Challenges | BMX Challenge | Collect 19 rings in a single attempt at the Glen Park skate park |
+| Challenges | NRG-500 Challenge | Collect 18 rings in a single attempt at the Easter Basin dry dock |
+| Challenges | Chiliad (1 win) | Win the next downhill race in the save |
+| Challenges | Chiliad (3 wins) | Win each of the three downhill courses once |
+| Challenges | Chiliad (custom) | Win the host's selection of one to three courses in order |
 | Races and schools | Any race win | Any new tournament win with a changed race pass key |
 | Races and schools | One event | That event's first win or pass during the race |
 
-Left and Right on the goal row pick the event: the 16 street races, the
+For **Races and schools**, use Left and Right on the goal row to pick
+one of the 16 street races, the
 six air races, 8-Track, Dirt Track, Kickstart, Blood Bowl, and the
 driving, bike, boat and flight schools. Each splits when its "won" or
 "passed" flag rises during the race, as the SA LiveSplit autosplitter
@@ -636,6 +662,36 @@ splits. A save where the event is already won cannot split again: press
 **F6 > Finish now** at the finish of a repeat win. Standings mark this as manual.
 Activity detection
 is experimental on the target US game and still needs in-game testing.
+
+### Bike challenges
+
+Use the same protocol 29 build on all PCs. In **Segment setup**, choose
+**Route > Challenges** and set **Goal**. Challenges require a save. Use
+the [RaceStarts practice pack](#racestarts-practice-pack) or pick a save
+near the bike with the area unlocked, then select **Share save**.
+BMX needs 20% cycling skill.
+For Chiliad, use at least 40% cycling skill and get on the mountain bike
+at the summit between 07:00 and 18:00 in game.
+
+The usual shared countdown starts after everyone loads. Ride to the bike
+and get on after GO. Travel and retries count toward your time. The board
+shows rings for the current attempt or distinct Chiliad courses won.
+Failing a BMX or NRG-500 attempt clears its rings. A win already in the
+save gives no credit. GhostRun checks the last ring on repeat attempts
+and the course change on Chiliad wins. The timer stops automatically.
+
+For **Chiliad (custom)** open **Courses** before sharing. All three courses
+are selected initially. Use the **Race** row to browse Scotch Bonnet Yellow
+Route, Birdseye Winder and Cobra Run. **Race only this** keeps just the
+highlighted course. **Move earlier** and **Move later** change the order.
+**Remove race** drops a course and **Add to list** restores a missing one.
+Changing **Course** to one already listed swaps their positions. Choose
+**Done**, then **Share save**. Guests can review the host's order.
+
+Get on the summit bike for each attempt. GhostRun selects the next course
+as the mission starts. A loss leaves the same course next. The clock runs
+continuously between races. The course selector changes in the running
+game, so use a practice save if you want to keep normal story progression.
 
 ## Automatic splits and standings
 
@@ -830,7 +886,10 @@ in DxWnd after changing the game integration.
 To hand a build to another PC, run `python package.py` after building
 and creating build/V1.grpack. It checks the index, save and replay
 hashes against the catalogues in games/gta-sa and writes `dist/GhostRunSA-p<protocol>-<hash>` plus a
-zip. Use `--no-pack` to leave the V1 pack out. Both ZIPs include the
+ZIP. The full build generates `RaceStarts.grpack` from V1 checkpoint 72
+and includes both packs. To rebuild just the practice pack, run
+`python -m tools.satrace.practice_pack` with no existing `dist/RaceStarts.grpack`.
+Use `--no-pack` to omit both packs. Both ZIPs include the
 ASI, GhostRunPack.exe, SHA256SUMS.txt, key-free example INIs and INSTALL.txt.
 Close GTA and back up your previous files before copying the update by hand.
 To restore the previous build, close GTA and copy those backups back.

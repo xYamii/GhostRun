@@ -11,6 +11,15 @@
 namespace ghost
 {
 
+// A race list's progress for the runner board: races finished per seat
+// out of the list's length, in place of the current leg's own goal.
+struct ListProgress
+{
+    BYTE total{};
+    BYTE done[8]{};
+    DWORD time[8]{};    // ms over the races in done, kept across races
+};
+
 // What the overlay shows besides the HUD panel.
 struct MenuView
 {
@@ -21,7 +30,7 @@ struct MenuView
     Hotspots* spots{};
     const Pointer* pointer{};
     int countdown=-1;
-
+    const ListProgress* list{};
 };
 
 class Hud : public SharedHud
@@ -85,14 +94,15 @@ public:
             constexpr int page=12, height=462;
             rect(x,y,w,height,0xF10D1621);
             rect(x,y,2,height,mint);
-            clock.draw(x+14,y+18,"Mission order",white,rect);
+            const bool races=menu.raceList(),chiliad=menu.draft.customChiliad();
+            clock.draw(x+14,y+18,chiliad ? "Chiliad courses" : races ? "Race list" : "Mission order",white,rect);
             right(18,"Backspace   Back",muted);
             spot(x+w-14-normal.width("Backspace   Back"),y+8,normal.width("Backspace   Back"),21,Hotspots::Keys,0,KeyBack);
             rect(x+14,y+35,w-28,1,0xFF2D4351);
-            const auto list=menu.draft.story();
+            const auto list=races ? menu.draft.order : menu.draft.story();
             char where[48]{};
             sprintf_s(where,"%d of %u",list.count ? menu.step+1 : 0,unsigned(list.count));
-            label(53,menu.draft.order.count ? "Custom splits" : "Story order",mint);
+            label(53,races ? "Races in order" : menu.draft.order.count ? "Custom splits" : "Story order",mint);
             right(53,where,muted);
             const int start=std::clamp(menu.step-page/2,0,(std::max)(0,int(list.count)-page));
             if (!list.count) label(84,"No automatic splits in this range.",muted);
@@ -105,14 +115,23 @@ public:
                 if (focus) focusBar(row,accent);
                 char n[12]{},id[12]{};
                 sprintf_s(n,"%02d",i+1);
-                sprintf_s(id,"%03u",unsigned(list.ids[i]));
+                const auto* race=menu.tournament() ? tournament::course(list.ids[i]-1) : nullptr;
+                const auto* hill=chiliad ? challenge::course(list.ids[i]) : nullptr;
+                if (race) strcpy_s(id,tournament::venueShort[race->venue]);
+                else sprintf_s(id,"%03u",unsigned(list.ids[i]));
                 label(row,n,focus ? accent : muted);
-                label(row,storyMission(list.ids[i])->title,white,47);
+                label(row,hill ? hill->title : race ? race->name : races ? "Unknown race" : storyMission(list.ids[i])->title,white,47);
                 right(row,focus && grabbed ? "Moving" : id,focus && grabbed ? amber : muted);
             }
             rect(x+14,y+331,w-28,1,0xFF2D4351);
             const auto warning=menu.orderWarning();
-            label(348,warning ? warning : !Route(menu.draft).autoFinish ?
+            tournament::Preview art{};
+            char preview[48]{};
+            if (menu.tournament() && list.count && tournament::preview(list.ids[menu.step]-1,art))
+                sprintf_s(preview,"%s  %s   Preview unavailable",art.dictionary,art.texture);
+            if (chiliad) label(348,"Choosing a course already on the list swaps the two.",muted);
+            else if (races) label(348,preview,muted);
+            else label(348,warning ? warning : !Route(menu.draft).autoFinish ?
                 "Range ends manually. Edits use timed splits." :
                 "Only steps with an automatic split appear here.",warning ? amber : muted);
             if (edit && grabbed)
@@ -120,7 +139,7 @@ public:
                 int bx=button(x+14,y+376,"Up",Hotspots::Keys,0,KeyUp,rect);
                 bx=button(bx,y+376,"Down",Hotspots::Keys,0,KeyDown,rect);
                 button(bx,y+376,"Drop here",Hotspots::Keys,0,KeyEnter,rect,0xFF5A3F25);
-                label(404,"Up / Down   Move this mission     Enter   Drop",muted);
+                label(404,"Up / Down   Move selection     Enter   Drop",muted);
             }
             else if (edit)
             {
@@ -130,7 +149,9 @@ public:
                 bx=button(bx,y+376,"Add after",Hotspots::Keys,0,KeyInsert,rect);
                 button(bx,y+376,"Remove",Hotspots::Keys,0,KeyDelete,rect);
                 label(404,"Enter   Move     Left / Right   Change     Shift   x10",muted);
-                label(424,"Insert   Add after     Delete   Remove",muted);
+                label(424,chiliad ? "Insert   Add missing course     Delete   Remove" :
+                    races ? "Insert   Add copy     Delete   Remove     Ctrl+Del   Only this" :
+                    "Insert   Add after     Delete   Remove",muted);
             }
             else label(374,"Up / Down   Review     Shift   Jump 10",white);
             label(447,edit ? "Back to setup, then Enter there to apply." :
@@ -179,14 +200,22 @@ public:
             }
             auto rightOf=[&](const char* text,DWORD color) { label(row,text,color,edge-normal.width(text)); };
             const DWORD name=menu.skipped(i) ? 0xFF6E808C : focus ? mint : muted;
-            label(row,i==2 && menu.draft.activity ? "Goal" :
+            label(row,i==SegmentMenu::orderField && menu.raceList() ? "Races" :
+                i==2 && menu.draft.activity ? "Goal" :
                 i==2 && menu.draft.order.count ? "Splits" : labels[i],name);
             if (i==SegmentMenu::orderField)
             {
                 if (!menu.hasOrder()) { label(row,"Story routes only",0xFF6E808C,84); continue; }
                 char text[48]{};
                 const auto list=menu.draft.story();
-                if (menu.draft.order.count) sprintf_s(text,"Custom   %u splits",unsigned(list.count));
+                if (menu.draft.customChiliad()) menu.draft.chiliadLabel(text);
+                else if (menu.tournament())
+                {
+                    const auto* first=tournament::course(menu.draft.leg(0));
+                    sprintf_s(text,"%u   %.30s%s",menu.draft.legs(),first ? first->name : "",
+                        menu.draft.legs()>1 ? " ..." : "");
+                }
+                else if (menu.draft.order.count) sprintf_s(text,"Custom   %u splits",unsigned(list.count));
                 else sprintf_s(text,"Story   %u splits",unsigned(list.count));
                 label(row,text,white,84);
                 if (focus) rightOf(edit ? "Enter   Edit" : "Enter   View",mint);
@@ -247,7 +276,7 @@ public:
                 label(row,"From selected save",white,84);
                 continue;
             }
-            if (i==2 && menu.draft.order.count)
+            if (i==2 && !menu.draft.activity && menu.draft.order.count)
             {
                 char summary[48]{};
                 sprintf_s(summary,"Custom   %u",unsigned(menu.draft.order.count));
@@ -289,6 +318,7 @@ public:
         const char* order=menu.draft.order.count ? menu.orderWarning() : nullptr;
         label(bottom+35,
             menu.draft.newGame() ? "New Game   Opening cutscene and skips count." :
+            f==SegmentMenu::orderField && menu.raceList() ? (edit ? "Enter   Edit the race list" : "Enter   See every race") :
             f==SegmentMenu::orderField && menu.hasOrder() ? (edit && menu.draft.order.count ?
                 "Enter   Edit order     Delete   Back to story order" : "Enter   See every split in order") :
             edit && f==SegmentMenu::sourceField && menu.draft.activity && !menu.draft.source ?
@@ -297,7 +327,9 @@ public:
             edit && f>=9 && f<=13 ? "Left / Right   Weapon     Shift + Left / Right   Ammo 10" :
             edit && f==8 ? "Choose a preset or edit the five slots below." :
             order ? order :
+            menu.draft.activity==Challenges ? challenge::hint(menu.draft.last) :
             menu.draft.activity==RaceWin ? "First win splits. Repeat wins use Finish now in F6." :
+            menu.tournament() ? "Races run back to back. Automatic launch is in development." :
             menu.draft.first && !Route(menu.draft).autoFinish ? "Use Finish now in F6 during the race." :
             menu.online ? "Start settings apply at GO." :
             "Offline settings apply after loading slot 8.",order && !(f==SegmentMenu::orderField) ? amber : muted);
@@ -322,7 +354,7 @@ public:
     template<class Rect>
     void drawPanel(const Replay& replay,DWORD now,const Sample& player,const char* render,
                const char* network,const char* race,Rect rect,const Board* board=nullptr,
-               WeaponChoice equipped={})
+               WeaponChoice equipped={},const ListProgress* list=nullptr)
     {
         if (!normal.init(14) || !clock.init(17)) return;
         struct Row { const Font* font; const char* left; const char* right; DWORD color; };
@@ -387,11 +419,16 @@ public:
             // Widen the runner column for names, keeping the panel on screen.
             char whos[8][32]{};
             int whoWidth=normal.width("Runner");
+            const auto done=[&](unsigned i) {
+                return list && list->total ? unsigned(list->done[board->rows[i].slot&7]) :
+                    unsigned(board->rows[i].progress.completed);
+            };
+            const unsigned total=list && list->total ? list->total : board->route.count;
             for (unsigned i=0;i<board->count;++i)
             {
                 char name[16]{};
                 runnerLabel(board->names,board->rows[i].slot,name);
-                sprintf_s(whos[i],"%s  %u/%u",name,unsigned(board->rows[i].progress.completed),board->route.count);
+                sprintf_s(whos[i],"%s  %u/%u",name,done(i),total);
                 whoWidth=(std::max)(whoWidth,normal.width(whos[i]));
             }
             const int extra=(std::min)(52,(std::max)(0,27+whoWidth+10-96));
@@ -402,13 +439,25 @@ public:
                 char name[16]{};
                 runnerLabel(board->names,board->rows[i].slot,name);
                 for (int n=int(strlen(name));n>1 && 27+normal.width(whos[i])>tx-10;--n)
-                    sprintf_s(whos[i],"%.*s..  %u/%u",n-1,name,
-                        unsigned(board->rows[i].progress.completed),board->route.count);
+                    sprintf_s(whos[i],"%.*s..  %u/%u",n-1,name,done(i),total);
             }
             rect(16,top,w,28+20*board->count+(board->early ? 21 : 0),0xDB0D1621);
             normal.draw(27,top+12,"Runner",muted,rect);
             normal.draw(tx,top+12,board->route.activity ? "Activity" : "Mission",muted,rect);
-            normal.draw(16+w-10-normal.width("Last split"),top+12,"Last split",muted,rect);
+            const bool listed=list && list->total;
+            const char* splitHead=listed ? "Total" : "Last split";
+            normal.draw(16+w-10-normal.width(splitHead),top+12,splitHead,muted,rect);
+            // A list compares totals among runners with as many races done.
+            const auto lead=[&](unsigned i) {
+                const BYTE slot=board->rows[i].slot&7;
+                DWORD best=list->time[slot];
+                for (unsigned j=0;j<board->count;++j)
+                {
+                    const BYTE other=board->rows[j].slot&7;
+                    if (list->done[other]==list->done[slot]) best=(std::min)(best,list->time[other]);
+                }
+                return LONG(list->time[slot]-best);
+            };
             for (unsigned i=0;i<board->count;++i)
             {
                 const auto& row=board->rows[i];
@@ -424,14 +473,21 @@ public:
                 else if (board->route.activity==UniqueStunts && p.completed==69)
                     strcpy_s(task,"Find last jump");
                 else sprintf_s(task,"%s%s",p.active ? "" : "Next: ",board->route.steps[p.completed]->title);
-                if (p.completed || p.manual)
+                const BYTE seat=row.slot&7;
+                if (listed && list->done[seat])
+                {
+                    const DWORD t=list->time[seat];
+                    sprintf_s(split,"%02lu:%02lu.%03lu",t/60000,t/1000%60,t%1000);
+                }
+                else if (!listed && (p.completed || p.manual))
                     sprintf_s(split,"%02lu:%02lu.%03lu",p.split/60000,p.split/1000%60,p.split%1000);
                 else strcpy_s(split,"--:--.---");
+                const LONG rowGap=listed ? (list->done[seat] ? lead(i) : 0) : row.gap;
                 const int edge=16+w-10-normal.width(split);
                 char gap[16]{};
-                if (row.gap>0)
+                if (rowGap>0)
                 {
-                    const DWORD g=DWORD(row.gap);
+                    const DWORD g=DWORD(rowGap);
                     if (g<60000) sprintf_s(gap,"+%lu.%03lu",g/1000,g%1000);
                     else sprintf_s(gap,"+%lu:%02lu.%lu",g/60000,g/1000%60,g%1000/100);
                 }

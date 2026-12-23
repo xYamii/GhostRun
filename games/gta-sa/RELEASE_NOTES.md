@@ -1,3 +1,30 @@
+# GhostRunSA 0.0.11-alfa | Bike challenges and race tournaments
+
+**Protocol 29 | GTA San Andreas 1.0 US | Win32**
+
+Use the same build on every PC. Existing save packs and relay setups still work.
+
+- In **Segment setup**, choose **Route > Challenges** and a starting save.
+  Select **BMX Challenge** or **NRG-500 Challenge** under **Goal**, then
+  **Share save**. Get on the bike after GO. The board tracks rings in the
+  current attempt. The clock keeps running through retries.
+- On Mount Chiliad, race for one win or all three. Open **Courses** under
+  **Chiliad (custom)** to race a single downhill course or arrange up to
+  three in any order. If you lose, retry the same course.
+- The full ZIP includes [RaceStarts.grpack](README.md#racestarts-practice-pack)
+  alongside `V1.grpack` for air races, Chiliad, BMX and NRG-500. The host can
+  place `RaceStarts.grpack` beside `GhostRunSA.asi` and press Left from
+  V1 on the **Save** row. Guests receive the selected save automatically.
+- **Race tournaments** is experimental. To enable it, set
+  `RaceTournaments=1` under `[Development]` in `GhostRunSA.ini` before
+  launching GTA. Use a save with tournament markers unlocked. Build a
+  list of up to 25 races. Each round starts together and the next race
+  loads once everyone finishes. The board tracks completed races and total
+  race time. After the last race, runners return to the lobby.
+- Hiding the GhostRun HUD now keeps player arrows on the radar and map.
+- Fixed a potential crash when helicopter searchlights appear while the
+  game is frozen for the start countdown.
+
 # GhostRunSA 0.0.10-alfa | New Game routes
 
 **Protocol 26 | GTA San Andreas 1.0 US | Win32**

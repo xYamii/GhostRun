@@ -15,7 +15,7 @@ struct MenuText
     static constexpr const char* loadHint="The host can start the prepared segment with F10.";
     static constexpr const char* readyHint="Wait for the segment to sync, then press F9.";
     static constexpr const char* detailsHint="Show health, armour, ammo and split diagnostics.";
-    static constexpr const char* hudHint="Toggle the timer, standings, ghost tags and radar.";
+    static constexpr const char* hudHint="Toggle the timer, standings and ghost tags.";
 };
 using MainMenu=ActionMenu<SegmentMenu,MenuText>;
 }

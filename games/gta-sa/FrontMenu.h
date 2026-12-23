@@ -132,9 +132,16 @@ struct Page
             {
                 const auto f=t.setupItem(i);
                 if (t.page==T::Setup && f==7) r.mark=Mark::Play;
-                else if ((t.page==T::Setup && f==8) || (t.page==T::Advanced && f!=6))
+                else if ((t.page==T::Setup && (f==8 || (f==3 && t.editor.tournament()) ||
+                    (f==4 && t.editor.draft.customChiliad()))) || (t.page==T::Advanced && f!=6))
                     r.mark=Mark::Next;
-                else if (t.page==T::OrderPage && i>=2) r.mark=Mark::Next;
+                else if (t.page==T::OrderPage && i>=2)
+                {
+                    r.mark=Mark::Next;
+                    if (t.editor.draft.customChiliad() && i!=7)
+                        r.disabled=!t.host || (i==4 && t.editor.draft.order.count==challenge::courseCount) ||
+                            ((i==5 || i==6) && t.editor.draft.order.count==1);
+                }
                 else
                 {
                     const bool search=t.page==T::Setup && (f==2 || f==3) && !t.editor.draft.activity;

@@ -30,6 +30,8 @@ ghost::MainMenu ui;
 ghost::TitleMenu titleMenu;
 ghost::PauseMenu pauseMenu;
 bool titleHooks{},pauseHooks{},hud=true;
+// A finished race list opening the pause menu's GhostRun page.
+bool lobbyPending{},lobbyOpening{};
 ghost::MenuContext uiContext;
 ghost::Hotspots hotspots;
 ghost::Pointer pointer;
@@ -69,7 +71,7 @@ void drawPlayback(DWORD now, const ghost::Sample& viewer, bool showHud)
         overlay.draw(device,replay,now,viewer,&shared,false,models);
     const bool visible = replay.pose(now,viewer.area,pose,&target);
     const ghost::MenuView view{&ui,&uiContext,&lanGame.menu,&lanGame.feed,&hotspots,&pointer,
-        afterFadeHook && lanGame.menu.selected.newGame() ? -1 : lanGame.countdown(now)};
+        afterFadeHook && lanGame.menu.selected.newGame() ? -1 : lanGame.countdown(now),lanGame.listProgress()};
     const bool shown=view.countdown>=0 || ui.open() || (lanGame.feed.results && lanGame.feed.shown);
     if ((!showHud && !visible && !shown) || !ghost::readAt(0xC97C28,0,device) || !device)
         return;
@@ -141,13 +143,17 @@ void __cdecl processGame()
 {
     // The open menu takes the arrow keys and Enter from the game.
     ghost::blockMovement(lanGame.blockingMovement() || ui.open(),*reinterpret_cast<volatile WORD*>(0xB73566),[] {
-        ghost::pausedStep(freezeFrame,*reinterpret_cast<volatile BYTE*>(0xB7CB48),
+        ghost::worldStep(freezeFrame,*reinterpret_cast<volatile BYTE*>(0xB7CB48),
+            *reinterpret_cast<volatile DWORD*>(0xC1C96C),
             reinterpret_cast<void(__cdecl*)()>(0x53BEE0));
     });
     // Do not wait for Render2dStuff. A frozen black camera would prevent
     // that callback, which in turn would prevent the countdown releasing it.
     introStepped=false;
     const bool paused=*reinterpret_cast<volatile BYTE*>(0xB7CB49)!=0;
+    // Sample the mission's first WAIT even on a fully faded frame.
+    if (!paused && !freezeFrame && !*reinterpret_cast<volatile BYTE*>(0xBA67A4) &&
+        !*reinterpret_cast<volatile BYTE*>(0xA43088)) lanGame.prepareChiliad();
     if (!pauseHooks && paused) lanGame.pausedFrame(GetTickCount());
     if (!paused && !*reinterpret_cast<volatile BYTE*>(0xBA67A4) && lanGame.needsIntroStep())
     {
@@ -160,6 +166,101 @@ void __cdecl processGame()
             introStepped=true;
         }
     }
+}
+
+// Development flags, read once outside DllMain before any setup menu can
+// show the routes they gate.
+void readFlags()
+{
+    static bool done{};
+    if (!done) { done=true; ghost::lan::Live::developmentFlags(moduleHandle); }
+}
+
+// Race list automatic launch (RaceLaunch.h), after CPad::UpdatePads in
+// CGame::Process and before the scripts read the pad this frame.
+ghost::tournament::CourseLauncher courseLauncher;
+constexpr uintptr_t updatePads=0x541DD0, loadScene=0x40EB70, pedTeleport=0x5E4110;
+
+void logLaunch(const ghost::tournament::CourseLauncher::Input& in,const char* failed)
+{
+    // Development only: one line per stage change, beside the plugin.
+    wchar_t path[MAX_PATH]{};
+    const DWORD length=GetModuleFileNameW(moduleHandle,path,MAX_PATH);
+    wchar_t* slash=wcsrchr(path,L'\\');
+    if (!length || length>=MAX_PATH || !slash) return;
+    wcscpy_s(slash+1,MAX_PATH-(slash+1-path),L"GhostRunSA-races.log");
+    FILE* file{};
+    if (_wfopen_s(&file,path,L"a") || !file) return;
+    fprintf(file,"%lu course=%d stage=%s world=%d foot=%d area=%u gate=%d busy=%d cprace=%d L49=%d G2209=%d G352=%d%s%s\n",
+        in.now,in.course,courseLauncher.name(courseLauncher.current()),in.world,in.onFoot,unsigned(in.area),
+        in.gate,in.busy,in.cprace,in.state,in.group,in.selected,failed ? " failed: " : "",failed ? failed : "");
+    fclose(file);
+}
+
+bool placePlayer(const ghost::tournament::Marker& where)
+{
+    // CStreaming::LoadScene and CPed::Teleport (CPlayerPed vtable slot 14),
+    // both checked against the US 1.0 executable before calling.
+    struct Vector { float x,y,z; };
+    BYTE scene[8]{};
+    static constexpr BYTE expected[8]{0x83,0xEC,0x1C,0x55,0x8B,0x6C,0x24,0x24};
+    uintptr_t ped{},table{},teleport{};
+    BYTE flags{};
+    if (!ghost::readAt(loadScene,0,scene) || memcmp(scene,expected,sizeof(scene)) ||
+        !ghost::readAt(0xB7CD98,0,ped) || !ped || !ghost::readAt(ped,0,table) ||
+        !ghost::readAt(table,4*14,teleport) || teleport!=pedTeleport ||
+        !ghost::readAt(ped,0x46D,flags) || (flags&1)) return false;
+    const Vector point{where.x,where.y,where.z};
+    reinterpret_cast<void(__cdecl*)(const Vector*)>(loadScene)(&point);
+    reinterpret_cast<void(__thiscall*)(void*,Vector,bool)>(pedTeleport)(reinterpret_cast<void*>(ped),point,true);
+    return true;
+}
+
+void raceLaunchFrame()
+{
+    using Launcher=ghost::tournament::CourseLauncher;
+    const DWORD now=GetTickCount();
+    Launcher::Input in{ghost::tournament::autoLaunch ? lanGame.courseToPrepare() : -1,now};
+    if (in.course<0 && !courseLauncher.active())
+    {
+        lanGame.preparing=nullptr;
+        return;
+    }
+    if (in.course>=0)
+    {
+        BYTE menu{},paused{};
+        float fade{};
+        ghost::Sample player{};
+        in.world=ghost::readAt(0xBA67A4,0,menu) && !menu && ghost::readAt(0xB7CB49,0,paused) && !paused &&
+            ghost::readAt(0xB6FC24,0,fade) && fade==0.f && ghost::sample(0xB7CD98,player);
+        in.onFoot=in.world && !player.riding;
+        in.area=player.area;
+        ghost::Observation thread{};
+        in.cprace=ghost::observe(ghost::activities[ghost::Tournament],thread) && thread.active;
+        ghost::readAt(0xA49960,4*1398,in.gate);
+        ghost::readAt(0xA49960,4*409,in.busy);
+        ghost::readAt(0xA49960,4*ghost::native::tournamentGroup,in.group);
+        ghost::readAt(0xA49960,4*ghost::native::tournamentCourse,in.selected);
+        if (in.cprace) ghost::readAt(0xA48960,4*ghost::native::raceState,in.state);
+    }
+    auto act=courseLauncher.step(in);
+    if (act.place && !placePlayer(act.where))
+        act.failed="Cannot place the player";
+    if (act.select>=0)
+        *reinterpret_cast<volatile int*>(0xA49960+4*ghost::native::tournamentCourse)=act.select;
+    // CPad 0 NewState: sticks at +0, d-pad +0x10-0x17, ButtonCross +0x20.
+    auto* pad=reinterpret_cast<volatile short*>(0xB73458);
+    if (act.neutral)
+        for (int i : {0,1,8,9,10,11}) pad[i]=0;
+    if (act.press) pad[0x20/2]=255;
+    if (courseLauncher.stageChanged() || act.failed) logLaunch(in,act.failed);
+    lanGame.preparing=courseLauncher.status();
+    if (act.failed) lanGame.courseFailed(now,act.failed);
+}
+void __cdecl padsFrame()
+{
+    reinterpret_cast<void(__cdecl*)()>(updatePads)();
+    raceLaunchFrame();
 }
 
 // CPad::UpdateMouse, called by CPad::UpdatePads at the start of each game
@@ -252,6 +353,7 @@ void __cdecl drawAfterFade()
 void __cdecl drawFrame()
 {
     reinterpret_cast<void(__cdecl*)()>(render2D)();
+    readFlags();
     if (introStepped)
     {
         if (!afterFadeHook) drawNewGameStart();
@@ -299,6 +401,13 @@ void __cdecl drawFrame()
     lanGame.newGameFrame(now);
     lastLive = s;
     uiContext=lanGame.context(replay,hud,overlay.detailsOn());
+    // A finished race list returns everyone to the lobby: the pause menu's
+    // GhostRun page, or the F6 menu without the pause hooks.
+    if (lanGame.takeLobbyRequest())
+    {
+        if (pauseHooks) lobbyPending=true;
+        else if (!ui.open() && !*reinterpret_cast<volatile BYTE*>(0xBA67A4)) ui.page=ghost::MainMenu::Main;
+    }
     static bool wasOpen{};
     if (ui.open())
         updatePointer(GetForegroundWindow(), !wasOpen);
@@ -367,7 +476,7 @@ constexpr uintptr_t drawBlips = 0x588050;
 void __cdecl radarBlips(DWORD argument)
 {
     reinterpret_cast<void(__cdecl*)(DWORD)>(drawBlips)(argument);
-    lanGame.drawRadar(GetTickCount());
+    ghost::radar::draw(lanGame.radarMarkers(),GetTickCount());
 }
 
 // Both GTA front ends use the same menu table and text lookup sites.
@@ -712,6 +821,7 @@ ghost::front::Event menuEvent(BYTE* manager,ghost::TitleMenu& t,ghost::PauseMenu
 
 void __fastcall titleProcess(BYTE* manager,void*)
 {
+    readFlags();
     using namespace ghost;
     auto& screen=manager[0x15D];
     auto& selected=*reinterpret_cast<int*>(manager+0x54);
@@ -814,6 +924,7 @@ void drawMenuVersion()
 
 void __fastcall titleDraw(BYTE* manager,void*)
 {
+    readFlags();
     const bool open=manager[0x15D]==1 && titleMenu.page!=ghost::TitleMenu::Closed;
     ghost::ScopedTitleScreen layout(open ? startScreen : nullptr,titleMenu);
     reinterpret_cast<NativeMenu>(0x57C290)(manager);
@@ -822,6 +933,26 @@ void __fastcall titleDraw(BYTE* manager,void*)
 
 void __fastcall pauseProcess(BYTE* manager,void*)
 {
+    // Open the frontend for a finished race list like the load request
+    // below, then move from GTA's pause screen to the GhostRun page.
+    if (lobbyPending && !manager[0x5C] && !manager[0x32])
+    {
+        manager[0x33]=1;
+        lobbyPending=false;
+        lobbyOpening=true;
+    }
+    else if (lobbyOpening && manager[0x5C])
+    {
+        lobbyOpening=false;
+        if (manager[0x15D]!=1)
+        {
+            ui.close();
+            pauseMenu.show(ghost::PauseMenu::Home);
+            switchScreen(manager,1);
+            *reinterpret_cast<int*>(manager+0x54)=1;
+        }
+    }
+    readFlags();
     using namespace ghost;
     auto& screen=manager[0x15D];
     auto& selected=*reinterpret_cast<int*>(manager+0x54);
@@ -939,6 +1070,7 @@ void __fastcall pauseProcess(BYTE* manager,void*)
 
 void __fastcall pauseDraw(BYTE* manager,void*)
 {
+    readFlags();
     const bool open=manager[0x15D]==1 && pauseMenu.open();
     ghost::ScopedTitleScreen layout(open ? startScreen : nullptr,pauseMenu.rows(),ghost::pauseScreen,ghost::pauseSlot,
         pauseMenu.page==ghost::PauseMenu::Home ? 380 : 490,pauseMenu.groupBreak());
@@ -980,6 +1112,9 @@ void install(HMODULE self)
         ghost::readAt(0x45CEA0,1,displacement) && 0x45CEA5u + displacement == 0x156ED70 &&
         ghost::readAt(restoreClothes,0,prologue) && prologue == 0x0824448B)
         replaceCall(0x156EE60, restoreClothes, uintptr_t(&replayClothes));
+    // Race list automatic launch: optional. Without it runners walk into
+    // the marker and pick the course themselves.
+    replaceCall(0x53BEE6, updatePads, uintptr_t(&padsFrame));
     // Menu mouse: optional. Without it the menu works from the keyboard.
     mouseHooked=replaceCall(0x541DD7, updateMouse, uintptr_t(&menuMouse));
     titleHooks=replaceCall(0x53E82D,0x57C290,uintptr_t(&titleDraw)) &&

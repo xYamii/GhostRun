@@ -61,4 +61,14 @@ inline void pausedStep(bool freeze,volatile BYTE& codePause,Callback process)
     process();
     codePause=0;
 }
+
+// Code pause skips CHeli::UpdateHelis (0x53BFE2), including its per-frame
+// reset at 0x6C79AC. PreRender still appends lights at 0x6C54F7 without
+// checking the two-entry limit. Restore just that reset on held frames.
+template<class Callback>
+inline void worldStep(bool freeze,volatile BYTE& codePause,volatile DWORD& heliLights,Callback process)
+{
+    if (freeze) heliLights=0;
+    pausedStep(freeze,codePause,process);
+}
 }
