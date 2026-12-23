@@ -1,0 +1,59 @@
+#pragma once
+#include "Segment.h"
+#include "Telemetry.h"
+#include <algorithm>
+#include "core/lobby/Start.h"
+
+namespace ghost
+{
+// The player ped is local and stable during this game-thread callback.
+inline bool applyConditions(const Conditions& c)
+{
+    if (!c.valid()) return false;
+    if (!c.custom()) return true;
+    uintptr_t ped{};
+    float hp{};
+    if (!readAt(vc::data::players,0,ped) || !readAt(ped,vc::health,hp) || !(hp>0)) return false;
+    if (c.health) *reinterpret_cast<float*>(ped+vc::health)=float(c.health);
+    if (c.armour) *reinterpret_cast<float*>(ped+vc::armour)=float(c.armour-1);
+    return true;
+}
+
+struct StartRules
+{
+    using Segment=ghost::Segment;
+    static bool selected(const Segment& plan) { return plan.first!=0; }
+    static bool valid(const Segment& plan) { return plan.valid(); }
+    template<class Apply>
+    static bool apply(const Segment& plan,Apply& callback)
+    {
+        return !plan.settings.custom() || callback(plan.settings);
+    }
+};
+using StartGrid=GridHold<StartRules>;
+using StartGate=CountdownGate<StartRules>;
+
+// Scope an extra control-disable bit to CGame::Process during the fade.
+// Preserve any changes GTA makes to its other flags during the update.
+template<class Callback>
+inline void blockMovement(bool block,volatile WORD& flags,Callback process)
+{
+    constexpr WORD mask=0x8000;
+    if (!block || (flags&mask)) { process(); return; }
+    flags|=mask;
+    process();
+    flags&=WORD(~mask);
+}
+
+// Scope the engine pause to a single update. HUD, networking and the race
+// timer continue, and no pause bit stays set between frames.
+template<class Callback>
+inline void pausedStep(bool freeze,volatile BYTE& codePause,Callback process)
+{
+    if (!freeze || codePause) { process(); return; }
+    codePause=1;
+    process();
+    codePause=0;
+}
+
+}

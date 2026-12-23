@@ -9,6 +9,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
 SA = ROOT / "games" / "gta-sa"
+VC = ROOT / "games" / "gta-vc"
 FLAGS = ["cl", "/nologo", "/std:c++17", "/EHsc", "/W4", "/utf-8"]
 
 
@@ -42,13 +43,24 @@ def test_sa():
     run(sys.executable, "test_package.py")
 
 
+def test_vc(exe):
+    run("msbuild", "GhostRunVC.vcxproj", "/p:Configuration=Release",
+        "/p:Platform=Win32", "/verbosity:minimal")
+    run(*FLAGS, f"/I{ROOT}", f"/I{VC}", ROOT / "tests/gta-vc/Tests.cpp", "/Fe:VcTests.exe", cwd=BUILD)
+    run(BUILD / "VcTests.exe", *([exe] if exe else []), cwd=BUILD)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--core", action="store_true", help="Run just the isolated core tests")
+    parser.add_argument("--vc", action="store_true", help="Run the core and Vice City tests")
+    parser.add_argument("--vc-exe", help="Japanese gta-vc.exe to check the hook addresses against")
     args = parser.parse_args()
     BUILD.mkdir(exist_ok=True)
     test_core()
     if not args.core:
+        test_vc(args.vc_exe)
+    if not args.core and not args.vc:
         if not (BUILD / "V1.grpack").is_file():
             raise SystemExit("Full SA tests need the release V1.grpack in build/. See README.md.")
         test_sa()

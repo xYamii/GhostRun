@@ -33,6 +33,7 @@ struct MenuContext
     bool recording{}, playing{}, take{}, hud=true, details{};
     // Save file for the selected segment: prepare it, or download the host's save.
     bool canPrepare{}, prepared{}, download{}, sharing{};
+    bool demo=true;     // offer the loopback room when there is no room file
     int progress=-1;    // host save download: -1 none, -2 failed, 0 to 100
     const char* prepareError{};
     const char* copyStatus{};

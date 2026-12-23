@@ -49,7 +49,7 @@ public:
         {
             add(Join);
             add(Create);
-            add(c.roomFile ? Reconnect : Demo);
+            if (c.roomFile || c.demo) add(c.roomFile ? Reconnect : Demo);
         }
         else if (c.link==MenuContext::Connecting) add(Cancel);
         else
