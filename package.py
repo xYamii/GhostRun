@@ -97,8 +97,8 @@ gameplay. Resume to see a simulated P2. Choose Leave room to stop.
 
 Solo runs
 Create a room as Host and runner. Share a segment, select Start solo
-or press F10. GTA loads slot 8 automatically and shows a centered
-3, 2, 1, GO! after the verified load. With no segment, choose a game first
+or press F10. GTA starts New Game or loads slot 8 automatically and shows
+a centered 3, 2, 1, GO! countdown. With no segment, choose a game first
 and press F10 during gameplay. When alone, you can skip F9.
 
 Main menu lobby
@@ -115,7 +115,11 @@ The NMG V1.grpack from 0.0.12-alfa still works with this build.
 In Segment setup, move to Route and press Right once from Story to
 choose DLC Missions. Select Start 87-89 for Zero, 90-93 for Cesar or
 94-99 for Heist. The built-in Save row reads DLC +REP.
-Every built-in start includes an F3 replay (+REP) based on its checkpoint.
+For Big Smoke, choose Story > Start > 001 Big Smoke, set Finish and
+select Share route. New Game leaves slot 8 and replay.rep untouched.
+For Races and schools, set Goal to the school you want. The built-in
+V1 save starts near that school. Custom saves keep their own positions.
+Every built-in save includes an F3 replay (+REP) based on its checkpoint.
   02-07 Big Smoke
   08    OG Loc
   09-28 Life's a Beach

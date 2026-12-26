@@ -59,14 +59,15 @@ inline void testOrderMenu()
     assert((host.draft.order==StoryOrder{2,{48,49}}) && host.step==1);
     key(KeyLeft);
     assert(host.draft.order.ids[1]==47 && strstr(host.orderWarning(),"already"));
-    for (unsigned i=2;i<maxStorySplits;++i) key(KeyInsert);
+    const auto savedSplits=StoryOrder::range(2,86).count;
+    for (unsigned i=2;i<savedSplits;++i) key(KeyInsert);
     const auto full=host.draft;
-    assert(full.order.count==maxStorySplits);
+    assert(full.order.count==savedSplits);
     key(KeyInsert);
     key(KeyRight|KeyShift);
     assert(host.draft==full);
     key(KeyUp|KeyShift);
-    assert(host.step==int(maxStorySplits)-11);
+    assert(host.step==int(savedSplits)-11);
     host.update(M::Remove,0,true,{});
     assert(host.draft==full);
     key(KeyBack);
@@ -596,6 +597,36 @@ inline void testSegments()
         assert(!verify(other,"GTASAsf8.b",false,false));
         assert(!verify(other,"GTASAsf8.b",true,true));
         assert(!verify(remote,"GTASAsf8.b",true,false));
+        // Start on Ryder and cycle all four schools via the actual goal row.
+        SegmentMenu picker;
+        picker.visible=true;
+        picker.field=2;
+        picker.draft={2,27,0,RaceWin};
+        const float entrances[][3]={{-2029.72f,-120.93f,35.17f},{1173.88f,1351.04f,10.92f},
+            {-2187.38f,2416.55f,5.17f},{414.39f,2533.61f,19.15f}};
+        for (const auto& entrance:entrances)
+        {
+            picker.update(SegmentMenu::Right,0,false,{});
+            const auto plan=picker.draft;
+            assert(plan.schoolStart() && plan.valid());
+            char label[48]{};
+            picker.builtinLabel(label);
+            assert(strstr(label,plan.schoolStart()->name));
+            assert(stage(file.c_str(),slot.c_str(),plan)==Result::Loaded);
+            assert(matchesSlot(slot.c_str(),plan) && !matchesSlot(slot.c_str(),other));
+            assert(verify(plan,"GTASAsf8.b",true,false));
+            assert(readSource(slot.c_str(),*buffer,read));
+            int passed{};
+            memcpy(&passed,buffer->data()+326+4*raceEvent(plan.last)->flag,sizeof(passed));
+            assert(passed==0);
+            float pos[3]{};
+            memcpy(pos,buffer->data()+55095+20,sizeof(pos));
+            for (int j=0;j<3;++j) assert(std::abs(pos[j]-entrance[j])<4.f);
+            Segment personal=plan;
+            personal.source=7;
+            assert(!personal.schoolStart() && personal.valid());
+        }
+        assert(stage(file.c_str(),slot.c_str(),other)==Result::Loaded);
         auto own=other;
         own.source=7;
         own.hash=id;

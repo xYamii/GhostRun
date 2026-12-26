@@ -9,6 +9,12 @@ inline void testMissions()
     Route route(plan);
     assert(route.count==4 && route.autoFinish);
     assert(Route({2,86,0,0}).count==89);
+    assert(Route({1,86}).count==90 && !Route({1,87}).count);
+    Segment intro{1,1};
+    assert(intro.newGame() && intro.valid() && !strcmp(Route(intro).steps[0]->pass,"INTRO_1"));
+    assert(strandOf(1)->global==448 && strandOf(1)->value==1);
+    intro.source=1;
+    assert(!intro.valid());
     assert(Route({23,23,0,0}).count==1);
     assert(Route({84,86,0,0}).count==1);
     assert(Route({28,29,0,0}).count==3 && Route({40,41,0,0}).count==3);
@@ -20,7 +26,7 @@ inline void testMissions()
     assert(!strcmp(Route({95,95}).steps[0]->pass,"HEIST_3"));
     assert(!strcmp(Route({96,96}).steps[0]->pass,"HEIST_2"));
     assert(!strcmp(Route({99,99}).steps[0]->pass,"HEIST_9"));
-    for (BYTE n=2;n<=99;++n)
+    for (BYTE n=1;n<=99;++n)
     {
         const Route one({n,n});
         assert(one.count==1 && one.autoFinish && canonical(n)>=canonical(n-1));
@@ -92,6 +98,11 @@ inline void testMissions()
         assert(strlen(m.thread)<=8 && strlen(m.pass)<=8);
         Segment p{2,86};
         p.order={1,{m.checkpoint}};
+        if (m.checkpoint==1)
+        {
+            assert(!p.valid());
+            p={1,1};
+        }
         Route r(p);
         assert(r.count==1 && r.autoFinish);
         t.begin(i+1,p,r);

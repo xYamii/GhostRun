@@ -193,7 +193,7 @@ struct TitleMenu
             if (i==3) return 4;
             --i;
         }
-        if (editor.draft.newGame() && i>=3) return 7;
+        if (editor.draft.newGame() && i>=(editor.draft.bigSmoke() ? 4 : 3)) return 7;
         if (editor.draft.activity && i>=2) ++i;
         return i==4 ? 8 : i==5 ? 7 : i;
     }
@@ -269,6 +269,8 @@ struct TitleMenu
         if (page!=Setup) return "Use left and right to change a value. Hold Shift for larger steps.";
         if (row==rows()-1) return "Return to the lobby.";
         const int field=setupItem(row);
+        if (editor.draft.bigSmoke())
+            return "Big Smoke starts a New Game at GO. Choose Finish to time more missions.";
         if (editor.draft.newGame())
         {
             if (field==3) return "Left / right changes the goal. Hold Shift for steps of 10.";
@@ -280,7 +282,7 @@ struct TitleMenu
         }
         if (field==1 && !editor.draft.activity) return editor.draft.dlcMissions() ?
             "Zero, Cesar and Heist. Choose a start from 87 to 99." :
-            "Story missions 2 to 86. Press right for DLC Missions.";
+            "Story missions 1 to 86. Press right for DLC Missions.";
         if (field==8) return editor.draft.activity ? "Adjust health, armour and weapons." : "Edit split order, health, armour and weapons.";
         if (field==3 && editor.tournament()) return "Press Enter to build the race list.";
         if (field==2 || (field==3 && !editor.draft.activity))
@@ -345,6 +347,7 @@ struct TitleMenu
         if (i<1) return;
         const auto old=editor.draft;
         editor.setCheckpoint(picker.field-1,picker.matches[picker.first+i-1]);
+        if (editor.draft.bigSmoke()) reference=0;
         if (!(old==editor.draft)) dirty=edited=true;
         back();
     }
@@ -392,6 +395,7 @@ struct TitleMenu
             editor.visible=true;
             editor.update(flags|(direction>0 ? SegmentMenu::Right : SegmentMenu::Left),0,false,{});
         }
+        if (editor.draft.bigSmoke()) reference=0;
         if (!(editor.draft==previous) || editor.choice!=previousChoice || reference!=oldReference)
         {
             dirty=edited=true;
@@ -447,7 +451,7 @@ struct TitleMenu
         else if (page==Setup || page==Advanced)
         {
             strcpy_s(line[8],"More settings");
-            if (d.newGame()) strcpy_s(line[0],"Start   New Game");
+            if (d.newGame()) strcpy_s(line[0],d.bigSmoke() ? "Save   New Game" : "Start   New Game");
             else if (d.source==packSource) sprintf_s(line[0],"Save   %s",editor.packLabel());
             else if (d.source) sprintf_s(line[0],"Save   Slot %d",d.source);
             else

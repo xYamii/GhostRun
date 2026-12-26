@@ -55,10 +55,26 @@ inline saves::Result prepareBuiltin(const wchar_t* path,const Segment& plan,shar
         }
         if (&cp==selected) chosen=std::move(files);
     }
-    if (!reference.empty())
+    const auto* start=plan.schoolStart();
+    if (!reference.empty() || (start && start->sha256))
     {
         auto save=std::make_unique<saves::Block>();
         memcpy(save->data(),chosen.data.data(),save->size());
+        if (start && start->sha256)
+        {
+            // These offsets apply only to the verified N.O.E. save above.
+            // Change the title, CJ and streaming camera on the outgoing copy.
+            auto* data=save->data();
+            memset(data+9,0,100);
+            memcpy(data+9,start->name,strlen(start->name));
+            memcpy(data+55095+4+0x10,start->player,sizeof(start->player));
+            memcpy(data+5+0x70,start->camera,sizeof(start->camera));
+            DWORD sum{};
+            for (DWORD i=0;i<saves::size-4;++i) sum+=data[i];
+            memcpy(data+saves::size-4,&sum,sizeof(sum));
+            char hex[65]{};
+            if (!saves::digest(*save,hex) || strcmp(hex,start->sha256)) return saves::Result::Corrupt;
+        }
         const share::Bytes native(chosen.data.begin()+saves::size,chosen.data.end());
         if (!chosen.publish(*save,reference,native)) return saves::Result::Corrupt;
     }

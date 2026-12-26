@@ -565,7 +565,9 @@ class Live : private RoomFiles
         if (!plan.first) strcpy_s(t.routeName,"Free roam");
         else if (plan.customChiliad()) plan.chiliadLabel(t.routeName);
         else if (plan.activity==Challenges) strcpy_s(t.routeName,challenge::title(plan.last));
-        else if (plan.newGame() && !plan.fullGoal())
+        else if (const auto* start=plan.schoolStart()) strcpy_s(t.routeName,start->name);
+        else if (plan.bigSmoke() && plan.last==1) strcpy_s(t.routeName,"Big Smoke");
+        else if (plan.activity && plan.newGame() && !plan.fullGoal())
             sprintf_s(t.routeName,"%s (%u)",plan.activityName(),unsigned(plan.last));
         else if (plan.activity || plan.order.count) strcpy_s(t.routeName,plan.activityName());
         else sprintf_s(t.routeName,"%.34s  -  %.34s",checkpointName(plan,plan.first),checkpointName(plan,plan.last));

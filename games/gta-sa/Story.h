@@ -32,6 +32,7 @@ struct Mission
 // A step without a key names a main.scm global that only its success path
 // sets to one. King in Exile (CATCUT) sets $2163 just before cleanup.
 inline constexpr Mission missions[] = {
+    {1, "INTRO1", "INTRO_1", "Big Smoke"},
     {2, "INTRO2", "INTRO_2", "Ryder"},
     {3, "SWEET1", "SWEET_1", "Tagging up Turf"},
     {4, "SWEET1B", "SWEET1B", "Cleaning the Hood"},
@@ -139,7 +140,7 @@ inline constexpr Mission missions[] = {
 constexpr unsigned missionCount=unsigned(std::size(missions));
 constexpr unsigned missionLimit=missions[missionCount-1].checkpoint+1;
 // The packet fits the longer of the two packs, including intermediate splits.
-constexpr unsigned maxStorySplits=89;
+constexpr unsigned maxStorySplits=90;
 
 // Strand counters: the main.scm global a step's pass raises and the value
 // it reaches, as the SA LiveSplit autosplitter splits on them (global
@@ -157,6 +158,7 @@ struct Strand
     BYTE value;
 };
 inline constexpr Strand strands[]={
+    {1,448,1},
     {2,448,2},
     {3,452,1},
     {4,452,2},
@@ -253,7 +255,7 @@ inline const Strand* strandOf(int checkpoint)
 // NMG save numbers and story split IDs are separate. Events between saves
 // still count in a range. All three finale saves use the same pass key.
 inline constexpr BYTE checkpointSplits[]={
-    0,0,
+    0,1,
     2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,24,25,26,27,28, // Los Santos
     29,31,32,35,36,37,38,39,41,                                           // Badlands
     42,43,44,45,48,49,50,51,52,53,55,56,58,60,61,63,64,65,               // San Fierro
@@ -269,7 +271,7 @@ inline constexpr int canonical(int number)
 
 inline constexpr int saveForSplit(int id)
 {
-    for (int n=2;n<int(std::size(checkpointSplits));++n)
+    for (int n=1;n<int(std::size(checkpointSplits));++n)
         if (canonical(n)==id) return n;
     return 0;
 }
@@ -329,7 +331,9 @@ struct StoryOrder
         {
             position=(position+direction+int(missionCount))%int(missionCount);
             const auto candidate=missions[position].checkpoint;
-            if ((candidate>=canonical(firstSide))!=dlc) continue;
+            // A saved game has already passed Big Smoke. Only a New Game
+            // range can include that split.
+            if (candidate==1 || (candidate>=canonical(firstSide))!=dlc) continue;
             if (std::find(ids.begin(),ids.begin()+count,candidate)!=ids.begin()+count) continue;
             last=candidate;
             if (--distance==0) break;

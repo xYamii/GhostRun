@@ -1277,55 +1277,58 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     assert(!hostGame.frozen(t) && !hostGame.context(replay,true,false).racing);
     puts("Solo auto-load, cancelled or wrong load, fade, GO, same-segment reset and stop passed");
 
-    // Reproduce Taxi on the title screen and F10 from the world. The
+    // Reproduce New Game on the title screen and F10 from the world. The
     // timer still runs, but GTA renders no world frames until after GO.
     auto beforeTaxi=hostGame.menu;
-    host.show(TitleMenu::Room);
-    title(TitleMenu::Edit);
-    host.editor.draft=Segment::fresh(Taxi);
-    host.editor.draft.last=3;
-    host.edited=true;
-    title(TitleMenu::Publish);
-    for (bool fromTitle:{true,false})
+    for (Segment newRoute:{Segment{1,1},Segment{1,2},Segment{1,3,0,Taxi}})
     {
-        t+=50;
-        if (fromTitle) title(TitleMenu::Solo);
-        else step(hostGame,t,CmdStart);
-        assert(hostGame.takeLoadRequest(fromTitle));
-        if (!fromTitle) hostGame.restarting(t+1);
-        t+=100;
-        fade=255.f;
-        // GTA creates CJ before CGame::Process has closed the frontend.
-        // Freezing at this point prevents both flags from ever clearing.
-        auto& menuActive=*reinterpret_cast<BYTE*>(0xBA67A4);
-        auto& userPause=*reinterpret_cast<BYTE*>(0xB7CB49);
-        menuActive=userPause=1;
-        for (int n=0;n<4;++n,t+=1050)
+        host.show(TitleMenu::Room);
+        title(TitleMenu::Edit);
+        host.editor.draft=newRoute;
+        host.edited=true;
+        title(TitleMenu::Publish);
+        assert(hostGame.menu.confirmed && hostGame.menu.selected==newRoute && !hostGame.expectsLoad());
+        for (bool fromTitle:{true,false})
         {
+            t+=50;
+            if (fromTitle) title(TitleMenu::Solo);
+            else step(hostGame,t,CmdStart);
+            assert(hostGame.takeLoadRequest(fromTitle));
+            if (!fromTitle) hostGame.restarting(t+1);
+            t+=100;
+            fade=255.f;
+            // GTA creates CJ before CGame::Process has closed the frontend.
+            // Freezing at this point prevents both flags from ever clearing.
+            auto& menuActive=*reinterpret_cast<BYTE*>(0xBA67A4);
+            auto& userPause=*reinterpret_cast<BYTE*>(0xB7CB49);
+            menuActive=userPause=1;
+            for (int n=0;n<4;++n,t+=1050)
+            {
+                hostGame.newGameFrame(t);
+                assert(!hostGame.frozen(t) && hostGame.awaitingNewGame());
+                if (n==1) menuActive=0;
+                if (n==2) { menuActive=1; userPause=0; }
+            }
+            menuActive=userPause=0;
             hostGame.newGameFrame(t);
-            assert(!hostGame.frozen(t) && hostGame.awaitingNewGame());
-            if (n==1) menuActive=0;
-            if (n==2) { menuActive=1; userPause=0; }
+            const auto start=t;
+            for (int n=0;n<80;++n,t+=50)
+            {
+                assert(hostGame.frozen(t)==(n<=60));
+                intro(hostGame);
+                const int expected=n<20 ? 3 : n<40 ? 2 : n<60 ? 1 : 0;
+                assert(hostGame.countdown(t)==expected);
+            }
+            assert(t-start==4000 && hostGame.gate.applied() && !hostGame.frozen(t));
+            fade=0.f;
+            assert(!hostGame.needsIntroStep());
+            step(hostGame,t,0);
+            assert(hostGame.context(replay,true,false).running && hostGame.standings.route.count==newRoute.last);
+            t+=50;
+            step(hostGame,t,CmdStop);
         }
-        menuActive=userPause=0;
-        hostGame.newGameFrame(t);
-        const auto start=t;
-        for (int n=0;n<80;++n,t+=50)
-        {
-            assert(hostGame.frozen(t)==(n<=60));
-            intro(hostGame);
-            const int expected=n<20 ? 3 : n<40 ? 2 : n<60 ? 1 : 0;
-            assert(hostGame.countdown(t)==expected);
-        }
-        assert(t-start==4000 && hostGame.gate.applied() && !hostGame.frozen(t));
-        fade=0.f;
-        assert(!hostGame.needsIntroStep());
-        step(hostGame,t,0);
-        assert(hostGame.context(replay,true,false).running && hostGame.standings.route.count==3);
-        t+=50;
-        step(hostGame,t,CmdStop);
     }
-    puts("Solo Taxi at full fade from title and F10, countdown and GO without world rendering passed");
+    puts("Solo Big Smoke and Taxi at full fade from title and F10, countdown and GO without world rendering passed");
     menuStep(hostGame,host,TitleMenu::Leave);
     hostGame.menu=beforeTaxi;
     // Apply the same entry in offline practice. Removing the pack before

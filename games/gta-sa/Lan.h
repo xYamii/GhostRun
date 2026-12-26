@@ -9,7 +9,7 @@
 namespace ghost::lan
 {
 constexpr int maxBones=42;
-constexpr BYTE protocol=31;
+constexpr BYTE protocol=32;
 
 // FNV-1a identifies accidental setup differences. The local SHA-256 checks
 // still authenticate each checkpoint against the compiled catalogue.
@@ -28,6 +28,12 @@ inline SetupId setupId(const Segment& plan)
             append(hash,key,sizeof(key));
             append(hash,cp.sha256,64);
             if (const auto* rep=v1Replay(cp.number)) append(hash,rep->sha256,64);
+        }
+        for (const auto& start:schools)
+        {
+            append(hash,&start.flag,sizeof(start.flag));
+            append(hash,&start.base,1);
+            if (start.sha256) append(hash,start.sha256,64);
         }
         for (const auto& step:missions)
         {

@@ -165,6 +165,27 @@ inline const Mission* raceEvent(BYTE goal)
     return goal>=2 && goal-2<eventCount ? &raceEvents[goal-2] : nullptr;
 }
 
+// Match the school's pass flag, independently of its position in the menu.
+// Flight already has a V1 start. The others use outdoor checkpoint 59,
+// where all three schools are available and their pass flags are clear.
+struct SchoolStart
+{
+    WORD flag;
+    BYTE base;
+    const char* name;
+    float player[3],camera[3];
+    const char* sha256;
+};
+inline constexpr SchoolStart schools[]={
+    {86,59,"Driving School",{-2029.72f,-124.f,35.32f},{-2029.72f,-127.f,37.f},
+        "2f450f9ca9c75f33670028db50b97342de0241ae23e237446e57a0870c8c6985"},
+    {2201,59,"Bike School",{1177.f,1351.f,11.f},{1180.f,1351.f,13.f},
+        "6b6a942cd9423044049c7e58d6b804ef1340827b045d57989f925859920c79fa"},
+    {1969,59,"Boat School",{-2187.38f,2419.5f,5.25f},{-2187.38f,2422.5f,7.25f},
+        "167ae57ce24197d005975c590d760bda2debd163dbe1ab4ac250aac55937702c"},
+    {87,58,"Flight School",{},{},nullptr},
+};
+
 struct Goal
 {
     const char* name;
@@ -212,11 +233,30 @@ struct Segment
 {
     BYTE first{}, last{}, satchel{}, activity{};
     Conditions settings{};
-    BYTE source{}, reserved[3]{};
+    BYTE source{}, reserved[2]{};
     SaveHash hash{};
     StoryOrder order{};
     // Checkpoint 1 is reserved for a native New Game. No file or loadout.
-    bool newGame() const { return first==1 && startsNewGame(activity); }
+    bool bigSmoke() const { return first==1 && activity==Story; }
+    bool newGame() const { return bigSmoke() || (first==1 && startsNewGame(activity)); }
+    const SchoolStart* school() const
+    {
+        if (activity==RaceWin)
+            if (const auto* event=raceEvent(last))
+                for (const auto& start:schools) if (start.flag==event->flag) return &start;
+        return nullptr;
+    }
+    const SchoolStart* schoolStart() const
+    {
+        const auto* start=school();
+        return !source && start && first==start->base ? start : nullptr;
+    }
+    const char* builtinHash() const
+    {
+        if (const auto* start=schoolStart(); start && start->sha256) return start->sha256;
+        const auto* cp=lookup(satchel!=0,first);
+        return cp ? cp->sha256 : nullptr;
+    }
     bool ringChallenge() const { return activity==Challenges && (last==challenge::BMX || last==challenge::NRG); }
     bool customChiliad() const { return activity==Challenges && last==challenge::ChiliadCustom; }
     template<size_t N>
@@ -263,6 +303,12 @@ struct Segment
     }
     void goalLabel(char (&text)[48]) const
     {
+        if (bigSmoke())
+        {
+            if (last==1) strcpy_s(text,"Big Smoke");
+            else sprintf_s(text,"Big Smoke to %03u",unsigned(last));
+            return;
+        }
         if (activity==Challenges)
         {
             strcpy_s(text,challenge::title(last));
@@ -332,10 +378,12 @@ struct Segment
                 seen|=1u<<id;
             }
         }
-        else if (!order.valid() || (order.count && (activity || !first))) return false;
+        else if (!order.valid() || (order.count && (activity || !first ||
+            std::find(order.ids.begin(),order.ids.end(),1)!=order.ids.end()))) return false;
         if (!settings.valid() || (!first && (settings.custom() || source)) ||
             activity>=std::size(goals) || satchel || (source>7 && source!=packSource) ||
-            reserved[0] || reserved[1] || reserved[2] || (!source && hash!=SaveHash{})) return false;
+            reserved[0] || reserved[1] || (!source && hash!=SaveHash{})) return false;
+        if (bigSmoke()) return !source && !settings.custom() && !order.count && last && last<firstSide;
         if (startsNewGame(activity)) return newGame() && !source &&
             !settings.custom() && last && last<=goals[activity].maximum;
         if (activity) return first>=2 && first<=lastCheckpoint && last && last<=goals[activity].maximum;
@@ -384,10 +432,10 @@ inline bool matchesSlot(const wchar_t* path,const Segment& plan)
     SaveHash hash{};
     if (!data || !readSource(path,*data,hash)) return false;
     if (plan.source) return plan.hash==hash;
-    const auto* entry=lookup(plan.satchel!=0,plan.first);
+    const auto* expected=plan.builtinHash();
     char hex[65]{};
     hexDigest(hash,hex);
-    return entry && !strcmp(hex,entry->sha256);
+    return expected && !strcmp(hex,expected);
 }
 
 // A local receipt lets a later session distinguish our last custom copy
@@ -452,6 +500,8 @@ inline Result commit(const wchar_t* slot,const Block& data,const SaveHash* custo
         bool known=false;
         for (const auto& entry:checkpoints)
             if (!strcmp(hex,entry.sha256)) known=true;
+        for (const auto& start:schools)
+            if (start.sha256 && !strcmp(hex,start.sha256)) known=true;
         static constexpr const char* legacyHashes[]={
 #include "LegacyV1Hashes.inc"
         };
@@ -563,10 +613,10 @@ public:
             return ok && block && used==size && plan.first && plan.valid() &&
                 validSave(*block) && digest(*block,hash) && hash==plan.hash;
         }
-        const auto* cp=lookup(plan.satchel!=0,plan.first);
+        const auto* expected=plan.builtinHash();
         char hex[65]{};
-        return ok && block && used==size && cp && plan.valid() &&
-            digest(*block,hex) && !strcmp(hex,cp->sha256);
+        return ok && block && used==size && expected && plan.valid() &&
+            digest(*block,hex) && !strcmp(hex,expected);
     }
 };
 
@@ -655,12 +705,12 @@ struct SegmentMenu
     enum Key : unsigned { Menu=64, Up=128, Down=256, Left=512, Right=1024, Apply=2048, Fast=4096, Ctrl=8192,
         Insert=16384, Order=32768, Remove=65536 };
 
-    bool hasOrder() const { return draft.first && draft.ordered(); }
+    bool hasOrder() const { return draft.first && !draft.bigSmoke() && draft.ordered(); }
     bool tournament() const { return draft.activity==Tournament; }
     bool raceList() const { return tournament() || draft.customChiliad(); }
     bool hidden(int f) const
     {
-        if (draft.newGame()) return f!=0 && f!=2;
+        if (draft.newGame()) return f!=0 && f!=2 && !(draft.bigSmoke() && f==1);
         // A race list replaces Start and Goal with the Order row.
         if (tournament()) return Conditions::hidden(f) || f==1 || f==2;
         return Conditions::hidden(f) || (draft.activity && (f==1 || (f==orderField && !draft.customChiliad())));
@@ -670,7 +720,8 @@ struct SegmentMenu
         const auto* cp=lookup(false,draft.first);
         const char* rep=v1Replay(draft.first) ? " +REP" : "";
         const char* pack=sideMission(draft.first) ? "DLC" : "V1";
-        if (draft.activity && cp) sprintf_s(text,"%s %03d   %.28s%s",pack,cp->number,cp->name,rep);
+        if (const auto* start=draft.schoolStart()) sprintf_s(text,"V1   %s%s",start->name,rep);
+        else if (draft.activity && cp) sprintf_s(text,"%s %03d   %.28s%s",pack,cp->number,cp->name,rep);
         else sprintf_s(text,"%s%s",pack,rep);
     }
     // Rows shown but not selectable in the current draft.
@@ -683,9 +734,15 @@ struct SegmentMenu
     void setCheckpoint(int target,int number)
     {
         if (guest || locked || draft.activity || (target!=1 && target!=2) || skipped(target)) return;
-        const int first=packFirst(draft.first);
-        const BYTE id=BYTE(std::clamp(number,first,first+packCount(first)-1));
-        if (target==1) { draft.first=id; if (draft.last<id) draft.last=id; }
+        const BYTE id=BYTE(draft.dlcMissions() ? std::clamp(number,firstSide,lastCheckpoint) :
+            std::clamp(number,1,firstSide-1));
+        if (id==1)
+        {
+            draft={1,1};
+            choice=-1;
+            step=0;
+        }
+        else if (target==1) { draft.first=id; if (draft.last<id) draft.last=id; }
         else { draft.last=id; if (draft.first>id) draft.first=id; }
         result=saves::Result::None;
     }
@@ -909,7 +966,7 @@ struct SegmentMenu
                 choice=-1;
                 return;
             }
-            if (draft.newGame())
+            if (startsNewGame(draft.activity))
             {
                 draft=savedDraft;
                 choice=savedChoice;
@@ -922,7 +979,11 @@ struct SegmentMenu
                 if (sideMission(draft.first)!=dlc) draft.first=dlc ? firstSide : 2;
                 draft.last=draft.first;
             }
-            else draft.last=1;
+            else
+            {
+                if (draft.bigSmoke()) draft.first=2;
+                draft.last=1;
+            }
             draft.activity=id;
             if (id==Tournament) draft.order=Segment::playlist({1});
         }
@@ -934,6 +995,7 @@ struct SegmentMenu
             if (draft.activity)
             {
                 value=BYTE(std::clamp(next,1,int(goals[draft.activity].maximum)));
+                if (const auto* start=draft.school()) draft.first=start->base;
                 if (draft.activity==Challenges)
                 {
                     if (!draft.customChiliad()) draft.order={};

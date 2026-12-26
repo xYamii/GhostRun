@@ -17,7 +17,7 @@ struct MissionPicker
 {
     static constexpr int pageSize=6;
     int field{},count{},first{};
-    int firstId=2;
+    bool dlc{};
     BYTE matches[std::size(checkpoints)]{};
     char lines[8][80]{},hint[96]{};
     bool typing{},satchel{};
@@ -51,15 +51,14 @@ struct MissionPicker
     {
         const auto key=normalize(query);
         count=first=0;
-        for (int id=firstId;id<firstId+packCount(firstId);++id)
+        for (int id=dlc ? firstSide : 1;id<=(dlc ? lastCheckpoint : firstSide-1);++id)
         {
             const auto* cp=lookup(satchel,id);
-            if (!cp) continue;
             const auto* m=storyMission(canonical(id));
             char number[4]{};
             sprintf_s(number,"%03d",id);
             if (!key.empty() && key!=number && key!=std::to_string(id) &&
-                normalize(cp->name).find(key)==std::string::npos &&
+                (!cp || normalize(cp->name).find(key)==std::string::npos) &&
                 (!m || normalize(m->title).find(key)==std::string::npos)) continue;
             if (id==current) first=count/pageSize*pageSize;
             matches[count++]=BYTE(id);
@@ -69,7 +68,7 @@ struct MissionPicker
     void open(const Segment& plan,int target)
     {
         field=target;
-        firstId=packFirst(plan.first);
+        dlc=plan.dlcMissions();
         satchel=plan.satchel!=0;
         query.clear();
         typing=false;

@@ -296,7 +296,9 @@ public:
                 label(row,goal,white,84);
                 continue;
             }
-            const auto* cp=lookup(menu.draft.satchel!=0,i==1 ? menu.draft.first : menu.draft.last);
+            const int id=i==1 ? menu.draft.first : menu.draft.last;
+            if (id==1) { label(row,"001   Big Smoke",white,84); continue; }
+            const auto* cp=lookup(menu.draft.satchel!=0,id);
             if (!cp) { label(row,"Awaiting host",muted,84); continue; }
             char title[120]{};
             sprintf_s(title,"%03d   %s",cp->number,cp->name);

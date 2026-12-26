@@ -161,7 +161,7 @@ The following steps cover the built-in checkpoints and personal slots.
 
 ## Quick start
 
-1. Use the same **Protocol 31** build on every PC. Close GTA, extract the
+1. Use the same **Protocol 32** build on every PC. Close GTA, extract the
    ZIP and follow `INSTALL.txt`. You need an ASI loader. The full ZIP includes
    `V1.grpack` with 85 NMG starts, `SideMissions.grpack` with 13 optional missions and
    `RaceStarts.grpack` with four practice starts. The smaller
@@ -336,7 +336,7 @@ roster, shown on the standings, status line and ghost tags. A name a
 player sets in GhostRunSA.ini takes priority. Without either, players
 show as P1 to P8.
 
-1. Install the same **protocol 31** GhostRunSA.asi on every PC. Older
+1. Install the same **protocol 32** GhostRunSA.asi on every PC. Older
    builds will not appear in the room. Existing room INIs still work.
    The generator prints a fresh folder inside rooms. Keep the host
    folder private. Copy its GhostRunLAN.ini beside the host ASI.
@@ -443,9 +443,16 @@ In **Segment setup**, select **Route** and press **Right** once from
 from **V1 +REP** to **DLC +REP** and the start defaults to Air Raid.
 
 Open **Start** or **Finish** to search by mission name or number.
-**Story** lists checkpoints 2 through 86. **DLC Missions** lists only
+**Story** lists missions 1 through 86. **DLC Missions** lists only
 87 through 99. Switching routes resets the range to a single mission.
 Choose a later **Finish** to time several missions.
+
+For **001 Big Smoke**, choose **Story > Start > 001 Big Smoke** in a lobby.
+**Finish** defaults to Big Smoke. Choose a later mission to keep timing
+after Big Smoke. Select **Share route**, then **Start solo** or start the
+multiplayer race. GTA starts a New Game on each runner's PC. The opening
+counts from GO. This start uses the default mission order and loadout
+and leaves slot 8 and the F3 replay untouched.
 
 | Pack | Checkpoints | Missions |
 | --- | --- | --- |
@@ -667,6 +674,18 @@ switch between built-in saves, custom packs and personal slots.
 | Races and schools | Any race win | Any new tournament win with a changed race pass key |
 | Races and schools | One event | That event's first win or pass during the race |
 
+With the built-in **Save** selected, choose **Races and schools** and set
+**Goal** to a school. The Save row shows the school name. The host needs
+`V1.grpack`. The plugin prepares a copy near the entrance and keeps the
+original pack intact. Personal slots and custom packs use their own positions.
+
+| School | Start |
+| --- | --- |
+| Driving | Doherty, San Fierro |
+| Bike | Blackfield, Las Venturas |
+| Boat | Bayside Marina |
+| Flight | Verdant Meadows, Learning to Fly |
+
 For **Races and schools**, use Left and Right on the goal row to pick
 one of the 16 street races, the
 six air races, 8-Track, Dirt Track, Kickstart, Blood Bowl, and the
@@ -679,7 +698,7 @@ is experimental on the target US game and still needs in-game testing.
 
 ### Bike challenges
 
-Use the same protocol 31 build on all PCs. In **Segment setup**, choose
+Use the same protocol 32 build on all PCs. In **Segment setup**, choose
 **Route > Challenges** and set **Goal**. Challenges require a save. Use
 the [RaceStarts practice pack](#racestarts-practice-pack) or pick a save
 near the bike with the area unlocked, then select **Share save**.

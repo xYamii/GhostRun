@@ -1,3 +1,15 @@
+# GhostRunSA 0.0.15-alfa | Big Smoke and school starts
+
+**Protocol 32 | GTA San Andreas 1.0 US | Win32**
+
+- Choose **Story > Start > 001 Big Smoke** to start a New Game. Leave
+  **Finish** on Big Smoke or choose a later mission, then **Share route**.
+  The opening counts from GO. Slot 8 and your F3 replay stay untouched.
+- Under **Races and schools**, the built-in save now starts near the
+  selected school in San Fierro, Las Venturas, Bayside or Verdant Meadows.
+  Personal slots and custom packs keep their own spawn positions.
+- All players need the updated ASI. Both packs from 0.0.13-alfa still work.
+
 # GhostRunSA 0.0.14-alfa | DLC Missions route
 
 **Protocol 31 | GTA San Andreas 1.0 US | Win32**

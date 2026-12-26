@@ -112,10 +112,10 @@ struct Publication : Bundle<Format>
         auto save=std::make_unique<saves::Block>();
         memcpy(save->data(),data.data(),save->size());
         char hex[65]{};
-        const auto* cp=lookup(plan.satchel!=0,plan.first);
+        const auto* expected=plan.builtinHash();
         auto result=saves::Result::Corrupt;
         NativeStage stage;
-        if (saves::validSave(*save) && (plan.source || (cp && saves::digest(*save,hex) && !strcmp(hex,cp->sha256))))
+        if (saves::validSave(*save) && (plan.source || (expected && saves::digest(*save,hex) && !strcmp(hex,expected))))
         {
             if (offer.native && !stage.prepare(nativePath,data.data()+saves::size,offer.native))
             {
