@@ -112,8 +112,9 @@ near the bike. Get on after GO. Travel and retries count toward the time.
 For Chiliad (custom), open Courses to reorder races or select Race only this.
 Personal slots include your current replay.rep if present.
 The NMG V1.grpack from 0.0.12-alfa still works with this build.
-In Story, select Start 87-89 for Zero, 90-93 for Cesar or 94-99 for Heist.
-GhostRun chooses the Side pack automatically for these starts.
+In Segment setup, move to Route and press Right once from Story to
+choose DLC Missions. Select Start 87-89 for Zero, 90-93 for Cesar or
+94-99 for Heist. The built-in Save row reads DLC +REP.
 Every built-in start includes an F3 replay (+REP) based on its checkpoint.
   02-07 Big Smoke
   08    OG Loc
@@ -189,7 +190,7 @@ found in either order. Shorter goals count successful jumps. Trucking
 and races still use saves. Shift + Left / Right changes the checkpoint.
 Choose Start or Finish, click Search and type a name or number. Click a
 match, or press Enter to browse and Enter to pick. Scroll to change pages.
-More settings includes Story splits and starting conditions.
+More settings includes split order and starting conditions.
 
 Alternative race setup during gameplay
 1. The host chooses Esc > GhostRun > Segment setup and applies a segment.

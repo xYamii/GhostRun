@@ -122,7 +122,7 @@ The following steps cover the built-in checkpoints and personal slots.
 1. As host, open **Segment setup**. Choose a built-in checkpoint
    or a personal save in slots 1–7. Choose the route, start and goal.
    Left and Right change values. Hold Shift for larger steps. Use
-   **More settings > Story splits** for individual missions and **Starting conditions**
+   **More settings** to edit mission splits and **Starting conditions**
    for health, armour and weapons. On weapon rows Ctrl adjusts ammo by
    one, Shift by ten and both by a hundred.
 2. Select **Share save**. Every built-in start includes the
@@ -203,7 +203,7 @@ after the finish also moves the finish forward and vice versa.
 
 **More settings** groups split order, starting conditions and the
 title menu's reference ghost. If custom splits control the finish,
-choose **Story splits > Use story order** to restore range selection.
+choose **Use story order** or **Use DLC order** in the split editor to restore range selection.
 Side activities keep their **Save** and **Goal** controls.
 
 **F6** opens a quick menu during gameplay. Use it for ready and start,
@@ -438,11 +438,14 @@ Place the packs you want to use beside `GhostRunSA.asi` on the host or
 offline PC. The plugin checks every save and replay in the selected pack
 against its built-in SHA-256 digests before writing to slot 8.
 
-In **Segment setup**, choose **Story** and open **Start** to search by
-mission name or number. The **Save** row switches automatically between
-**V1 +REP** (2 through 86) and **Side +REP** (87 through 99). Switching
-packs resets the range to one mission. Pick **Finish** in the same pack
-to time several missions.
+In **Segment setup**, select **Route** and press **Right** once from
+**Story** to choose **DLC Missions**. The built-in **Save** row changes
+from **V1 +REP** to **DLC +REP** and the start defaults to Air Raid.
+
+Open **Start** or **Finish** to search by mission name or number.
+**Story** lists checkpoints 2 through 86. **DLC Missions** lists only
+87 through 99. Switching routes resets the range to a single mission.
+Choose a later **Finish** to time several missions.
 
 | Pack | Checkpoints | Missions |
 | --- | --- | --- |
@@ -581,20 +584,19 @@ Replacing slot 8 yourself can cause the next preparation to be blocked.
 
 ## Pick individual story splits
 
-Open **Esc > GhostRun > Segment setup**, choose **Story** and
-pick the starting save. Open **More settings > Story splits** to see the timed missions
-in the current range. Guests can browse the host's list. The host or
+Open **Esc > GhostRun > Segment setup**, choose **Story** or **DLC Missions**
+under **Route** and pick the starting save. Open **More settings** and
+select **Story splits** or **DLC splits** to see the current timed missions. Guests can browse the host's list. The host or
 an offline player can edit it before a race.
 
 - Use Left/Right on **Split** to select a position and on **Mission** to
   change the mission. Hold Shift to step by ten.
 - Choose **Move earlier**, **Move later**, **Insert split** or **Remove
-  split** to edit the list. **Use story order** restores the original range.
+  split** to edit the list. **Use story order** or **Use DLC order** restores the original range.
 - Choose **Done** to return to setup, then apply or share the save.
 
 The first edit creates a custom list. Its last split becomes the automatic
-finish. Leaving setup before applying discards edits. Changing to a side
-activity clears the draft list.
+finish. Leaving setup before applying discards edits. Changing routes clears the draft list.
 
 For example, start with 002 through 005 and remove 003. Ryder, Cleaning
 the Hood and Drive-thru now get timed splits. You still play Tagging up

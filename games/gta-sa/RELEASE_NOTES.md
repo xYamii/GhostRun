@@ -1,3 +1,15 @@
+# GhostRunSA 0.0.14-alfa | DLC Missions route
+
+**Protocol 31 | GTA San Andreas 1.0 US | Win32**
+
+- In **Segment setup**, select **Route** and press **Right** once from
+  **Story** to reach **DLC Missions**. The built-in save reads **DLC +REP**.
+- **Start**, **Finish** and the split editor now show only the selected
+  route. Story covers 2 through 86. DLC Missions covers Zero, Cesar and
+  Heist at 87 through 99.
+- Keep the existing `SideMissions.grpack` and `V1.grpack` from 0.0.13-alfa.
+  The replay mapping is unchanged.
+
 # GhostRunSA 0.0.13-alfa | Zero, Cesar and Heist
 
 **Protocol 31 | GTA San Andreas 1.0 US | Win32**

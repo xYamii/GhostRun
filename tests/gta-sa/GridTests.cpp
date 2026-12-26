@@ -1195,6 +1195,13 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         for (int number:{7,8,9,28,29,35,36,86,87,90,94,99})
         {
             if (sideMission(number) && !fs::exists(fs::path(dir)/packs::sideName)) continue;
+            if (number==87)
+            {
+                hostGame.menu.field=0;
+                pauseHost(SegmentMenu::Right);
+                assert(hostGame.menu.draft.dlcMissions());
+                hostGame.menu.field=1;
+            }
             hostGame.menu.setCheckpoint(1,number);
             pauseHost(SegmentMenu::Apply);
             assert(hostGame.menu.confirmed && hostGame.menu.selected.first==number);
@@ -1205,6 +1212,7 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
                 menuStep(guestGame,guest);
             }
             assert(guestGame.menu.selected.first==number && guestGame.menu.confirmed);
+            assert(guestGame.menu.selected.dlcMissions()==(number>=87));
             share::Bytes attachment;
             assert(share::readNative(hostRep.c_str(),attachment) && !attachment.empty());
             assert(share::readNative(guestRep.c_str(),check) && check==attachment);

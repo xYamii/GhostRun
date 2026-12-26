@@ -322,15 +322,19 @@ struct StoryOrder
         while (position<int(missionCount) && missions[position].checkpoint<start) ++position;
         if (direction>0 && (position==int(missionCount) || missions[position].checkpoint!=start))
             --position;
-        distance=(std::min)(distance,int(missionCount)-count);
+        // Stay in the selected route even when wrapping or jumping ten splits.
+        const bool dlc=start>=canonical(firstSide);
+        BYTE last=0;
         for (unsigned n=0;n<missionCount;++n)
         {
             position=(position+direction+int(missionCount))%int(missionCount);
             const auto candidate=missions[position].checkpoint;
-            if (std::find(ids.begin(),ids.begin()+count,candidate)==ids.begin()+count && --distance==0)
-                return candidate;
+            if ((candidate>=canonical(firstSide))!=dlc) continue;
+            if (std::find(ids.begin(),ids.begin()+count,candidate)!=ids.begin()+count) continue;
+            last=candidate;
+            if (--distance==0) break;
         }
-        return 0;
+        return last;
     }
 };
 static_assert(sizeof(StoryOrder)==maxStorySplits+1);

@@ -567,7 +567,7 @@ class Live : private RoomFiles
         else if (plan.activity==Challenges) strcpy_s(t.routeName,challenge::title(plan.last));
         else if (plan.newGame() && !plan.fullGoal())
             sprintf_s(t.routeName,"%s (%u)",plan.activityName(),unsigned(plan.last));
-        else if (plan.activity || plan.order.count) strcpy_s(t.routeName,goals[plan.activity].name);
+        else if (plan.activity || plan.order.count) strcpy_s(t.routeName,plan.activityName());
         else sprintf_s(t.routeName,"%.34s  -  %.34s",checkpointName(plan,plan.first),checkpointName(plan,plan.last));
         const char* action=host ? "Segment setup" : "View segment";
         if (!plan.first) strcpy_s(t.segmentSummary,action);

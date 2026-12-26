@@ -239,9 +239,14 @@ struct Segment
     {
         return startsNewGame(id) ? Segment{1,goals[id].maximum,0,id} : Segment{};
     }
+    // DLC Missions has its own menu entry. The checkpoint already identifies
+    // the route on the wire, so both mission lists use the same split tracker.
+    bool dlcMissions() const { return activity==Story && sideMission(first); }
+    const char* splitLabel() const { return dlcMissions() ? "DLC splits" : "Story splits"; }
     bool fullGoal() const { return last==goals[activity].maximum; }
     const char* activityName() const
     {
+        if (dlcMissions()) return "DLC Missions";
         if (!fullGoal())
         {
             switch (activity)
@@ -664,7 +669,7 @@ struct SegmentMenu
     {
         const auto* cp=lookup(false,draft.first);
         const char* rep=v1Replay(draft.first) ? " +REP" : "";
-        const char* pack=sideMission(draft.first) ? "Side" : "V1";
+        const char* pack=sideMission(draft.first) ? "DLC" : "V1";
         if (draft.activity && cp) sprintf_s(text,"%s %03d   %.28s%s",pack,cp->number,cp->name,rep);
         else sprintf_s(text,"%s%s",pack,rep);
     }
@@ -678,10 +683,9 @@ struct SegmentMenu
     void setCheckpoint(int target,int number)
     {
         if (guest || locked || draft.activity || (target!=1 && target!=2) || skipped(target)) return;
-        const BYTE id=BYTE(std::clamp(number,2,lastCheckpoint));
-        // A start in the other pack begins a new range at that checkpoint.
-        if (sideMission(draft.first)!=sideMission(id)) draft.first=draft.last=id;
-        else if (target==1) { draft.first=id; if (draft.last<id) draft.last=id; }
+        const int first=packFirst(draft.first);
+        const BYTE id=BYTE(std::clamp(number,first,first+packCount(first)-1));
+        if (target==1) { draft.first=id; if (draft.last<id) draft.last=id; }
         else { draft.last=id; if (draft.first>id) draft.first=id; }
         result=saves::Result::None;
     }
@@ -695,7 +699,7 @@ struct SegmentMenu
                 return "A split may already be done in this save.";
         for (int i=1;i<list.count;++i)
             if (list.ids[i]<list.ids[i-1])
-                return "Changed order. Check story prerequisites.";
+                return "Changed order. Check mission prerequisites.";
         return "Check that the save allows this mission order.";
     }
 
@@ -778,6 +782,7 @@ struct SegmentMenu
         else if (edit && (keys&Insert) && list.count<list.ids.size())
         {
             const auto next=list.choice(list.count ? list.ids[step] : canonical(draft.first),1,1);
+            if (!next) return;
             if (list.count) ++step;
             for (int i=list.count;i>step;--i) list.ids[i]=list.ids[i-1];
             list.ids[step]=next;
@@ -798,7 +803,9 @@ struct SegmentMenu
         }
         else if (edit && direction && list.count && list.count<list.ids.size())
         {
-            list.ids[step]=list.choice(list.ids[step],direction,keys&Fast ? 10 : 1);
+            const auto next=list.choice(list.ids[step],direction,keys&Fast ? 10 : 1);
+            if (!next) return;
+            list.ids[step]=next;
             draft.order=list;
         }
         else return;
@@ -890,9 +897,11 @@ struct SegmentMenu
         else if (field>=6) draft.settings.change(field,direction,(keys & Fast)!=0,(keys & Ctrl)!=0);
         else if (!field)
         {
-            // Tournament is the last activity: hide it unless enabled.
-            const int count=int(std::size(goals))-int(!tournamentsEnabled && draft.activity!=Tournament);
-            const BYTE id=BYTE((draft.activity+direction+count)%count);
+            // Show Story, DLC Missions, then the regular activities.
+            const int count=1+int(std::size(goals))-int(!tournamentsEnabled && draft.activity!=Tournament);
+            const int current=draft.activity ? draft.activity+1 : int(draft.dlcMissions());
+            const int next=(current+direction+count)%count;
+            const BYTE id=next<2 ? BYTE(Story) : BYTE(next-1);
             if (startsNewGame(id))
             {
                 if (!draft.newGame()) { savedDraft=draft; savedChoice=choice; }
@@ -904,13 +913,18 @@ struct SegmentMenu
             {
                 draft=savedDraft;
                 choice=savedChoice;
-                draft.order={};
+            }
+            draft.order={};
+            step=0;
+            if (id==Story)
+            {
+                const bool dlc=next==1;
+                if (sideMission(draft.first)!=dlc) draft.first=dlc ? firstSide : 2;
                 draft.last=draft.first;
             }
-            if (id!=Story) { draft.order={}; draft.last=1; }
-            else if (draft.activity) { draft.order={}; draft.last=draft.first; }
+            else draft.last=1;
             draft.activity=id;
-            if (id==Tournament) { draft.order=Segment::playlist({1}); step=0; }
+            if (id==Tournament) draft.order=Segment::playlist({1});
         }
         else
         {

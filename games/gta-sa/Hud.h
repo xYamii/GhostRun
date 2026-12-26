@@ -102,7 +102,7 @@ public:
             const auto list=races ? menu.draft.order : menu.draft.story();
             char where[48]{};
             sprintf_s(where,"%d of %u",list.count ? menu.step+1 : 0,unsigned(list.count));
-            label(53,races ? "Races in order" : menu.draft.order.count ? "Custom splits" : "Story order",mint);
+            label(53,races ? "Races in order" : menu.draft.order.count ? "Custom splits" : menu.draft.splitLabel(),mint);
             right(53,where,muted);
             const int start=std::clamp(menu.step-page/2,0,(std::max)(0,int(list.count)-page));
             if (!list.count) label(84,"No automatic splits in this range.",muted);
@@ -206,7 +206,7 @@ public:
                 i==2 && menu.draft.order.count ? "Splits" : labels[i],name);
             if (i==SegmentMenu::orderField)
             {
-                if (!menu.hasOrder()) { label(row,"Story routes only",0xFF6E808C,84); continue; }
+                if (!menu.hasOrder()) { label(row,"Mission routes only",0xFF6E808C,84); continue; }
                 char text[48]{};
                 const auto list=menu.draft.story();
                 if (menu.draft.customChiliad()) menu.draft.chiliadLabel(text);
@@ -217,7 +217,7 @@ public:
                         menu.draft.legs()>1 ? " ..." : "");
                 }
                 else if (menu.draft.order.count) sprintf_s(text,"Custom   %u splits",unsigned(list.count));
-                else sprintf_s(text,"Story   %u splits",unsigned(list.count));
+                else sprintf_s(text,"%s   %u splits",menu.draft.dlcMissions() ? "DLC" : "Story",unsigned(list.count));
                 label(row,text,white,84);
                 if (focus) rightOf(edit ? "Enter   Edit" : "Enter   View",mint);
                 continue;
@@ -320,7 +320,7 @@ public:
             menu.draft.newGame() ? "New Game   Opening cutscene and skips count." :
             f==SegmentMenu::orderField && menu.raceList() ? (edit ? "Enter   Edit the race list" : "Enter   See every race") :
             f==SegmentMenu::orderField && menu.hasOrder() ? (edit && menu.draft.order.count ?
-                "Enter   Edit order     Delete   Back to story order" : "Enter   See every split in order") :
+                "Enter   Edit order     Delete   Reset split order" : "Enter   See every split in order") :
             edit && f==SegmentMenu::sourceField && menu.draft.activity && !menu.draft.source ?
                 "Shift + Left / Right to choose a checkpoint" :
             edit && f==SegmentMenu::sourceField ? "Left for custom packs. Right for slots 1 to 7." :

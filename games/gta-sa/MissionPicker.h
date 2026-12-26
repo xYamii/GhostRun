@@ -17,6 +17,7 @@ struct MissionPicker
 {
     static constexpr int pageSize=6;
     int field{},count{},first{};
+    int firstId=2;
     BYTE matches[std::size(checkpoints)]{};
     char lines[8][80]{},hint[96]{};
     bool typing{},satchel{};
@@ -50,7 +51,7 @@ struct MissionPicker
     {
         const auto key=normalize(query);
         count=first=0;
-        for (int id=2;id<=lastCheckpoint;++id)
+        for (int id=firstId;id<firstId+packCount(firstId);++id)
         {
             const auto* cp=lookup(satchel,id);
             if (!cp) continue;
@@ -68,6 +69,7 @@ struct MissionPicker
     void open(const Segment& plan,int target)
     {
         field=target;
+        firstId=packFirst(plan.first);
         satchel=plan.satchel!=0;
         query.clear();
         typing=false;

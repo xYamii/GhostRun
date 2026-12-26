@@ -254,7 +254,7 @@ int wmain(int argc,wchar_t** argv)
         if (output.empty()) return 0;
         writePack(entries,output,first);
         return report(L"Saved and verified "+std::to_wstring(entries.size())+L" entries.\n"+output.wstring()+
-            (side ? L"\n\nPlace SideMissions.grpack beside GhostRunSA.asi and choose Start 87-99." :
+            (side ? L"\n\nPlace SideMissions.grpack beside GhostRunSA.asi and choose Route > DLC Missions." :
              v1 ? L"\n\nUse the name V1.grpack beside GhostRunSA.asi. Choose V1 and set Start in Segment setup." :
                   L"\n\nPlace the pack beside GhostRunSA.asi. Open Segment setup and press Left on Save from V1."),false);
     }

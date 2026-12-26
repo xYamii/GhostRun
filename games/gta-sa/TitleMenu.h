@@ -231,7 +231,7 @@ struct TitleMenu
         if (page==Advanced) return "More settings";
         if (page==ConditionsPage) return "Loadout";
         if (page==OrderPage) return editor.draft.customChiliad() ? "Chiliad courses" :
-            editor.tournament() ? "Race list" : "Story splits";
+            editor.tournament() ? "Race list" : editor.draft.splitLabel();
         return page==Players ? "Players" : page==Room ? "Lobby" : "GhostRun";
     }
     const char* setupHint() const
@@ -278,6 +278,9 @@ struct TitleMenu
                 return "Tags, snapshots, horseshoes and oysters count in any order.";
             return "New Game starts at GO. The opening cutscene and skips count.";
         }
+        if (field==1 && !editor.draft.activity) return editor.draft.dlcMissions() ?
+            "Zero, Cesar and Heist. Choose a start from 87 to 99." :
+            "Story missions 2 to 86. Press right for DLC Missions.";
         if (field==8) return editor.draft.activity ? "Adjust health, armour and weapons." : "Edit split order, health, armour and weapons.";
         if (field==3 && editor.tournament()) return "Press Enter to build the race list.";
         if (field==2 || (field==3 && !editor.draft.activity))
@@ -439,7 +442,7 @@ struct TitleMenu
             sprintf_s(line[1],"Mission   %.32s",mission ? mission->title : "None");
             strcpy_s(line[2],"Move earlier"); strcpy_s(line[3],"Move later");
             strcpy_s(line[4],"Insert split"); strcpy_s(line[5],"Remove split");
-            strcpy_s(line[6],"Use story order"); strcpy_s(line[7],"Done");
+            strcpy_s(line[6],d.dlcMissions() ? "Use DLC order" : "Use story order"); strcpy_s(line[7],"Done");
         }
         else if (page==Setup || page==Advanced)
         {
@@ -461,7 +464,7 @@ struct TitleMenu
             {
                 checkpoint(2,d.first);
                 checkpoint(3,d.last);
-                strcpy_s(line[4],d.order.count ? "Custom splits" : "Story splits");
+                strcpy_s(line[4],d.order.count ? "Custom splits" : d.splitLabel());
             }
             else if (d.activity==Tournament)
             {
