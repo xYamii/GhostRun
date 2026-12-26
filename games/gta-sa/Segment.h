@@ -165,6 +165,12 @@ inline const Mission* raceEvent(BYTE goal)
     return goal>=2 && goal-2<eventCount ? &raceEvents[goal-2] : nullptr;
 }
 
+inline const char* raceGoalName(BYTE goal)
+{
+    const auto* event=raceEvent(goal);
+    return event ? event->title : "Any race win";
+}
+
 // Match the school's pass flag, independently of its position in the menu.
 // Flight already has a V1 start. The others use outdoor checkpoint 59,
 // where all three schools are available and their pass flags are clear.
@@ -731,6 +737,21 @@ struct SegmentMenu
             (f==2 && draft.order.count && !draft.activity) || (f==orderField && !hasOrder());
     }
 
+    // A search result and an arrow change must select the same starting save.
+    void setGoal(int number)
+    {
+        if (guest || locked || !draft.activity || skipped(2)) return;
+        draft.last=BYTE(std::clamp(number,1,int(goals[draft.activity].maximum)));
+        if (const auto* start=draft.school()) draft.first=start->base;
+        if (draft.activity==Challenges)
+        {
+            if (!draft.customChiliad()) draft.order={};
+            else if (!draft.order.count) draft.order=Segment::playlist({0,1,2});
+            step=0;
+        }
+        result=saves::Result::None;
+    }
+
     void setCheckpoint(int target,int number)
     {
         if (guest || locked || draft.activity || (target!=1 && target!=2) || skipped(target)) return;
@@ -990,21 +1011,10 @@ struct SegmentMenu
         else
         {
             if (!draft.activity && draft.order.count && (field==2 || draft.source)) return;
-            auto& value=field==1 ? draft.first : draft.last;
-            int next=int(value)+direction*(keys & Fast ? 10 : 1);
-            if (draft.activity)
-            {
-                value=BYTE(std::clamp(next,1,int(goals[draft.activity].maximum)));
-                if (const auto* start=draft.school()) draft.first=start->base;
-                if (draft.activity==Challenges)
-                {
-                    if (!draft.customChiliad()) draft.order={};
-                    else if (!draft.order.count) draft.order=Segment::playlist({0,1,2});
-                    step=0;
-                }
-                return;
-            }
-            setCheckpoint(field,next);
+            const int value=field==1 ? draft.first : draft.last;
+            const int next=value+direction*(keys & Fast ? 10 : 1);
+            if (draft.activity) setGoal(next);
+            else setCheckpoint(field,next);
         }
     }
 

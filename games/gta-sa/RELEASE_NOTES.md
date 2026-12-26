@@ -15,6 +15,8 @@ Use the same ASI on every PC. The full ZIP includes `V1.grpack`,
 - Choose **Story > Start > 001 Big Smoke** to start a New Game. Leave
   **Finish** on Big Smoke or choose a later mission, then **Share route**.
   The opening counts from GO. Slot 8 and your F3 replay stay untouched.
+- Open **Races and schools > Goal > Search** to find a goal by name or
+  number. Try `school`, `air` or `stadium` to filter the list.
 - Under **Races and schools**, the built-in save now starts near the
   selected school in San Fierro, Las Venturas, Bayside or Verdant Meadows.
   Personal slots and custom packs keep their own spawn positions.

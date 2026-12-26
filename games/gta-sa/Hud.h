@@ -285,8 +285,7 @@ public:
             }
             if (i==2 && menu.draft.activity==RaceWin)
             {
-                const auto* event=raceEvent(menu.draft.last);
-                label(row,event ? event->title : "Any race win",white,84);
+                label(row,raceGoalName(menu.draft.last),white,84);
                 continue;
             }
             if (i==2 && menu.draft.activity)

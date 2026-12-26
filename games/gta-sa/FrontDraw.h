@@ -152,7 +152,7 @@ void draw(Canvas& c,const Page& page,const char* version)
     if (!strcmp(hint,"Press Enter to search by mission name or number."))
         hint="Click the mission to search by name or number.";
     if (page.missions && t.picker.count && !t.picker.typing)
-        hint="Click Search to filter, or select a mission.";
+        hint=t.picker.raceGoals ? "Click Search to filter, or select a goal." : "Click Search to filter, or select a mission.";
     c.text(605,406,397,12,Body,muted,hint,true);
     if (room && page.back<=6)
         c.text(35,369,565,13,Body,peach,summary);

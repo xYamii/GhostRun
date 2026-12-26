@@ -192,8 +192,9 @@ All collectibles covers 100 tags and 50 each of snapshots, horseshoes
 and oysters. The full Unique Stunts goal needs 69 completed and all 70
 found in either order. Shorter goals count successful jumps. Trucking
 and races still use saves. Shift + Left / Right changes the checkpoint.
-Choose Start or Finish, click Search and type a name or number. Click a
-match, or press Enter to browse and Enter to pick. Scroll to change pages.
+Choose Start or Finish for missions, or Goal for Races and schools.
+Click Search and type a name or number. Click a match, or press Enter to
+browse and Enter to pick. Scroll to change pages.
 More settings includes split order and starting conditions.
 
 Alternative race setup during gameplay

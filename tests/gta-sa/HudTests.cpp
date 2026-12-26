@@ -406,6 +406,19 @@ static void testPauseMenu()
     build();
     assert(strstr(p.label(2),"49 fares") && front::Page(p.form,&p).rows[2].arrows);
     assert(choose(3)==SegmentMenu::Apply);
+    s.draft={2,1,0,RaceWin};
+    build();
+    assert(!choose(2) && p.form.page==TitleMenu::Picker);
+    build();
+    assert(!strcmp(p.heading(),"Races and schools") && !choose(0));
+    for (char key:std::string("ScHoOl")) p.form.picker.type(key);
+    p.form.picker.finishEdit(true);
+    build();
+    assert(p.form.picker.count==4 && strstr(p.label(1),"Driving school"));
+    assert(!choose(1) && p.row==2 && s.draft.schoolStart() && s.draft.first==59);
+    build();
+    assert(strstr(p.label(0),"Driving School") && strstr(p.label(2),"Driving school"));
+    assert(!choose(2,1) && s.draft.schoolStart()->flag==2201);
     s.update(p.back(),-1,false,{});
     assert(!s.visible && p.page==PauseMenu::Home);
     c.link=MenuContext::Online;
@@ -697,6 +710,57 @@ int main()
             t.host=false;
             assert(t.rows()==5 && !strcmp(t.label(4),"Back"));
             t.host=true;
+        }
+        {
+            t.editor.draft={2,1,0,RaceWin};
+            t.row=2;
+            t.describeSetup();
+            assert(strstr(t.setupHint(),"search") && front::Page(t).rows[2].arrows);
+            t.host=false;
+            t.activate(2);
+            assert(t.page==TitleMenu::Setup && front::Page(t).rows[2].disabled);
+            t.host=true;
+            t.activate(2);
+            assert(t.page==TitleMenu::Picker && t.picker.count==31 && strstr(t.label(1),"Any race win"));
+            t.adjust(1,-1,false);
+            assert(t.picker.first==30 && strstr(t.label(1),"Flight school"));
+            t.activate(1);
+            assert(t.page==TitleMenu::Setup && t.row==2 && t.editor.draft.first==58);
+            assert(t.editor.draft.schoolStart()->flag==87);
+            t.activate(2);
+            assert(t.picker.first==30);
+            t.back();
+            assert(t.row==2 && t.editor.draft.last==31);
+            auto searchGoal=[&](const char* query) {
+                t.activate(2);
+                t.activate(0);
+                assert(t.picker.editing());
+                for (;*query;++query) t.picker.type(*query);
+                t.picker.finishEdit(true);
+            };
+            searchGoal("ryder");
+            assert(!t.picker.count && t.rows()==2);
+            t.back();
+            searchGoal("go go karting");
+            assert(t.picker.count==1 && strstr(t.label(1),"Go-Go Karting"));
+            t.activate(1);
+            assert(t.editor.draft.last==10 && !t.editor.draft.schoolStart());
+            searchGoal("air");
+            assert(t.picker.count==6);
+            t.back();
+            searchGoal("stadium");
+            assert(t.picker.count==4);
+            t.back();
+            searchGoal("001");
+            assert(t.picker.count==1 && strstr(t.label(1),"Any race win"));
+            t.activate(1);
+            assert(t.editor.draft.last==1);
+            t.editor.draft.source=7;
+            t.editor.draft.hash[0]=42;
+            searchGoal("boat");
+            t.activate(1);
+            assert(t.editor.draft.school()->flag==1969 && !t.editor.draft.schoolStart());
+            assert(t.editor.draft.source==7 && t.editor.draft.hash[0]==42);
         }
         {
             t.editor.draft=Segment{42,challenge::ChiliadSeries,0,Challenges};

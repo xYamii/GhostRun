@@ -1506,11 +1506,7 @@ public:
         else if (s.customChiliad()) s.chiliadLabel(c.segment);
         else if (s.order.count) sprintf_s(c.segment,"%u custom splits",unsigned(s.order.count));
         else if (s.activity==Challenges) strcpy_s(c.segment,challenge::title(s.last));
-        else if (s.activity==RaceWin)
-        {
-            const auto* event=raceEvent(s.last);
-            strcpy_s(c.segment,event ? event->title : "Any race win");
-        }
+        else if (s.activity==RaceWin) strcpy_s(c.segment,raceGoalName(s.last));
         else if (s.activity) sprintf_s(c.segment,"%s  %u",goals[s.activity].name,unsigned(s.last));
         else if (s.first) sprintf_s(c.segment,"%03u - %03u",unsigned(s.first),unsigned(s.last));
         return c;

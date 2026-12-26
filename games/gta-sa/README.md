@@ -686,15 +686,19 @@ original pack intact. Personal slots and custom packs use their own positions.
 | Boat | Bayside Marina |
 | Flight | Verdant Meadows, Learning to Fly |
 
-For **Races and schools**, use Left and Right on the goal row to pick
-one of the 16 street races, the
-six air races, 8-Track, Dirt Track, Kickstart, Blood Bowl, and the
-driving, bike, boat and flight schools. Each splits when its "won" or
-"passed" flag rises during the race, as the SA LiveSplit autosplitter
-splits. A save where the event is already won cannot split again: press
-**F6 > Finish now** at the finish of a repeat win. Standings mark this as manual.
-Activity detection
-is experimental on the target US game and still needs in-game testing.
+Open **Goal** and select **Search** to find an event by name or number.
+Try `school`, `air` or `stadium` to see all events in that group. Click a
+result or press Enter to browse, then Enter again to select. You can also
+cycle through goals with Left and Right on the **Goal** row.
+
+The list includes **Any race win**, 16 street races, six air races,
+8-Track, Dirt Track, Kickstart, Blood Bowl and all four schools. A named
+event splits when its "won" or "passed" flag rises during the race.
+If the save already records a win, use **F6 > Finish now** when you win
+again. Standings mark this as a manual finish.
+
+Activity detection is experimental on the target US game and still needs
+in-game testing.
 
 ### Bike challenges
 
