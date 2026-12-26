@@ -1192,8 +1192,9 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         // Share both sides of each replay change, including repeated attachments.
         pauseHost(SegmentMenu::Menu);
         hostGame.menu.field=1;
-        for (int number:{7,8,9,28,29,35,36,86})
+        for (int number:{7,8,9,28,29,35,36,86,87,90,94,99})
         {
+            if (sideMission(number) && !fs::exists(fs::path(dir)/packs::sideName)) continue;
             hostGame.menu.setCheckpoint(1,number);
             pauseHost(SegmentMenu::Apply);
             assert(hostGame.menu.confirmed && hostGame.menu.selected.first==number);

@@ -151,7 +151,7 @@ class Live : private RoomFiles
             else strcpy_s(lobbyName,pending->listing.header.name);
         }
         if (!failed) names=cfg.names;
-        // A V1 start prepared offline has no publication in a new room.
+        // A built-in start prepared offline has no publication in a new room.
         // Keep the route but require the host to share it before readying.
         if (!failed && net.slot==0 && menu.selected.first) menu.confirmed=menu.selected.newGame();
         pending.reset();
@@ -346,7 +346,7 @@ class Live : private RoomFiles
         std::sort(t.references.rbegin(),t.references.rend());
         for (size_t i=0;i<t.references.size();++i) if (previous==t.references[i]) t.reference=int(i)+1;
     }
-    // Both pack types supply their own F3 replay. V1 also accepts an
+    // Both pack types supply their own F3 replay. A built-in save also accepts an
     // explicitly selected reference ghost from the title lobby.
     template<class Storage>
     bool applyPack(HMODULE self,SegmentMenu& editor,const share::Bytes& reference={})
@@ -355,8 +355,8 @@ class Live : private RoomFiles
         Segment plan=editor.draft;
         wchar_t path[MAX_PATH]{};
         if (plan.source==packSource) editor.result=packs::prepare(editor.packed(),plan,next);
-        else editor.result=beside(self,packs::v1Name,path) ?
-            packs::prepareV1(path,plan,next,reference) : saves::Result::Missing;
+        else editor.result=beside(self,packs::builtinName(plan.first),path) ?
+            packs::prepareBuiltin(path,plan,next,reference) : saves::Result::Missing;
         if (editor.result==saves::Result::Loaded) editor.result=Storage::install(next,plan);
         if (editor.result!=saves::Result::Loaded)
         {

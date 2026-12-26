@@ -16,10 +16,18 @@ struct Checkpoint
 
 inline constexpr Checkpoint checkpoints[] = {
 #include "Checkpoints.inc"
+#include "SideMissions.inc"
 };
 
 inline constexpr int lastCheckpoint=checkpoints[std::size(checkpoints)-1].number;
-// Keep the exported checkpoint layout. The NMG set has a single route.
+inline constexpr int firstSide=87;
+inline constexpr bool sideMission(int number) { return number>=firstSide && number<=lastCheckpoint; }
+inline constexpr int packFirst(int number) { return sideMission(number) ? firstSide : 2; }
+inline constexpr int packCount(int number)
+{
+    return sideMission(number) ? lastCheckpoint-firstSide+1 : firstSide-2;
+}
+// Keep the exported checkpoint layout. Both packs use the same numbering.
 inline constexpr const Checkpoint* lookup(bool satchel, int number)
 {
     return !satchel && number>=2 && number<=lastCheckpoint ? &checkpoints[number-2] : nullptr;

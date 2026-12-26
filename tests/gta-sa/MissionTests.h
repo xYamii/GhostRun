@@ -14,11 +14,17 @@ inline void testMissions()
     assert(Route({28,29,0,0}).count==3 && Route({40,41,0,0}).count==3);
     assert(Route({66,67,0,0}).count==3 && Route({41,41,0,0}).steps[0]->checkpoint==48);
     assert(!Route({2,87,0,0}).count && !Route({2,5,1,0}).count);
-    for (BYTE n=2;n<=86;++n)
+    assert(Route({87,99}).count==13 && Route({87,89}).count==3);
+    assert(Route({90,93}).count==4 && Route({94,99}).count==6);
+    assert(!Route({86,87}).count && !Route({99,100}).count);
+    assert(!strcmp(Route({95,95}).steps[0]->pass,"HEIST_3"));
+    assert(!strcmp(Route({96,96}).steps[0]->pass,"HEIST_2"));
+    assert(!strcmp(Route({99,99}).steps[0]->pass,"HEIST_9"));
+    for (BYTE n=2;n<=99;++n)
     {
         const Route one({n,n});
         assert(one.count==1 && one.autoFinish && canonical(n)>=canonical(n-1));
-        assert(saveForSplit(one.steps[0]->checkpoint)==(std::min)(int(n),84));
+        assert(saveForSplit(one.steps[0]->checkpoint)==(n==85 || n==86 ? 84 : n));
     }
     MissionTracker t;
     Segment ordered{2,5,0,Story};

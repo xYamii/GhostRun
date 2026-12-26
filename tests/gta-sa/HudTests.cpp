@@ -574,6 +574,19 @@ int main()
         t.picker.finishEdit(true);
         t.activate(1);
         assert(t.editor.draft.first==5 && t.editor.draft.last==5);
+        t.activate(2);
+        t.activate(0);
+        for (char key:std::string("air raid")) t.picker.type(key);
+        t.picker.finishEdit(true);
+        assert(t.picker.count==1 && t.picker.matches[0]==87);
+        t.activate(1);
+        t.describeSetup();
+        assert(t.editor.draft.first==87 && t.editor.draft.last==87 && strstr(t.label(0),"Side +REP"));
+        t.adjust(3,1,false);
+        assert(t.editor.draft.last==88);
+        t.adjust(2,-1,false);
+        t.describeSetup();
+        assert(t.editor.draft.first==86 && t.editor.draft.last==86 && strstr(t.label(0),"V1 +REP"));
         t.editor.draft.order=t.editor.draft.story();
         t.activate(3);
         assert(t.page==TitleMenu::Setup);
@@ -1126,7 +1139,7 @@ int main()
     }
     menu.editingOrder=true;
     menu.draft={2,86,0,Story};
-    for (unsigned i=0;i<missionCount;++i)
+    for (unsigned i=0;i<menu.draft.story().count;++i)
     {
         spans=ink=0;
         menu.step=int(i);

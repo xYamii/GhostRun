@@ -1,6 +1,6 @@
 """Bundle a tested GhostRunSA build for another PC. Reads local files only.
 
-The full folder and ZIP hold the ASI, verified V1 and RaceStarts packs, checksums,
+The full folder and ZIP hold the ASI, verified V1, SideMissions and RaceStarts packs, checksums,
 the standalone pack tool, sample configs and manual installation steps. Room
 INIs from room.py are never included: send each guest their own file.
 """
@@ -64,10 +64,10 @@ Slot=1
 
 
 def install_text(release, proto, asi_hash, with_pack):
-    pack_line = ("Copy V1.grpack and RaceStarts.grpack beside the ASI.\n"
+    pack_line = ("Copy V1.grpack, SideMissions.grpack and RaceStarts.grpack beside the ASI.\n"
                  "   For air races, Chiliad, BMX or NRG-500, press Left from V1 on the Save row."
                  if with_pack else
-                 "This ZIP omits both save packs. Guests receive the selected save from the host.")
+                 "This ZIP omits all save packs. Guests receive the selected save from the host.")
     return f"""GhostRunSA {release}  p{proto}-{asi_hash[:8]}
 
 Check this line in the lower left of the main menu or pause menu.
@@ -111,13 +111,15 @@ For Challenges, choose BMX, NRG-500 or Chiliad under Goal. Use a save
 near the bike. Get on after GO. Travel and retries count toward the time.
 For Chiliad (custom), open Courses to reorder races or select Race only this.
 Personal slots include your current replay.rep if present.
-Replace older V1.grpack files with the NMG pack for this build.
-Every V1 start includes an F3 replay (+REP) based on its checkpoint.
+The NMG V1.grpack from 0.0.12-alfa still works with this build.
+In Story, select Start 87-89 for Zero, 90-93 for Cesar or 94-99 for Heist.
+GhostRun chooses the Side pack automatically for these starts.
+Every built-in start includes an F3 replay (+REP) based on its checkpoint.
   02-07 Big Smoke
   08    OG Loc
   09-28 Life's a Beach
   29-35 Badlands
-  36-86 Farewell My Love
+  36-99 Farewell My Love
 Guests receive it in GTA San Andreas User Files. Existing replays are backed up
 as replay.rep.<hash>.grbak. Only play files from trusted hosts.
 The optional Ghost row is for recordings exported from the pause menu.
@@ -184,7 +186,7 @@ replay.rep alone. The opening cutscene counts from GO, including skips.
 All collectibles covers 100 tags and 50 each of snapshots, horseshoes
 and oysters. The full Unique Stunts goal needs 69 completed and all 70
 found in either order. Shorter goals count successful jumps. Trucking
-and races still use saves. Shift + Left / Right changes the V1 checkpoint.
+and races still use saves. Shift + Left / Right changes the checkpoint.
 Choose Start or Finish, click Search and type a name or number. Click a
 match, or press Enter to browse and Enter to pick. Scroll to change pages.
 More settings includes Story splits and starting conditions.
@@ -238,6 +240,9 @@ def build(output, include_pack):
         # checkpoint verifies the entire V1 catalogue before extracting the source save.
         source = checkpoint(pack)
         files["V1.grpack"] = pack
+        side = (HERE / "build" / "SideMissions.grpack").read_bytes()
+        verify_pack(side, side=True)
+        files["SideMissions.grpack"] = side
         with tempfile.TemporaryDirectory() as work:
             target = Path(work) / "RaceStarts.grpack"
             build_pack(source, target)
@@ -273,6 +278,6 @@ def build(output, include_pack):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--output", type=Path, default=HERE / "dist")
-    parser.add_argument("--no-pack", action="store_true", help="Leave out V1.grpack and RaceStarts.grpack")
+    parser.add_argument("--no-pack", action="store_true", help="Leave out all save packs")
     args = parser.parse_args()
     build(args.output, not args.no_pack)

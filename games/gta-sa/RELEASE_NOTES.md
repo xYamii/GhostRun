@@ -1,3 +1,17 @@
+# GhostRunSA 0.0.13-alfa | Zero, Cesar and Heist
+
+**Protocol 31 | GTA San Andreas 1.0 US | Win32**
+
+All players need this build. The host or offline player can add
+`SideMissions.grpack` beside the ASI. The previous NMG `V1.grpack` still works.
+
+- Under **Segment setup > Story**, choose **Start** 87 through 89 for Zero,
+  90 through 93 for Cesar or 94 through 99 for Heist.
+- The **Save** row changes to **Side +REP**. Sharing any of the 13 starts
+  sends the save and the Farewell My Love F3 replay.
+- Pick a later **Finish** to race a range. GhostRun tracks each mission
+  automatically, including the final casino heist.
+
 # GhostRunSA 0.0.12-alfa | NMG saves and replay sharing
 
 **Protocol 30 | GTA San Andreas 1.0 US | Win32**

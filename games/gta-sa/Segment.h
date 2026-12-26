@@ -335,7 +335,7 @@ struct Segment
             !settings.custom() && last && last<=goals[activity].maximum;
         if (activity) return first>=2 && first<=lastCheckpoint && last && last<=goals[activity].maximum;
         if (!first) return !last;
-        return first>=2 && last>=first && last<=lastCheckpoint;
+        return first>=2 && last>=first && last<=lastCheckpoint && sideMission(first)==sideMission(last);
     }
     bool operator==(const Segment& b) const
     {
@@ -660,12 +660,13 @@ struct SegmentMenu
         if (tournament()) return Conditions::hidden(f) || f==1 || f==2;
         return Conditions::hidden(f) || (draft.activity && (f==1 || (f==orderField && !draft.customChiliad())));
     }
-    void v1Label(char (&text)[48]) const
+    void builtinLabel(char (&text)[48]) const
     {
         const auto* cp=lookup(false,draft.first);
         const char* rep=v1Replay(draft.first) ? " +REP" : "";
-        if (draft.activity && cp) sprintf_s(text,"V1 %03d   %.28s%s",cp->number,cp->name,rep);
-        else sprintf_s(text,"V1%s",rep);
+        const char* pack=sideMission(draft.first) ? "Side" : "V1";
+        if (draft.activity && cp) sprintf_s(text,"%s %03d   %.28s%s",pack,cp->number,cp->name,rep);
+        else sprintf_s(text,"%s%s",pack,rep);
     }
     // Rows shown but not selectable in the current draft.
     bool skipped(int f) const
@@ -678,7 +679,9 @@ struct SegmentMenu
     {
         if (guest || locked || draft.activity || (target!=1 && target!=2) || skipped(target)) return;
         const BYTE id=BYTE(std::clamp(number,2,lastCheckpoint));
-        if (target==1) { draft.first=id; if (draft.last<id) draft.last=id; }
+        // A start in the other pack begins a new range at that checkpoint.
+        if (sideMission(draft.first)!=sideMission(id)) draft.first=draft.last=id;
+        else if (target==1) { draft.first=id; if (draft.last<id) draft.last=id; }
         else { draft.last=id; if (draft.first>id) draft.first=id; }
         result=saves::Result::None;
     }
@@ -689,7 +692,7 @@ struct SegmentMenu
         if (!list.count || draft.activity) return nullptr;
         for (int i=0;i<list.count;++i)
             if (!draft.source && list.ids[i]<canonical(draft.first))
-                return "A split may already be done in this V1 save.";
+                return "A split may already be done in this save.";
         for (int i=1;i<list.count;++i)
             if (list.ids[i]<list.ids[i-1])
                 return "Changed order. Check story prerequisites.";
@@ -772,7 +775,7 @@ struct SegmentMenu
             if (step==list.count) --step;
             draft.order=list;
         }
-        else if (edit && (keys&Insert) && list.count<missionCount)
+        else if (edit && (keys&Insert) && list.count<list.ids.size())
         {
             const auto next=list.choice(list.count ? list.ids[step] : canonical(draft.first),1,1);
             if (list.count) ++step;
@@ -793,7 +796,7 @@ struct SegmentMenu
             else { step=dest; return; }
             step=dest;
         }
-        else if (edit && direction && list.count && list.count<missionCount)
+        else if (edit && direction && list.count && list.count<list.ids.size())
         {
             list.ids[step]=list.choice(list.ids[step],direction,keys&Fast ? 10 : 1);
             draft.order=list;
@@ -866,7 +869,7 @@ struct SegmentMenu
         result=saves::Result::None;
         if (field==sourceField)
         {
-            // Activities only have a goal. Their V1 spawn is part of Save.
+            // Activities only have a goal. Their built-in spawn is part of Save.
             if (draft.activity && !draft.source && (keys&Fast))
             {
                 draft.first=BYTE(std::clamp(int(draft.first)+direction,2,lastCheckpoint));
@@ -976,10 +979,11 @@ struct SegmentMenu
         {
         case saves::Result::Loaded: return "Slot 8 ready. Use GTA's Load Game menu.";
         case saves::Result::Missing: return draft.source==packSource ? "Pack changed. Reopen setup and select again." :
-            "V1.grpack missing beside the plugin.";
+            sideMission(draft.first) ? "SideMissions.grpack missing beside the plugin." : "V1.grpack missing beside the plugin.";
         case saves::Result::Unavailable: return "Save unavailable. Check the segment and retry.";
         case saves::Result::Corrupt: return draft.source==packSource ? "Invalid pack entry. Rebuild the pack." :
-            draft.source ? "Check the selected save and its checksum." : "Invalid V1.grpack. Check saves and replays.";
+            draft.source ? "Check the selected save and its checksum." :
+            sideMission(draft.first) ? "Invalid SideMissions.grpack." : "Invalid V1.grpack. Check saves and replays.";
         case saves::Result::Protected: return "Slot 8 protected. No changes made.";
         case saves::Result::ReplayFailed: return "Cannot replace replay.rep. Check file and retry.";
         case saves::Result::Failed: return "Could not write slot 8. Check the save folder.";

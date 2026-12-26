@@ -1,4 +1,4 @@
-"""Generate or check the pinned local V1 catalogue. No game files are modified."""
+"""Generate or check the pinned local NMG catalogues. No game files are modified."""
 import argparse
 import hashlib
 import json
@@ -11,6 +11,12 @@ HERE = Path(__file__).resolve().parent
 SAVE = 202752
 ROOT = HERE / "games/gta-sa/nmg save"
 CHECKPOINTS = range(2, 87)
+SIDE = range(87, 100)
+SIDE_FOLDERS = {"1 Zero": range(87, 90), "2 Cesar": range(90, 94), "3 Heist": range(94, 100)}
+
+
+def catalogue_file(side):
+    return HERE / "games/gta-sa" / ("SideMissions.inc" if side else "Checkpoints.inc")
 
 
 def replay_catalogue():
@@ -18,56 +24,58 @@ def replay_catalogue():
     for line in (HERE / "games/gta-sa/V1Replays.inc").read_text(encoding="utf-8").splitlines():
         if line.startswith("{"):
             first, last, path, digest = json.loads("[" + line[1:-2] + "]")
-            if first != len(entries) + 2 or last < first or last not in CHECKPOINTS:
-                raise ValueError("Invalid V1 replay range")
+            if first != len(entries) + 2 or last < first or last > SIDE[-1]:
+                raise ValueError("Invalid NMG replay range")
             for number in range(first, last + 1):
                 entries[number] = (path, digest)
-    if len(entries) != len(CHECKPOINTS) or len(set(entries.values())) != 5:
-        raise ValueError("Incomplete V1 replay mapping")
+    if len(entries) != len(CHECKPOINTS) + len(SIDE) or len(set(entries.values())) != 5:
+        raise ValueError("Incomplete NMG replay mapping")
     return entries
 
 
-def verify_pack(data):
-    """Verify the GRPACK1 index and each V1 save and replay independently."""
+def verify_pack(data, *, side=False):
+    """Verify the GRPACK1 index and each save and replay independently."""
+    expected = SIDE if side else CHECKPOINTS
     entries = [json.loads("[" + line[1:-2] + "]")
-               for line in (HERE / "games/gta-sa/Checkpoints.inc").read_text(encoding="utf-8").splitlines()
+               for line in catalogue_file(side).read_text(encoding="utf-8").splitlines()
                if line.startswith("{")]
     replays = replay_catalogue()
     header = struct.Struct("<8sI32s")
     record = struct.Struct("<40sII32s")
     offset = header.size + len(entries) * record.size
-    if len(entries) != len(CHECKPOINTS) or len(data) < offset:
-        raise ValueError("Invalid V1 catalogue or truncated pack")
+    if len(entries) != len(expected) or len(data) < offset:
+        raise ValueError("Invalid NMG catalogue or truncated pack")
     magic, count, checksum = header.unpack_from(data)
     if (magic != b"GRPACK1\0" or count != len(entries) or
             hashlib.sha256(data[header.size:offset]).digest() != checksum):
-        raise ValueError("Invalid V1 pack index")
+        raise ValueError("Invalid NMG pack index")
     for i, (alt, number, title, path, digest) in enumerate(entries):
         label, native, reference, checksum = record.unpack_from(data, header.size + i * record.size)
         name = f"{number} {title}".encode("ascii")[:39]
         end = offset + SAVE + native
         replay = replays[number]
-        if (alt or number != i + 2 or label.rstrip(b"\0") != name or reference or not native or
+        if (alt or number != expected[i] or label.rstrip(b"\0") != name or reference or not native or
                 hashlib.sha256(data[offset:end]).digest() != checksum or
                 hashlib.sha256(data[offset:offset + SAVE]).hexdigest() != digest or
                 hashlib.sha256(data[offset + SAVE:end]).hexdigest() != replay[1]):
-            raise ValueError(f"Invalid V1 save or replay for {path}")
+            raise ValueError(f"Invalid NMG save or replay for {path}")
         offset = end
     if offset != len(data):
-        raise ValueError("Invalid V1 pack length")
+        raise ValueError("Invalid NMG pack length")
 
 
-def verify_replays():
-    replays = set(replay_catalogue().values())
+def verify_replays(side=False):
+    mapping = replay_catalogue()
+    required = {mapping[n] for n in (SIDE if side else CHECKPOINTS)}
     found = {p.relative_to(ROOT).as_posix() for p in ROOT.rglob("*.rep")}
-    if found != {path for path, _ in replays}:
-        raise ValueError("Unexpected or missing V1 replay files")
-    for path, digest in replays:
+    if not {path for path, _ in required} <= found <= {path for path, _ in mapping.values()}:
+        raise ValueError("Unexpected or missing NMG replay files")
+    for path, digest in required:
         if hashlib.sha256((ROOT / path).read_bytes()).hexdigest() != digest:
-            raise ValueError(f"V1 replay mismatch for {path}")
+            raise ValueError(f"NMG replay mismatch for {path}")
 
 
-def catalogue():
+def catalogue(side=False):
     entries = {}
     for path in ROOT.rglob("*.b"):
         rel = path.relative_to(ROOT)
@@ -75,18 +83,23 @@ def catalogue():
             raise ValueError(f"Unknown route: {rel}")
         number, name = path.stem.split(" ", 1)
         key = int(number)
+        group = SIDE_FOLDERS.get(rel.parts[0])
+        if key not in (group or CHECKPOINTS):
+            raise ValueError(f"Unexpected checkpoint: {rel}")
+        if side != bool(group):
+            continue
         data = path.read_bytes()
         if (key in entries or len(data) != SAVE or not data.startswith(b"BLOCK")
                 or sum(data[:-4]) != int.from_bytes(data[-4:], "little")):
             raise ValueError(f"Duplicate or invalid checkpoint: {rel}")
         entries[key] = (name.removesuffix("(press F)"), rel.as_posix(), hashlib.sha256(data).hexdigest())
 
-    expected = set(CHECKPOINTS)
+    expected = set(SIDE if side else CHECKPOINTS)
     if entries.keys() != expected:
         raise ValueError(f"Unexpected or missing checkpoints: {expected ^ entries.keys()}")
     # The supplied files have reversed labels. Sweet's strand ($452) is
     # at 5 in "SG" and 6 in "Cv". Keep the menu order and source files.
-    if (entries[11][2], entries[12][2]) == (
+    if not side and (entries[11][2], entries[12][2]) == (
         "983dba593e7b082329931464d4fd177922526701d23fb7dc78a8c408a7098aa2",
         "77e962495b592b44ab219b9faf73fe809fe9d7e93c88a522a2cdce5266b698a9",
     ):
@@ -99,8 +112,9 @@ def catalogue():
 
 
 def install_save(number, destination):
+    side = number in SIDE
     prefix = f"{{false, {number}, "
-    for line in (HERE / "games/gta-sa/Checkpoints.inc").read_text(encoding="utf-8").splitlines():
+    for line in catalogue_file(side).read_text(encoding="utf-8").splitlines():
         if line.startswith(prefix):
             name, rel, digest = json.loads("[" + line[len(prefix):-2] + "]")
             source = (ROOT / rel).resolve()
@@ -119,17 +133,19 @@ def install_save(number, destination):
     raise ValueError("Unknown checkpoint")
 
 
-def pack(destination):
-    text = (HERE / "games/gta-sa/Checkpoints.inc").read_text(encoding="utf-8")
-    if catalogue() != text:
-        raise SystemExit("V1 saves differ from the pinned catalogue")
-    verify_replays()
-    subprocess.run([HERE / "build/Release/GhostRunPack.exe", "--build", ROOT, destination], check=True)
+def pack(destination, side=False):
+    text = catalogue_file(side).read_text(encoding="utf-8")
+    if catalogue(side) != text:
+        raise SystemExit("NMG saves differ from the pinned catalogue")
+    verify_replays(side)
+    command = "--build-side" if side else "--build"
+    subprocess.run([HERE / "build/Release/GhostRunPack.exe", command, ROOT, destination], check=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--saves", type=Path, default=ROOT, help="Path to the NMG save directory")
+    parser.add_argument("--side", action="store_true", help="Select the Zero, Cesar and Heist pack")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--write", action="store_true", help="Replace the trusted catalogue")
     actions.add_argument("--pack", metavar="NEW_FILE", help="Build a verified local game save pack")
@@ -137,18 +153,18 @@ if __name__ == "__main__":
     args = parser.parse_args()
     ROOT = args.saves.resolve()
     if not ROOT.is_dir():
-        parser.error(f"Missing V1 saves at {ROOT}. Specify --saves PATH.")
+        parser.error(f"Missing NMG saves at {ROOT}. Specify --saves PATH.")
     if args.pack:
-        pack(args.pack)
+        pack(args.pack, args.side)
         raise SystemExit(0)
     if args.install:
         install_save(int(args.install[0]), args.install[1])
         raise SystemExit(0)
-    output = HERE / "games/gta-sa/Checkpoints.inc"
-    generated = catalogue()
-    verify_replays()
+    output = catalogue_file(args.side)
+    generated = catalogue(args.side)
+    verify_replays(args.side)
     if args.write:
         output.write_text(generated, encoding="utf-8")
     elif output.read_text(encoding="utf-8") != generated:
-        raise SystemExit("V1 saves differ from the pinned catalogue")
-    print("Verified 85 NMG checkpoints and 5 F3 replays.")
+        raise SystemExit("NMG saves differ from the pinned catalogue")
+    print(f"Verified {len(SIDE if args.side else CHECKPOINTS)} NMG checkpoints and their F3 replays.")

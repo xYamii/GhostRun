@@ -119,13 +119,13 @@ For [New Game routes](#new-game-routes), choose **Share route** and skip the sav
 For a [custom pack](#custom-save-and-replay-packs), choose **Share pack entry**.
 The following steps cover the built-in checkpoints and personal slots.
 
-1. As host, open **Segment setup**. Choose a checkpoint from the V1 pack
+1. As host, open **Segment setup**. Choose a built-in checkpoint
    or a personal save in slots 1–7. Choose the route, start and goal.
    Left and Right change values. Hold Shift for larger steps. Use
    **More settings > Story splits** for individual missions and **Starting conditions**
    for health, armour and weapons. On weapon rows Ctrl adjusts ammo by
    one, Shift by ten and both by a hundred.
-2. Select **Share save**. Every **V1** start includes the
+2. Select **Share save**. Every built-in start includes the
    [F3 replay for that checkpoint](#practice-segments). You can also select
    a GhostRun recording on the **Ghost** row. For **personal slots** the plugin
    reads `Documents\GTA San Andreas User Files\replay.rep` on each share.
@@ -161,9 +161,9 @@ The following steps cover the built-in checkpoints and personal slots.
 
 ## Quick start
 
-1. Use the same **Protocol 30** build on every PC. Close GTA, extract the
+1. Use the same **Protocol 31** build on every PC. Close GTA, extract the
    ZIP and follow `INSTALL.txt`. You need an ASI loader. The full ZIP includes
-   `V1.grpack` with 85 NMG checkpoints and five F3 replays, plus
+   `V1.grpack` with 85 NMG starts, `SideMissions.grpack` with 13 optional missions and
    `RaceStarts.grpack` with four practice starts. The smaller
    `-no-pack` ZIP works for guests, personal saves and custom packs.
 2. Start GTA, set your nickname in **GhostRun > Player settings** and load a save.
@@ -336,7 +336,7 @@ roster, shown on the standings, status line and ghost tags. A name a
 player sets in GhostRunSA.ini takes priority. Without either, players
 show as P1 to P8.
 
-1. Install the same **protocol 30** GhostRunSA.asi on every PC. Older
+1. Install the same **protocol 31** GhostRunSA.asi on every PC. Older
    builds will not appear in the room. Existing room INIs still work.
    The generator prints a fresh folder inside rooms. Keep the host
    folder private. Copy its GhostRunLAN.ini beside the host ASI.
@@ -434,10 +434,22 @@ The LAN renderer keeps its own mesh cache, separate from ghost recordings.
 
 ## Practice segments
 
-For **V1**, place `V1.grpack` beside `GhostRunSA.asi` on the host or offline PC.
-Replace the old V1 pack when updating. The NMG pack contains 85 saves
-numbered 2 through 86. The plugin checks the saves and replays against
-the built-in SHA-256 digests before writing to slot 8.
+Place the packs you want to use beside `GhostRunSA.asi` on the host or
+offline PC. The plugin checks every save and replay in the selected pack
+against its built-in SHA-256 digests before writing to slot 8.
+
+In **Segment setup**, choose **Story** and open **Start** to search by
+mission name or number. The **Save** row switches automatically between
+**V1 +REP** (2 through 86) and **Side +REP** (87 through 99). Switching
+packs resets the range to one mission. Pick **Finish** in the same pack
+to time several missions.
+
+| Pack | Checkpoints | Missions |
+| --- | --- | --- |
+| `V1.grpack` | 002 through 086 | Ryder through End of the Line Part 3 |
+| `SideMissions.grpack` | 087 through 089 | Zero, from Air Raid to New Model Army |
+| `SideMissions.grpack` | 090 through 093 | Cesar, from Zeroing In to Puncture Wounds |
+| `SideMissions.grpack` | 094 through 099 | Heist, from Architectural Espionage to Breaking the Bank at Caligula's |
 
 | Start checkpoint (inclusive) | F3 replay |
 | --- | --- |
@@ -445,7 +457,7 @@ the built-in SHA-256 digests before writing to slot 8.
 | 008 Life's a Beach | OG Loc |
 | 009 Running Dog through 028 Badlands | Life's a Beach |
 | 029 Tanker Commander through 035 Farewell My Love | Badlands |
-| 036 Are You Going to San Fierro through 086 End of the Line Part 3 | Farewell My Love |
+| 036 Are You Going to San Fierro through 099 Breaking the Bank at Caligula's | Farewell My Love |
 
 **+REP** on the Save row means the start includes an F3 replay.
 GhostRun installs it when preparing the start. Reaching a later split
@@ -456,7 +468,7 @@ leaves that file in place. Sharing a new start selects its replay afresh.
    Left/Right changes it and Shift jumps ten entries.
 2. Select **Share segment** as host or **Prepare slot 8** offline. Guests automatically receive the selected save and
    any included replay. Sharing clears readiness. Back discards unapplied changes.
-3. GhostRunSA creates slot 8 if empty. It replaces only a known V1
+3. GhostRunSA creates slot 8 if empty. It replaces only a known built-in
    checkpoint or an unchanged custom copy it previously prepared.
    Unknown or modified saves are protected.
    For a timed run, join the room before loading. Starting the segment
@@ -479,7 +491,7 @@ of the same slot 8.
 ## Custom save and replay packs
 
 You can use your own `.grpack` files alongside V1 or on their own.
-The filename `V1.grpack` is reserved for the NMG catalogue.
+The names `V1.grpack` and `SideMissions.grpack` are reserved for the built-in catalogues.
 
 1. Make a folder containing a copy of each GTA save you want to share.
    Give optional replays the same base name as their save. For example,
@@ -638,9 +650,9 @@ their own unlocked saves and are outside this release.
 
 ### Save-based activities
 
-Choose **Save** and **Goal**. On the V1 Save row, hold **Shift** and
+Choose **Save** and **Goal**. On the built-in Save row, hold **Shift** and
 press **Left / Right** to pick an unlocked checkpoint. Plain arrows
-switch between V1, packs and personal slots.
+switch between built-in saves, custom packs and personal slots.
 
 | Route | Goal | What counts |
 | --- | --- | --- |
@@ -665,7 +677,7 @@ is experimental on the target US game and still needs in-game testing.
 
 ### Bike challenges
 
-Use the same protocol 30 build on all PCs. In **Segment setup**, choose
+Use the same protocol 31 build on all PCs. In **Segment setup**, choose
 **Route > Challenges** and set **Goal**. Challenges require a save. Use
 the [RaceStarts practice pack](#racestarts-practice-pack) or pick a save
 near the bike with the area unlocked, then select **Share save**.
@@ -751,7 +763,7 @@ loads the same save.
 
 Each guest must prepare the same setup locally or receive the shared files before F9.
 Retrying a mission does not refill health or reset time. Settings stay in memory and
-are not patched into the V1 save pack.
+leave the built-in save packs unchanged.
 
 ### Starting weapons
 
@@ -861,11 +873,12 @@ If the limits are reached, remaining uncached poses use outlines.
 ## Build and test
 
 Run from the repository root in an x86 Native Tools Command Prompt for VS 2022.
-Use the release `V1.grpack` in `build/` or supply the original catalogue files.
+Use the release `V1.grpack` and `SideMissions.grpack` in `build/` or supply the original catalogue files.
 
 ```bat
 msbuild GhostRunSA.vcxproj /p:Configuration=Release /p:Platform=Win32
 if not exist build\V1.grpack python catalogue.py --pack build\V1.grpack
+if not exist build\SideMissions.grpack python catalogue.py --side --pack build\SideMissions.grpack
 python tests/run.py
 ```
 
@@ -883,12 +896,12 @@ only to the test executable. Check real model loading and weapon switching
 in DxWnd after changing the game integration.
 
 To hand a build to another PC, run `python package.py` after building
-and creating build/V1.grpack. It checks the index, save and replay
+and creating both built-in packs in `build/`. It checks the index, save and replay
 hashes against the catalogues in games/gta-sa and writes `dist/GhostRunSA-p<protocol>-<hash>` plus a
 ZIP. The full build generates `RaceStarts.grpack` from V1 checkpoint 59
-and includes both packs. To rebuild just the practice pack, run
+and includes all three packs. To rebuild just the practice pack, run
 `python -m tools.satrace.practice_pack` with no existing `dist/RaceStarts.grpack`.
-Use `--no-pack` to omit both packs. Both ZIPs include the
+Use `--no-pack` to omit all three packs. Both ZIPs include the
 ASI, GhostRunPack.exe, SHA256SUMS.txt, key-free example INIs, README.md and INSTALL.txt.
 Close GTA and back up your previous files before copying the update by hand.
 To restore the previous build, close GTA and copy those backups back.
@@ -896,14 +909,14 @@ To restore the previous build, close GTA and copy those backups back.
 The Release build also builds GhostRunPack.exe. GridTests runs it to
 test sharing between two local clients. `test_pack.py` checks pairing,
 bad inputs and damaged packs. `test_package.py` uses both Release binaries
-and the V1 pack to verify the contents and checksums of both ZIP variants.
+and the built-in packs to verify the contents and checksums of both ZIP variants.
 
-Run `python catalogue.py` to verify the source files in
-`games/gta-sa/nmg save`. Use `--saves PATH` for another directory.
-To rebuild, drag the complete NMG folder onto GhostRunPack.exe or run
-`python catalogue.py --pack build/V1.grpack` after the Release build.
-Choose a new destination or back up the previous file first. The tool
-uses Checkpoints.inc and V1Replays.inc. Only use catalogue.py --write after reviewing
+Run `python catalogue.py` for V1 and `python catalogue.py --side` for the
+Zero, Cesar and Heist folders in `games/gta-sa/nmg save`. Use `--saves PATH`
+for another directory. To rebuild, drag the NMG folder onto GhostRunPack.exe
+and choose a pack, or use the commands above. Choose a new destination or
+back up the previous file first. The tool uses Checkpoints.inc, SideMissions.inc
+and V1Replays.inc. Only use catalogue.py --write after reviewing
 a trusted replacement set. To copy a verified save to an empty slot from PowerShell, run
 
 ```powershell

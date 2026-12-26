@@ -227,7 +227,7 @@ public:
                 char text[48]{};
                 if (!menu.draft.source)
                 {
-                    menu.v1Label(text);
+                    menu.builtinLabel(text);
                     fit(normal,text,w-175);
                 }
                 else if (menu.draft.source==packSource)
@@ -322,8 +322,8 @@ public:
             f==SegmentMenu::orderField && menu.hasOrder() ? (edit && menu.draft.order.count ?
                 "Enter   Edit order     Delete   Back to story order" : "Enter   See every split in order") :
             edit && f==SegmentMenu::sourceField && menu.draft.activity && !menu.draft.source ?
-                "Shift + Left / Right to choose a V1 save" :
-            edit && f==SegmentMenu::sourceField ? "Left from V1 for packs. Right for slots 1 to 7." :
+                "Shift + Left / Right to choose a checkpoint" :
+            edit && f==SegmentMenu::sourceField ? "Left for custom packs. Right for slots 1 to 7." :
             edit && f>=9 && f<=13 ? "Left / Right   Weapon     Shift + Left / Right   Ammo 10" :
             edit && f==8 ? "Choose a preset or edit the five slots below." :
             order ? order :
@@ -346,7 +346,7 @@ public:
             menu.draft.source==packSource && !menu.guest ? (menu.online ? "Enter   Share pack entry" : "Enter   Apply pack entry") :
             menu.draft.source && menu.online && !menu.guest ? "Enter   Share my save and prepare slot 8" :
             menu.guest ? "Enter   Download host's save" :
-            menu.online ? "Enter   Share V1 and prepare slot 8" : "Enter   Set segment and prepare slot 8",mint);
+            menu.online ? "Enter   Share save and prepare slot 8" : "Enter   Set segment and prepare slot 8",mint);
         label(bottom+92,menu.message(),menu.result==saves::Result::None ||
             menu.result==saves::Result::Loaded ? muted : amber);
     }

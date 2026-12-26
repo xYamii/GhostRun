@@ -286,7 +286,7 @@ struct TitleMenu
         if (field==7) return editor.draft.source==packSource ? "Share this pack entry and its included files." :
             editor.draft.source ? "Share this save and your current F3 replay." :
             v1Replay(editor.draft.first) ? "This checkpoint includes an F3 replay." : "Share this checkpoint with the lobby.";
-        if (!field && editor.draft.activity && !editor.draft.source) return "Shift + left / right changes the V1 save.";
+        if (!field && editor.draft.activity && !editor.draft.source) return "Shift + left / right changes the checkpoint.";
         if (!field) return "Left for packs, right for personal save slots.";
         return "Use left and right to change the selection.";
     }
@@ -450,7 +450,7 @@ struct TitleMenu
             else
             {
                 char text[48]{};
-                editor.v1Label(text);
+                editor.builtinLabel(text);
                 sprintf_s(line[0],"Save   %s",text);
             }
             sprintf_s(line[1],"Route   %s",d.activityName());

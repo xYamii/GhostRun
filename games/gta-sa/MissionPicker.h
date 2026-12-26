@@ -8,7 +8,7 @@ namespace ghost
 // Keep the part number visible for all three End of the Line starts.
 inline const char* checkpointName(const Segment& plan,int id)
 {
-    if (const auto* m=storyMission(canonical(id)); m && id<84) return m->title;
+    if (const auto* m=storyMission(canonical(id)); m && (id<84 || sideMission(id))) return m->title;
     if (const auto* cp=lookup(plan.satchel!=0,id)) return cp->name;
     return "Not selected";
 }

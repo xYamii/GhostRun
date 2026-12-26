@@ -59,14 +59,14 @@ inline void testOrderMenu()
     assert((host.draft.order==StoryOrder{2,{48,49}}) && host.step==1);
     key(KeyLeft);
     assert(host.draft.order.ids[1]==47 && strstr(host.orderWarning(),"already"));
-    for (unsigned i=2;i<missionCount;++i) key(KeyInsert);
+    for (unsigned i=2;i<maxStorySplits;++i) key(KeyInsert);
     const auto full=host.draft;
-    assert(full.order.count==missionCount);
+    assert(full.order.count==maxStorySplits);
     key(KeyInsert);
     key(KeyRight|KeyShift);
     assert(host.draft==full);
     key(KeyUp|KeyShift);
-    assert(host.step==int(missionCount)-11);
+    assert(host.step==int(maxStorySplits)-11);
     host.update(M::Remove,0,true,{});
     assert(host.draft==full);
     key(KeyBack);
@@ -471,7 +471,7 @@ inline void testSegments()
     auto replay=root / "replay.rep";
     auto stage=[&](const wchar_t* path,const wchar_t* target,const Segment& plan) {
         share::Publication files;
-        const auto result=packs::prepareV1(path,plan,files);
+        const auto result=packs::prepareBuiltin(path,plan,files);
         if (result!=Result::Loaded) return result;
         assert(bool(files.offer.native)==bool(v1Replay(plan.first)));
         return files.install(target,plan,replay.c_str());
@@ -522,24 +522,29 @@ inline void testSegments()
     fs::remove(stamp);
     fs::remove(slot);
     assert(stage(file.c_str(),slot.c_str(),remote)==Result::Missing);
-    if (fs::exists(packs::v1Name))
+    // Check both catalogues against mission counters in the real saves.
+    for (int first:{2,87})
     {
-        fs::copy_file(packs::v1Name,file);
-        // Check the story mapping against the mission counters in the real saves.
+        const auto* path=packs::builtinName(first);
+        if (!fs::exists(path)) continue;
         packs::Reader reader;
-        assert(reader.open(file.c_str()));
+        assert(reader.open(path) && reader.header.count==DWORD(packCount(first)));
         for (DWORD i=0;i<reader.header.count;++i)
         {
             share::Publication entry;
             assert(reader.load(i,entry,read));
-            if (const auto* strand=strandOf(canonical(checkpoints[i].number)))
+            if (const auto* strand=strandOf(canonical(first+int(i))))
             {
                 int value{};
                 memcpy(&value,entry.data.data()+326+4*strand->global,sizeof(value));
                 assert(value==strand->value-1);
             }
         }
-        reader.file.close();
+    }
+    if (fs::exists(packs::v1Name))
+    {
+        fs::copy_file(packs::v1Name,file);
+        assert(stage(file.c_str(),slot.c_str(),{87,87})==Result::Corrupt);
         assert(stage(file.c_str(),slot.c_str(),remote)==Result::Loaded);
         assert(fs::file_size(replay)==100008);
         assert(fs::file_size(slot)==size);
@@ -599,7 +604,7 @@ inline void testSegments()
         assert(std::ifstream(slot).get()=='X');
         // Corrupt the first replay without touching the index or later entries.
         { std::fstream f(file,std::ios::binary|std::ios::in|std::ios::out);
-          f.seekp(sizeof(packs::Header)+std::size(checkpoints)*sizeof(packs::Record)+size);
+          f.seekp(sizeof(packs::Header)+packCount(2)*sizeof(packs::Record)+size);
           f.put('X'); }
         assert(stage(file.c_str(),slot.c_str(),other)==Result::Corrupt);
         // The selected save is intact but the pack differs.
