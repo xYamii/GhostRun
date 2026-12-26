@@ -1510,7 +1510,7 @@ public:
             strcpy_s(c.segment,event ? event->title : "Any race win");
         }
         else if (s.activity) sprintf_s(c.segment,"%s  %u",goals[s.activity].name,unsigned(s.last));
-        else if (s.first) sprintf_s(c.segment,"%03u - %03u%s",unsigned(s.first),unsigned(s.last),s.satchel ? "  Satchel" : "");
+        else if (s.first) sprintf_s(c.segment,"%03u - %03u",unsigned(s.first),unsigned(s.last));
         return c;
     }
     const radar::Markers& radarMarkers() const noexcept { return markers; }

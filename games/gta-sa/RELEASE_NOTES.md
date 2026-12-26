@@ -1,3 +1,18 @@
+# GhostRunSA 0.0.12-alfa | NMG saves and replay sharing
+
+**Protocol 30 | GTA San Andreas 1.0 US | Win32**
+
+Use the same build on every PC. Hosts and offline players should replace
+`V1.grpack` and `RaceStarts.grpack` with the files in the full ZIP.
+
+- The new V1 pack has 85 NMG starts from Ryder to End of the Line Part 3.
+  The picker follows the new numbering and has a single story route.
+- Each start shares the [matching F3 replay](README.md#practice-segments).
+  Farewell My Love itself uses Badlands. The next start and all later
+  starts use Farewell My Love.
+- GhostRun recognizes previous V1 saves in slot 8 and backs them up before
+  replacing them. Personal saves remain protected.
+
 # GhostRunSA 0.0.11-alfa | Bike challenges and race tournaments
 
 **Protocol 29 | GTA San Andreas 1.0 US | Win32**

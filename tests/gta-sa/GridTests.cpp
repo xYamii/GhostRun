@@ -1189,26 +1189,35 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         share::Bytes bigSmoke;
         assert(share::readNative(hostRep.c_str(),bigSmoke) && !bigSmoke.empty());
         assert(share::readNative(guestRep.c_str(),check) && check==bigSmoke);
-        // Checkpoint 3 has no attachment even though replay.rep now exists.
+        // Share both sides of each replay change, including repeated attachments.
         pauseHost(SegmentMenu::Menu);
         hostGame.menu.field=1;
-        pauseHost(SegmentMenu::Right);
-        pauseHost(SegmentMenu::Apply);
-        assert(hostGame.menu.confirmed && hostGame.menu.selected.first==3);
-        for (int n=0;n<160 && (guestGame.menu.selected.first!=3 || !guestGame.menu.confirmed);++n)
+        for (int number:{7,8,9,28,29,35,36,86})
         {
-            Sleep(3); t+=50;
-            pauseHost();
-            menuStep(guestGame,guest);
+            hostGame.menu.setCheckpoint(1,number);
+            pauseHost(SegmentMenu::Apply);
+            assert(hostGame.menu.confirmed && hostGame.menu.selected.first==number);
+            for (int n=0;n<160 && (guestGame.menu.selected.first!=number || !guestGame.menu.confirmed);++n)
+            {
+                Sleep(3); t+=50;
+                pauseHost();
+                menuStep(guestGame,guest);
+            }
+            assert(guestGame.menu.selected.first==number && guestGame.menu.confirmed);
+            share::Bytes attachment;
+            assert(share::readNative(hostRep.c_str(),attachment) && !attachment.empty());
+            assert(share::readNative(guestRep.c_str(),check) && check==attachment);
+            SaveHash digest{};
+            char hex[65]{};
+            assert(saves::digestBytes(check.data(),DWORD(check.size()),digest));
+            saves::hexDigest(digest,hex);
+            assert(!strcmp(hex,v1Replay(number)->sha256));
         }
-        assert(guestGame.menu.selected.first==3 && guestGame.menu.confirmed && strstr(guest.readiness,"no replay.rep"));
-        assert(share::readNative(guestRep.c_str(),check) && check==bigSmoke);
-        assert(share::readNative(hostRep.c_str(),check) && check==bigSmoke);
         pauseHost(SegmentMenu::Menu);
         testSlot=previousSlot;
         for (const auto& entry:fs::directory_iterator(practice)) assert(fs::remove(entry.path()));
         assert(fs::remove(practice));
-        puts("V1 title and pause sharing, automatic replay and save-only transitions passed");
+        puts("V1 title and pause sharing, NMG replay transitions passed");
     }
     menuStep(guestGame,guest,TitleMenu::Leave);
     // Keep the published segment and let the guest's seat expire. Only a

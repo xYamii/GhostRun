@@ -4,7 +4,7 @@ GhostRun brings synchronized races, live ghosts and split comparisons to
 single-player games. **San Andreas 1.0 US** is the first playable integration.
 **Vice City** (Japanese executable) is an early alpha.
 
-[GhostRunSA player guide](games/gta-sa/README.md) | [GhostRunVC player guide](games/gta-vc/README.md) | [0.0.11-alfa release notes](games/gta-sa/RELEASE_NOTES.md) | [Adding a game](core/README.md)
+[GhostRunSA player guide](games/gta-sa/README.md) | [GhostRunVC player guide](games/gta-vc/README.md) | [0.0.12-alfa release notes](games/gta-sa/RELEASE_NOTES.md) | [Adding a game](core/README.md)
 
 ## Build
 
@@ -37,7 +37,7 @@ This runs the core and Vice City tests. The optional `--vc-exe` also checks ever
 hook address against the Japanese executable.
 
 For the full suite, place the released `V1.grpack` in `build/`. If you have the
-original SA catalogue, you can instead build the pack with
+NMG saves in `games/gta-sa/nmg save`, you can instead build the pack with
 `python catalogue.py --pack build/V1.grpack` after compiling GhostRunPack.
 Keep personal INIs and room codes out of the build directory.
 
@@ -62,6 +62,6 @@ on loopback, and checks both release ZIP variants. For distribution use
 | [tests](tests/) | Independent core fixture, SA and VC integration tests |
 
 The root Visual Studio projects and release scripts target SA. The current
-SA build uses protocol 29 for custom Chiliad courses. All runners need
+SA build uses protocol 30 for the NMG checkpoint catalogue. All runners need
 the same update to join these rooms. GRPACK1, GRR1 and the existing
 relay framing remain compatible.

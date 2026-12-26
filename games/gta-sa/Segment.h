@@ -195,13 +195,14 @@ inline constexpr bool startsNewGame(BYTE activity)
         activity!=Challenges && activity!=Tournament;
 }
 
-struct V1Replay { int number; const char* path; const char* sha256; };
+static_assert(std::size(checkpointSplits)==lastCheckpoint+1);
+struct V1Replay { int first,last; const char* path; const char* sha256; };
 inline constexpr V1Replay v1Replays[]={
 #include "V1Replays.inc"
 };
 inline constexpr const V1Replay* v1Replay(int number)
 {
-    for (const auto& entry:v1Replays) if (entry.number==number) return &entry;
+    for (const auto& entry:v1Replays) if (entry.first<=number && number<=entry.last) return &entry;
     return nullptr;
 }
 // Only this marker and the selected save's hash travel in a Segment.
@@ -328,13 +329,13 @@ struct Segment
         }
         else if (!order.valid() || (order.count && (activity || !first))) return false;
         if (!settings.valid() || (!first && (settings.custom() || source)) ||
-            activity>=std::size(goals) || satchel>1 || (source>7 && source!=packSource) ||
+            activity>=std::size(goals) || satchel || (source>7 && source!=packSource) ||
             reserved[0] || reserved[1] || reserved[2] || (!source && hash!=SaveHash{})) return false;
-        if (startsNewGame(activity)) return newGame() && !satchel && !source &&
+        if (startsNewGame(activity)) return newGame() && !source &&
             !settings.custom() && last && last<=goals[activity].maximum;
-        if (activity) return !satchel && first>=2 && first<=109 && last && last<=goals[activity].maximum;
-        if (!first) return !last && !satchel;
-        return first>=2 && last>=first && last<=109;
+        if (activity) return first>=2 && first<=lastCheckpoint && last && last<=goals[activity].maximum;
+        if (!first) return !last;
+        return first>=2 && last>=first && last<=lastCheckpoint;
     }
     bool operator==(const Segment& b) const
     {
@@ -446,6 +447,12 @@ inline Result commit(const wchar_t* slot,const Block& data,const SaveHash* custo
         bool known=false;
         for (const auto& entry:checkpoints)
             if (!strcmp(hex,entry.sha256)) known=true;
+        static constexpr const char* legacyHashes[]={
+#include "LegacyV1Hashes.inc"
+        };
+        if (!known)
+            for (const char* legacy:legacyHashes)
+                if (!strcmp(hex,legacy)) { known=true; break; }
         if (!known && (!receipt.open(slot,false) || receipt.previous!=oldHash))
             return Result::Protected;
         if (custom && known && !receipt.open(slot,true)) return Result::Protected;
@@ -670,7 +677,7 @@ struct SegmentMenu
     void setCheckpoint(int target,int number)
     {
         if (guest || locked || draft.activity || (target!=1 && target!=2) || skipped(target)) return;
-        const BYTE id=BYTE(std::clamp(number,2,109));
+        const BYTE id=BYTE(std::clamp(number,2,lastCheckpoint));
         if (target==1) { draft.first=id; if (draft.last<id) draft.last=id; }
         else { draft.last=id; if (draft.first>id) draft.first=id; }
         result=saves::Result::None;
@@ -862,7 +869,7 @@ struct SegmentMenu
             // Activities only have a goal. Their V1 spawn is part of Save.
             if (draft.activity && !draft.source && (keys&Fast))
             {
-                draft.first=BYTE(std::clamp(int(draft.first)+direction,2,109));
+                draft.first=BYTE(std::clamp(int(draft.first)+direction,2,lastCheckpoint));
                 return;
             }
             // Left from V1 browses packs, right selects personal slots.
@@ -881,10 +888,8 @@ struct SegmentMenu
         else if (!field)
         {
             // Tournament is the last activity: hide it unless enabled.
-            const int count=int(std::size(goals))+1-int(!tournamentsEnabled && draft.activity!=Tournament);
-            const int current=draft.activity ? draft.activity+1 : draft.satchel;
-            const int next=(current+direction+count)%count;
-            const BYTE id=BYTE(next>=2 ? next-1 : 0);
+            const int count=int(std::size(goals))-int(!tournamentsEnabled && draft.activity!=Tournament);
+            const BYTE id=BYTE((draft.activity+direction+count)%count);
             if (startsNewGame(id))
             {
                 if (!draft.newGame()) { savedDraft=draft; savedChoice=choice; }
@@ -899,8 +904,7 @@ struct SegmentMenu
                 draft.order={};
                 draft.last=draft.first;
             }
-            draft.satchel=BYTE(next==1);
-            if (next>=2) { draft.order={}; draft.last=1; }
+            if (id!=Story) { draft.order={}; draft.last=1; }
             else if (draft.activity) { draft.order={}; draft.last=draft.first; }
             draft.activity=id;
             if (id==Tournament) { draft.order=Segment::playlist({1}); step=0; }

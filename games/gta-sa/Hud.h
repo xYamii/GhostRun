@@ -118,7 +118,8 @@ public:
                 const auto* race=menu.tournament() ? tournament::course(list.ids[i]-1) : nullptr;
                 const auto* hill=chiliad ? challenge::course(list.ids[i]) : nullptr;
                 if (race) strcpy_s(id,tournament::venueShort[race->venue]);
-                else sprintf_s(id,"%03u",unsigned(list.ids[i]));
+                else if (races) sprintf_s(id,"%03u",unsigned(list.ids[i]));
+                else if (const int save=saveForSplit(list.ids[i])) sprintf_s(id,"%03d",save);
                 label(row,n,focus ? accent : muted);
                 label(row,hill ? hill->title : race ? race->name : races ? "Unknown race" : storyMission(list.ids[i])->title,white,47);
                 right(row,focus && grabbed ? "Moving" : id,focus && grabbed ? amber : muted);
@@ -267,8 +268,7 @@ public:
             }
             if (!i)
             {
-                label(row,menu.draft.activity ? menu.draft.activityName() :
-                    menu.draft.satchel ? "Satchel" : "Main",white,84);
+                label(row,menu.draft.activityName(),white,84);
                 continue;
             }
             if (i==1 && menu.draft.source && menu.draft.order.count)
@@ -502,7 +502,8 @@ public:
             if (board->early)
             {
                 char warning[48]{};
-                sprintf_s(warning,"Passed %03u early. Check segment setup.",unsigned(board->early));
+                const auto* mission=storyMission(board->early);
+                sprintf_s(warning,"Passed %.28s early.",mission ? mission->title : "a mission");
                 normal.draw(27,top+33+20*board->count,warning,0xFFFFBB91,rect);
             }
         }

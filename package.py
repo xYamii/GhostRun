@@ -111,8 +111,13 @@ For Challenges, choose BMX, NRG-500 or Chiliad under Goal. Use a save
 near the bike. Get on after GO. Travel and retries count toward the time.
 For Chiliad (custom), open Courses to reorder races or select Race only this.
 Personal slots include your current replay.rep if present.
-For V1, choose Route and Start. The +REP marker means a built-in F3 replay
-is included. Other V1 starts leave the local replay alone and send none.
+Replace older V1.grpack files with the NMG pack for this build.
+Every V1 start includes an F3 replay (+REP) based on its checkpoint.
+  02-07 Big Smoke
+  08    OG Loc
+  09-28 Life's a Beach
+  29-35 Badlands
+  36-86 Farewell My Love
 Guests receive it in GTA San Andreas User Files. Existing replays are backed up
 as replay.rep.<hash>.grbak. Only play files from trusted hosts.
 The optional Ghost row is for recordings exported from the pause menu.
@@ -173,7 +178,6 @@ If GhostRun is missing from the pause menu, F6 opens the full menu.
 Pausing before GO withdraws your vote. Resume and press F9 again.
 After GO the race clock keeps running through pauses.
 In setup, use Left / Right to change a value and Shift for larger steps.
-Satchel uses alternate V1 saves at San Fierro checkpoints 42-64.
 Taxi, Vigilante, Firefighter, Paramedic, LS Courier, collectible sets
 and 69/70 Unique Stunts use New Game. Start and Reset leave slot 8 and
 replay.rep alone. The opening cutscene counts from GO, including skips.
@@ -242,6 +246,7 @@ def build(output, include_pack):
     if tool[:2] != b"MZ":
         raise ValueError("build/Release/GhostRunPack.exe is not a PE file")
     files["GhostRunPack.exe"] = tool
+    files["README.md"] = (HERE / "games/gta-sa/README.md").read_bytes()
     files["GhostRunLAN.example.ini"] = EXAMPLE_INI.encode()
     files["GhostRunSA.example.ini"] = SETTINGS_INI.encode()
     files["INSTALL.txt"] = install_text(release, proto, asi_hash, include_pack).encode()

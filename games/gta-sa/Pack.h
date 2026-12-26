@@ -24,7 +24,7 @@ inline saves::Result prepareV1(const wchar_t* path,const Segment& plan,share::Pu
     for (DWORD i=0;i<reader.header.count;++i)
     {
         const auto& cp=checkpoints[i];
-        const auto* rep=cp.satchel ? nullptr : v1Replay(cp.number);
+        const auto* rep=v1Replay(cp.number);
         const auto& record=reader.records[i];
         if (record.reference || bool(record.native)!=bool(rep)) return saves::Result::Corrupt;
         share::Publication files;

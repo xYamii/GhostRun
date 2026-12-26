@@ -92,7 +92,7 @@ void collect(const fs::path& folder,std::vector<Source>& entries,bool root)
 }
 
 // The numbered replay directories are an independent list, not checkpoint
-// IDs. Resolve their explicit mapping and include the nested Satchel route.
+// IDs. Use the same inclusive ranges as the in-game reader.
 void collectV1(const fs::path& folder,std::vector<Source>& entries)
 {
     for (const auto& cp:checkpoints)
@@ -100,8 +100,8 @@ void collectV1(const fs::path& folder,std::vector<Source>& entries)
         Source input;
         input.save=folder/cp.path;
         if (!fs::is_regular_file(input.save)) error(L"Missing V1 save",input.save);
-        input.name=(cp.satchel ? L"Satchel " : L"")+input.save.stem().wstring();
-        if (const auto* rep=cp.satchel ? nullptr : v1Replay(cp.number))
+        input.name=std::to_wstring(cp.number)+L" "+fs::path(cp.name).wstring();
+        if (const auto* rep=v1Replay(cp.number))
         {
             input.native=folder/rep->path;
             if (!fs::is_regular_file(input.native)) error(L"Missing V1 replay",input.native);
@@ -116,7 +116,7 @@ unsigned check(const fs::path& path,bool v1)
     {
         share::Publication files;
         if (packs::prepareV1(path.c_str(),Segment{2,2},files)!=saves::Result::Loaded)
-            error(L"Expected the original 131 V1 saves and 5 matching F3 replays.",path);
+            error(L"Expected 85 NMG saves with their matching F3 replays.",path);
         return DWORD(std::size(checkpoints));
     }
     packs::Reader reader;
@@ -135,7 +135,7 @@ void writePack(const std::vector<Source>& entries,const fs::path& target,bool v1
 {
     if (_wcsicmp(target.extension().c_str(),L".grpack")) error(L"Use the .grpack extension.",target);
     if (!v1 && !_wcsicmp(target.filename().c_str(),packs::v1Name))
-        error(L"V1.grpack is reserved for the 2025 V1 catalogue. Choose another filename.",target);
+        error(L"V1.grpack is reserved for the NMG catalogue. Choose another filename.",target);
     auto save=std::make_unique<saves::Block>();
     auto entry=[&](size_t i,char (&name)[40]) {
         const auto& input=entries[i];
@@ -169,10 +169,10 @@ fs::path pickFolder()
     if (!ok) throw std::wstring(L"Select a local folder with a shorter path.");
     return path;
 }
-fs::path destination(const fs::path& folder)
+fs::path destination(const fs::path& folder,bool v1)
 {
     wchar_t path[MAX_PATH]{};
-    const auto suggestion=folder.filename().wstring()+L".grpack";
+    const auto suggestion=v1 ? packs::v1Name : folder.filename().wstring()+L".grpack";
     if (suggestion.size()<MAX_PATH) wcscpy_s(path,suggestion.c_str());
     const auto parent=folder.parent_path().wstring();
     OPENFILENAMEW dialog{};
@@ -213,28 +213,30 @@ int wmain(int argc,wchar_t** argv)
         if (!fs::is_directory(folder)) error(L"Select a folder containing .b saves.",folder);
         std::vector<Source> entries;
         const bool v1=fs::is_directory(folder/L"1 Los Santos") &&
-            (fs::is_directory(folder/L"3 San Fierro"/L"6 Satchel Route") || fs::is_directory(folder/L"Replays"));
+            fs::is_directory(folder/L"Replays");
         if (v1) collectV1(folder,entries);
         else collect(folder,entries,true);
         if (entries.empty()) error(L"No .b saves found in this folder or its direct subfolders.",folder);
         if (interactive)
         {
-            std::wstring summary=v1 ? L"2025 V1: 108 main and 23 Satchel saves. F3 replay pairs:\n" :
+            std::wstring summary=v1 ? L"NMG V1: 85 saves. F3 replay ranges:\n" :
                 L"Check the files to include ("+std::to_wstring(entries.size())+L" saves)\n";
-            for (size_t i=0;i<entries.size() && (v1 || i<12);++i)
+            if (v1)
+                for (const auto& rep:v1Replays)
+                    summary+=L"\n"+std::to_wstring(rep.first)+L"-"+std::to_wstring(rep.last)+
+                        L"  + "+fs::path(rep.path).parent_path().filename().wstring();
+            else for (size_t i=0;i<entries.size() && i<12;++i)
             {
                 const auto& e=entries[i];
-                if (v1 && e.native.empty()) continue;
                 summary+=L"\n"+e.name;
-                if (!e.native.empty())
-                    summary+=L"  + "+(v1 ? e.native.parent_path() : e.native).filename().wstring();
+                if (!e.native.empty()) summary+=L"  + "+e.native.filename().wstring();
                 if (!e.reference.empty()) summary+=L"  + "+e.reference.filename().wstring();
             }
             if (!v1 && entries.size()>12) summary+=L"\n...";
             summary+=L"\n\nOnly share saves and replays you intend to give to other players.";
             if (MessageBoxW(nullptr,summary.c_str(),L"GhostRun Pack",MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK) return 0;
         }
-        const fs::path output=interactive ? destination(folder) : fs::path(argv[3]);
+        const fs::path output=interactive ? destination(folder,v1) : fs::path(argv[3]);
         if (output.empty()) return 0;
         writePack(entries,output,v1);
         return report(L"Saved and verified "+std::to_wstring(entries.size())+L" entries.\n"+output.wstring()+

@@ -5,11 +5,10 @@
 
 namespace ghost
 {
-// Checkpoint numbers are stable across Main and Satchel. Keep the actual
-// checkpoint name for saves that have no matching mission of their own.
+// Keep the part number visible for all three End of the Line starts.
 inline const char* checkpointName(const Segment& plan,int id)
 {
-    if (const auto* m=storyMission(id)) return m->title;
+    if (const auto* m=storyMission(canonical(id)); m && id<84) return m->title;
     if (const auto* cp=lookup(plan.satchel!=0,id)) return cp->name;
     return "Not selected";
 }
@@ -18,7 +17,7 @@ struct MissionPicker
 {
     static constexpr int pageSize=6;
     int field{},count{},first{};
-    BYTE matches[108]{};
+    BYTE matches[std::size(checkpoints)]{};
     char lines[8][80]{},hint[96]{};
     bool typing{},satchel{};
     std::string query;
@@ -51,11 +50,11 @@ struct MissionPicker
     {
         const auto key=normalize(query);
         count=first=0;
-        for (int id=2;id<=109;++id)
+        for (int id=2;id<=lastCheckpoint;++id)
         {
             const auto* cp=lookup(satchel,id);
             if (!cp) continue;
-            const auto* m=storyMission(id);
+            const auto* m=storyMission(canonical(id));
             char number[4]{};
             sprintf_s(number,"%03d",id);
             if (!key.empty() && key!=number && key!=std::to_string(id) &&

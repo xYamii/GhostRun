@@ -51,14 +51,14 @@ inline void testOrderMenu()
     assert(!host.editingOrder && host.visible && host.field==M::orderField);
     key(KeyDelete);
     assert(!host.draft.order.count);
-    host.draft={46,47,0,Story};
+    host.draft={41,41,0,Story};
     key(KeyEnter);
     assert(host.editingOrder);
     key(KeyInsert);
-    // 46-47 holds the Jizzy cutscene step; Insert adds Jizzy after it.
-    assert((host.draft.order==StoryOrder{2,{47,48}}) && host.step==1);
+    // Insert adds Mountain Cloud Boys after Jizzy.
+    assert((host.draft.order==StoryOrder{2,{48,49}}) && host.step==1);
     key(KeyLeft);
-    assert(host.draft.order.ids[1]==45 && strstr(host.orderWarning(),"already"));
+    assert(host.draft.order.ids[1]==47 && strstr(host.orderWarning(),"already"));
     for (unsigned i=2;i<missionCount;++i) key(KeyInsert);
     const auto full=host.draft;
     assert(full.order.count==missionCount);
@@ -73,7 +73,6 @@ inline void testOrderMenu()
     key(KeyUp);
     key(KeyUp);
     assert(host.field==0);
-    key(KeyRight);
     key(KeyRight);
     assert(host.draft.activity==Taxi && !host.draft.order.count);
     key(KeyDown);
@@ -429,7 +428,7 @@ inline void testSegments()
     assert(menu.draft.first==12 && menu.draft.last==12);
     menu.update(SegmentMenu::Down|SegmentMenu::Left,0,false,{});
     assert(menu.draft.first==11 && menu.draft.last==11);
-    Segment remote{42,64,1,0};
+    Segment remote{42,64};
     menu.update(SegmentMenu::Menu,1,false,remote);
     menu.update(SegmentMenu::Left,1,false,remote);
     assert(menu.draft==remote && menu.guest);
@@ -453,7 +452,6 @@ inline void testSegments()
     assert(host.field==SegmentMenu::sourceField && host.draft.source==1);
     assert(!host.apply(SegmentMenu::Apply,transfer) && !transfer.block);
     host.update(SegmentMenu::Down|SegmentMenu::Right,0,false,{});
-    host.update(SegmentMenu::Right,0,false,{});
     assert(host.draft==Segment::fresh(Taxi) && !host.draft.source && host.draft.valid());
     host.update(SegmentMenu::Down|SegmentMenu::Left|SegmentMenu::Fast,0,false,{});
     assert(host.field==2 && host.draft.last==40 && host.draft.valid());
@@ -527,8 +525,23 @@ inline void testSegments()
     if (fs::exists(packs::v1Name))
     {
         fs::copy_file(packs::v1Name,file);
+        // Check the story mapping against the mission counters in the real saves.
+        packs::Reader reader;
+        assert(reader.open(file.c_str()));
+        for (DWORD i=0;i<reader.header.count;++i)
+        {
+            share::Publication entry;
+            assert(reader.load(i,entry,read));
+            if (const auto* strand=strandOf(canonical(checkpoints[i].number)))
+            {
+                int value{};
+                memcpy(&value,entry.data.data()+326+4*strand->global,sizeof(value));
+                assert(value==strand->value-1);
+            }
+        }
+        reader.file.close();
         assert(stage(file.c_str(),slot.c_str(),remote)==Result::Loaded);
-        assert(!fs::exists(replay));
+        assert(fs::file_size(replay)==100008);
         assert(fs::file_size(slot)==size);
         assert(stage(file.c_str(),slot.c_str(),remote)==Result::Loaded);
         Segment other{2,5,0,0};
@@ -584,12 +597,12 @@ inline void testSegments()
         assert(!verify(other,"GTASAsf8.b",true,false));
         assert(stage(file.c_str(),slot.c_str(),remote)==Result::Protected);
         assert(std::ifstream(slot).get()=='X');
-        // Corrupt the first replay without touching the index or Satchel data.
+        // Corrupt the first replay without touching the index or later entries.
         { std::fstream f(file,std::ios::binary|std::ios::in|std::ios::out);
           f.seekp(sizeof(packs::Header)+std::size(checkpoints)*sizeof(packs::Record)+size);
           f.put('X'); }
         assert(stage(file.c_str(),slot.c_str(),other)==Result::Corrupt);
-        // The selected Satchel block is intact but the Main pack differs.
+        // The selected save is intact but the pack differs.
         assert(stage(file.c_str(),slot.c_str(),remote)==Result::Corrupt);
         assert(std::ifstream(slot).get()=='X');
         fs::remove(file);

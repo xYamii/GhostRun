@@ -20,14 +20,14 @@ def checkpoint(pack):
     offset = 44 + count * record.size
     for i in range(count):
         name, native, reference, _ = record.unpack_from(pack, 44 + i * record.size)
-        if name.rstrip(b"\0") == b"72 noe":
+        if name.rstrip(b"\0") == b"59 N.O.E.":
             data = pack[offset:offset + SAVE]
             # The block offsets and mission state below are specific to this save.
-            if hashlib.sha256(data).hexdigest() != "843f228914a50d16db86a146710625440e55ebd989a87a073ed83b52c4729405":
-                raise ValueError("Unexpected checkpoint 72")
+            if hashlib.sha256(data).hexdigest() != "e5b667fc54662134115be7ca5d4aa01fa38bf5dc6e8b0c2ad7afbee925e1b12f":
+                raise ValueError("Unexpected checkpoint 59")
             return data
         offset += SAVE + native + reference
-    raise ValueError("Missing checkpoint 72")
+    raise ValueError("Missing checkpoint 59")
 
 
 def finish(data):
@@ -36,7 +36,7 @@ def finish(data):
 
 
 def air_races(source):
-    # The same start as the tested slot 5. RaceLaunch handles venue placement.
+    # Enable the tournament marker on the N.O.E. save. RaceLaunch handles venue placement.
     data = bytearray(source)
     put(data, MARKER_GATE, 1)
     return finish(data)
@@ -47,7 +47,7 @@ MOTORBIKE = 229
 
 
 def bike_start(source, title, position_global, offset, skill):
-    # Checkpoint 72 is outdoors at 07:29, before any of the bike challenges.
+    # Checkpoint 59 is outdoors at 09:27, before any of the bike challenges.
     # Block offsets exclude the five-byte BLOCK tags.
     data = bytearray(source)
     info, players, stats = 5, 55095, 123867

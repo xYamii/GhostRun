@@ -17,7 +17,7 @@ class PackageTests(unittest.TestCase):
 
     def extract(self, with_pack):
         folder = package.build(self.root, with_pack)
-        expected = {"GhostRunSA.asi", "GhostRunPack.exe", "INSTALL.txt",
+        expected = {"GhostRunSA.asi", "GhostRunPack.exe", "INSTALL.txt", "README.md",
                     "GhostRunLAN.example.ini", "GhostRunSA.example.ini"}
         if with_pack:
             expected.update({"V1.grpack", "RaceStarts.grpack"})
@@ -28,6 +28,7 @@ class PackageTests(unittest.TestCase):
         path = self.root / "Downloaded [ZIP]" / folder.name
         self.assertEqual((path / "GhostRunPack.exe").read_bytes(),
                          (package.HERE / "build/Release/GhostRunPack.exe").read_bytes())
+        self.assertEqual((path / "README.md").read_bytes(), (package.HERE / "games/gta-sa/README.md").read_bytes())
         sums = (path / "SHA256SUMS.txt").read_text().splitlines()
         self.assertEqual(len(sums), len(expected))
         for line in sums:
@@ -46,7 +47,7 @@ class PackageTests(unittest.TestCase):
                     self.assertEqual(practice.read_bytes()[:12], b"GRPACK1\0\x04\0\0\0")
                     data = bytearray((folder / "V1.grpack").read_bytes())
                     package.verify_pack(data)
-                    data[44 + 80 * 131 + package.SAVE + 8] ^= 1
+                    data[44 + 80 * 85 + package.SAVE + 8] ^= 1
                     with self.assertRaises(ValueError):
                         package.verify_pack(data)
                 guide = (folder / "INSTALL.txt").read_text(encoding="utf-8")

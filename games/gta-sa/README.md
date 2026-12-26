@@ -9,6 +9,13 @@ and pause menus and at the top right of GhostRun pages. Compare
 the ID with the ZIP name or the first line of `INSTALL.txt` to check that
 everyone has the same build.
 
+## Shoutouts
+
+- **Adsharega** helped prepare the saves and test the mod.
+- **azekif** shared useful GTA resources and helped test the mod.
+- **Krzywy** helped shape the original idea for how GhostRun should work and tested it.
+- A big shoutout to everyone in the **GTA SPIDRUN POLSKA** Discord!
+
 ## Nickname and relay
 
 Choose **GhostRun > Player settings** on the title screen, in a lobby
@@ -118,10 +125,9 @@ The following steps cover the built-in checkpoints and personal slots.
    **More settings > Story splits** for individual missions and **Starting conditions**
    for health, armour and weapons. On weapon rows Ctrl adjusts ammo by
    one, Shift by ten and both by a hundred.
-2. Select **Share save**. For **V1**, the Start checkpoint determines
-   the F3 replay. **+REP** marks the [five starts with replays](#practice-segments).
-   All other V1 starts send only the save unless you select an optional
-   GhostRun recording on the **Ghost** row. For **personal slots** the plugin
+2. Select **Share save**. Every **V1** start includes the
+   [F3 replay for that checkpoint](#practice-segments). You can also select
+   a GhostRun recording on the **Ghost** row. For **personal slots** the plugin
    reads `Documents\GTA San Andreas User Files\replay.rep` on each share.
    A missing file allows save-only sharing. A locked or invalid file stops it.
 3. Everyone, including late arrivals, receives the same snapshot automatically.
@@ -155,9 +161,9 @@ The following steps cover the built-in checkpoints and personal slots.
 
 ## Quick start
 
-1. Use the same **Protocol 29** build on every PC. Close GTA, extract the
+1. Use the same **Protocol 30** build on every PC. Close GTA, extract the
    ZIP and follow `INSTALL.txt`. You need an ASI loader. The full ZIP includes
-   `V1.grpack` with 131 checkpoints and five F3 replays, plus
+   `V1.grpack` with 85 NMG checkpoints and five F3 replays, plus
    `RaceStarts.grpack` with four practice starts. The smaller
    `-no-pack` ZIP works for guests, personal saves and custom packs.
 2. Start GTA, set your nickname in **GhostRun > Player settings** and load a save.
@@ -330,7 +336,7 @@ roster, shown on the standings, status line and ghost tags. A name a
 player sets in GhostRunSA.ini takes priority. Without either, players
 show as P1 to P8.
 
-1. Install the same **protocol 29** GhostRunSA.asi on every PC. Older
+1. Install the same **protocol 30** GhostRunSA.asi on every PC. Older
    builds will not appear in the room. Existing room INIs still work.
    The generator prints a fresh folder inside rooms. Keep the host
    folder private. Copy its GhostRunLAN.ini beside the host ASI.
@@ -429,24 +435,21 @@ The LAN renderer keeps its own mesh cache, separate from ghost recordings.
 ## Practice segments
 
 For **V1**, place `V1.grpack` beside `GhostRunSA.asi` on the host or offline PC.
-The plugin no longer reads `GhostRunSA.v1`. Keep that file with your old build
-if you want to restore it later. The new pack contains 108 Main saves, the
-23 Satchel alternatives for checkpoints 42–64 and five GTA F3 recordings.
-The plugin checks all saves and recordings against the built-in SHA-256
-digests before writing to slot 8.
+Replace the old V1 pack when updating. The NMG pack contains 85 saves
+numbered 2 through 86. The plugin checks the saves and replays against
+the built-in SHA-256 digests before writing to slot 8.
 
-| Start | F3 replay |
+| Start checkpoint (inclusive) | F3 replay |
 | --- | --- |
-| 002 Ryder | Big Smoke End |
-| 007 OG Loc | Slow PCJ |
-| 008 Life's a Beach | Fast PCJ |
-| 029 Badlands | Sanchez |
-| 039 Farewell, My Love | Sultan |
+| 002 Ryder through 007 OG Loc | Big Smoke |
+| 008 Life's a Beach | OG Loc |
+| 009 Running Dog through 028 Badlands | Life's a Beach |
+| 029 Tanker Commander through 035 Farewell My Love | Badlands |
+| 036 Are You Going to San Fierro through 086 End of the Line Part 3 | Farewell My Love |
 
-**+REP** on the Save row means the selected start includes an F3 replay.
-The replay is installed when preparing the start. Reaching a later split
-does not switch the file. Other starts leave the current local F3 file
-in place and never attach it to the shared save.
+**+REP** on the Save row means the start includes an F3 replay.
+GhostRun installs it when preparing the start. Reaching a later split
+leaves that file in place. Sharing a new start selects its replay afresh.
 
 1. Open **Esc > GhostRun > Segment setup** or **Practice segment** offline. Offline players and hosts
    can edit the route, first checkpoint and finish. Up/Down selects a row,
@@ -476,7 +479,7 @@ of the same slot 8.
 ## Custom save and replay packs
 
 You can use your own `.grpack` files alongside V1 or on their own.
-The filename `V1.grpack` is reserved for the official 2025 V1 catalogue.
+The filename `V1.grpack` is reserved for the NMG catalogue.
 
 1. Make a folder containing a copy of each GTA save you want to share.
    Give optional replays the same base name as their save. For example,
@@ -519,9 +522,9 @@ Copy `RaceStarts.grpack` from the full ZIP next to `GhostRunSA.asi`.
 In **Segment setup**, press Left on **Save** from V1 to browse the entries.
 Only the host needs the pack for a shared start.
 
-- **Air races** reproduces the unlocked slot 5 practice save at Verdant
+- **Air races** unlocks the race markers at Verdant
   Meadows. Tournament auto-launch moves CJ to the selected venue.
-- **Chiliad Challenge** starts near the summit bike at 07:29 with full
+- **Chiliad Challenge** starts near the summit bike at 09:27 with full
   cycling skill and no downhill wins.
 - **BMX Challenge** starts beside the Glen Park skate park BMX with
   full cycling skill.
@@ -566,7 +569,7 @@ Replacing slot 8 yourself can cause the next preparation to be blocked.
 
 ## Pick individual story splits
 
-Open **Esc > GhostRun > Segment setup**, choose Main or Satchel and
+Open **Esc > GhostRun > Segment setup**, choose **Story** and
 pick the starting save. Open **More settings > Story splits** to see the timed missions
 in the current range. Guests can browse the host's list. The host or
 an offline player can edit it before a race.
@@ -593,9 +596,6 @@ The host sends the ordered list with the setup. Applying a changed order
 clears readiness and requires a fresh sync before starting.
 
 ## Side activities
-
-Under **Route**, Satchel uses alternate San Fierro saves for V1 checkpoints
-42–64. Outside that range it uses the Main saves. Both follow the same splits.
 
 ### New Game routes
 
@@ -665,7 +665,7 @@ is experimental on the target US game and still needs in-game testing.
 
 ### Bike challenges
 
-Use the same protocol 29 build on all PCs. In **Segment setup**, choose
+Use the same protocol 30 build on all PCs. In **Segment setup**, choose
 **Route > Challenges** and set **Goal**. Challenges require a save. Use
 the [RaceStarts practice pack](#racestarts-practice-pack) or pick a save
 near the bike with the area unlocked, then select **Share save**.
@@ -704,7 +704,7 @@ updates it receives, so a split missed during a network gap shows none.
 The host can reset with F6 > Reset race. Esc > GhostRun > Ghost and display > Details shows the observed mission
 script and last pass key while tracking a route.
 
-The 84 entries in Story.h pair mission threads with GTA's latest
+Story.h pairs mission threads with GTA's latest
 mission passed keys (SCM opcode 0318). King in Exile sets no key.
 Its step passes when global $2163 rises from 0 to 1 after the CATCUT
 phone call was seen running. A save that already completed it never splits. The tracker requires the expected
@@ -712,14 +712,13 @@ thread before advancing on a changed pass key. Cleanup without a pass
 leaves the runner on the same step. Local splits are sampled during
 gameplay, so frame rate and LAN delays can affect precision.
 
-Alternate setups for a single pass share one split. The three End of
-the Line checkpoints share the last mission pass. The steps between
-missions split like the SA LiveSplit autosplitter:
+The three End of the Line starts share the last mission pass.
+Some steps, including the Jizzy cutscene and Fish in a Barrel, have
+no separate NMG save. They still count when a range spans them.
 
-- Busted warp 1 and 2 (30, 34): when CJ is arrested.
-- Jizzy cutscene (46 or 47): when the cutscene counts as passed
-  ($SYNDICATE_TOTAL_PASSED_MISSIONS reaches 2).
-- Gang territories 1 and 2 (99, 101): when Grove 4 Life or Cut Throat
+- Both busted warps split when CJ is arrested.
+- The Jizzy cutscene splits when `$SYNDICATE_TOTAL_PASSED_MISSIONS` reaches 2.
+- Gang territories 1 and 2 (78 and 80) split when Grove 4 Life or Cut Throat
   Business starts.
 
 These steps start right after the previous split and never count a
@@ -886,11 +885,11 @@ in DxWnd after changing the game integration.
 To hand a build to another PC, run `python package.py` after building
 and creating build/V1.grpack. It checks the index, save and replay
 hashes against the catalogues in games/gta-sa and writes `dist/GhostRunSA-p<protocol>-<hash>` plus a
-ZIP. The full build generates `RaceStarts.grpack` from V1 checkpoint 72
+ZIP. The full build generates `RaceStarts.grpack` from V1 checkpoint 59
 and includes both packs. To rebuild just the practice pack, run
 `python -m tools.satrace.practice_pack` with no existing `dist/RaceStarts.grpack`.
 Use `--no-pack` to omit both packs. Both ZIPs include the
-ASI, GhostRunPack.exe, SHA256SUMS.txt, key-free example INIs and INSTALL.txt.
+ASI, GhostRunPack.exe, SHA256SUMS.txt, key-free example INIs, README.md and INSTALL.txt.
 Close GTA and back up your previous files before copying the update by hand.
 To restore the previous build, close GTA and copy those backups back.
 
@@ -899,26 +898,22 @@ test sharing between two local clients. `test_pack.py` checks pairing,
 bad inputs and damaged packs. `test_package.py` uses both Release binaries
 and the V1 pack to verify the contents and checksums of both ZIP variants.
 
-Run `python catalogue.py` to verify the source files. It looks for
-`2025/V1` in the repository, then `../SpeedrunSilentPatch/SilentPatchSA/2025/V1`.
-Use `--saves PATH` for another directory. To rebuild, drag the complete
-`2025/V1` folder onto GhostRunPack.exe or run
+Run `python catalogue.py` to verify the source files in
+`games/gta-sa/nmg save`. Use `--saves PATH` for another directory.
+To rebuild, drag the complete NMG folder onto GhostRunPack.exe or run
 `python catalogue.py --pack build/V1.grpack` after the Release build.
 Choose a new destination or back up the previous file first. The tool
-recognizes the original folder layout including Replays and the nested
-Satchel route. The build
-uses Checkpoints.inc directly. Only use catalogue.py --write after reviewing
+uses Checkpoints.inc and V1Replays.inc. Only use catalogue.py --write after reviewing
 a trusted replacement set. To copy a verified save to an empty slot from PowerShell, run
 
 ```powershell
 python catalogue.py --install 2 "$([Environment]::GetFolderPath('MyDocuments'))\GTA San Andreas User Files\GTASAsf8.b"
 ```
 
-Checkpoint 2 prepares Ryder and displays Big Smoke in the load menu.
-Use --satchel to select the alternative route. The pause menu provides in-game selection.
+Checkpoint 2 prepares Ryder. Checkpoints 11 and 12 use the mission
+progress inside the supplied saves because the source filenames for
+Sweet's Girl and Cesar Vialpando are reversed.
 
-Checkpoint numbers identify starting saves. Some files represent alternate
-setups for the same mission. Satchel overrides numbers 42 through 64 only.
 Race.h accepts a separate ordered list of mission identifiers and explicit
 start, pass and failure events. The test uses synthetic IDs and millisecond
 timestamps. Missions.h supplies the live observer for the supported US build.

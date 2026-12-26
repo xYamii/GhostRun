@@ -103,9 +103,9 @@ class PackTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<I", data, 8)[0], 4)
         offset = 44 + 4 * 80
         starts = [
-            ("Air races", (328.1, 2527.58, 16.79), (125, 0)),
-            ("Chiliad Challenge", (-2311.73, -1648.22, 484.59), (125, 1000)),
-            ("BMX Challenge", (1949.09, -1377.72, 18.75), (125, 1000)),
+            ("Air races", (329.88, 2530.12, 16.81), (175, 0)),
+            ("Chiliad Challenge", (-2311.73, -1648.22, 484.59), (175, 1000)),
+            ("BMX Challenge", (1949.09, -1377.72, 18.75), (175, 1000)),
             ("NRG-500 Challenge", (-1693.53, 80.72, 3.75), (1000, 0)),
         ]
         for i, (name, position, skills) in enumerate(starts):
@@ -126,8 +126,25 @@ class PackTests(unittest.TestCase):
         target = self.pack.with_name("V1.grpack")
         target.write_bytes(data)
         self.tool("--check", target)
+        start = 44 + 80 * 85
+        offset = start
+        ranges = [(7, "1 Big Smoke"), (8, "2 OG Loc"), (28, "3 Life's a Beach"),
+                  (35, "4 Badlands"), (86, "5 Farewell my Love")]
+        from catalogue import replay_catalogue
+        digests = {Path(path).parent.name: digest for path, digest in replay_catalogue().values()}
+        for number in range(2, 87):
+            label, native, reference = struct.unpack_from("<40sII", data, 44 + 80 * (number - 2))
+            self.assertEqual((native, reference), (len(REP), 0))
+            if number in (11, 12):
+                self.assertEqual(struct.unpack_from("<i", data, offset + 326 + 4 * 452)[0], number - 6)
+            if number == 47:
+                self.assertEqual(label.rstrip(b"\0"), b"47 Outrider")
+            name = next(name for end, name in ranges if number <= end)
+            replay = data[offset + SAVE:offset + SAVE + native]
+            self.assertEqual(hashlib.sha256(replay).hexdigest(), digests[name], number)
+            offset += SAVE + native
+        self.assertEqual(offset, len(data))
         # A structurally valid pack with a different F3 replay is not V1.
-        start = 44 + 80 * 131
         data[start + SAVE + 8] ^= 1
         data[92:124] = hashlib.sha256(data[start:start + SAVE + len(REP)]).digest()
         data[12:44] = hashlib.sha256(data[44:start]).digest()

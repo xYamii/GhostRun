@@ -361,7 +361,7 @@ static void testPauseMenu()
     build();
     assert(!choose(2,1) && s.draft.first==3);
     build();
-    assert(strstr(p.label(0),"V1") && !strstr(p.label(0),"+REP"));
+    assert(strstr(p.label(0),"V1 +REP"));
     assert(!choose(2) && p.form.page==TitleMenu::Picker);
     build();
     assert(strstr(p.label(0),"Search") && !choose(0));
@@ -391,8 +391,6 @@ static void testPauseMenu()
     assert(!p.back() && !p.back() && p.row==4);
     build();
     assert(!choose(5,1) && choose(5)==SegmentMenu::Apply);
-    assert(!choose(1,1) && s.draft.satchel);
-    build();
     assert(!choose(1,1) && s.draft.activity==Taxi);
     build();
     assert(p.rows()==5 && strstr(p.label(0),"New Game") && strstr(p.label(2),"Goal"));
@@ -558,18 +556,18 @@ int main()
         t.activate(0);
         for (char key:std::string("fLoWeRs")) t.picker.type(key);
         t.picker.finishEdit(true);
-        assert(t.picker.count==1 && t.picker.matches[0]==42);
+        assert(t.picker.count==1 && t.picker.matches[0]==37);
         t.activate(1);
-        assert(t.page==TitleMenu::Setup && t.editor.draft.first==42 && t.editor.draft.last==42 && t.row==2);
+        assert(t.page==TitleMenu::Setup && t.editor.draft.first==37 && t.editor.draft.last==37 && t.row==2);
         t.activate(3);
         t.adjust(1,1,false);
-        assert(t.picker.first==42);
+        assert(t.picker.first==36);
         t.activate(0);
         for (char key:std::string("no-such-mission")) t.picker.type(key);
         assert(t.picker.count==0 && t.rows()==2);
         t.picker.finishEdit(false);
         t.back();
-        assert(t.editor.draft.first==42 && t.editor.draft.last==42);
+        assert(t.editor.draft.first==37 && t.editor.draft.last==37);
         t.activate(3);
         t.activate(0);
         for (char key:std::string("drive thru")) t.picker.type(key);
@@ -895,7 +893,7 @@ int main()
     spans=ink=0;
     hud.drawMenu(menu,rect);
     menu.guest=false;
-    menu.draft={2,109,0,Story};
+    menu.draft={2,86,0,Story};
     menu.draft.order=menu.draft.story();
     menu.field=0;
     offset+=bottom;
@@ -1127,7 +1125,7 @@ int main()
         assert(ink>5);
     }
     menu.editingOrder=true;
-    menu.draft={2,109,0,Story};
+    menu.draft={2,86,0,Story};
     for (unsigned i=0;i<missionCount;++i)
     {
         spans=ink=0;

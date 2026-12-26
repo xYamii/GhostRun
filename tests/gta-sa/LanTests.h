@@ -84,7 +84,7 @@ inline void testStartRecovery()
 {
     using namespace ghost;
     using namespace ghost::lan;
-    Segment plan{42,44,1,0};
+    Segment plan{42,44,0,0};
     Track tracks[capacity]{};
     Lobby host,guest;
     State h{},g{};
@@ -817,13 +817,14 @@ inline void testLan()
     title.control.ready=0;
     title.control.phase=Phase::Countdown;
     assert(!valid(title));
-    const Segment selected{42,64,1,0};
+    const Segment selected{42,64,0,0};
     auto other=selected;
     other.settings.health=31;
     assert(setupId(selected)!=setupId(other));
-    assert(setupId(selected)!=setupId({42,64,0,0}));
-    assert(setupId(selected)!=setupId({42,63,1,0}));
-    assert(setupId(selected)!=setupId({43,64,1,0}));
+    other.satchel=1;
+    assert(!other.valid());
+    assert(setupId(selected)!=setupId({42,63,0,0}));
+    assert(setupId(selected)!=setupId({43,64,0,0}));
     other=selected;
     other.settings.items=presets[3].items;
     assert(setupId(other)!=setupId(selected));
@@ -831,7 +832,7 @@ inline void testLan()
     --other.settings.items[2].ammo;
     assert(setupId(other)!=armed);
     State bad=sample;
-    Segment route{42,64,1,0};
+    Segment route{42,64,0,0};
     route.order={3,{42,48,45}};
     bad.control.segment=route;
     assert(valid(bad));
@@ -932,7 +933,7 @@ inline void testLan()
         peers[0].poll(now);
         sample.actor.position.x=0;
         sample.progress={};
-        sample.control.segment={42,64,1,0};
+        sample.control.segment={42,64,0,0};
         sample.control.segment.settings.health=57;
         peers[0].sendState(now,sample);
         sample.control.segment={};
@@ -1033,7 +1034,7 @@ inline void testLan()
     Mirror mirror;
     assert(mirror.open(host));
     sample.holding=0;
-    sample.control.segment={42,64,1,0};
+    sample.control.segment={42,64,0,0};
     sample.entering=1;
     sample.target=sample.actor;
     sample.target.vehicle=1;

@@ -3,7 +3,7 @@
 
 namespace ghost
 {
-inline constexpr char modVersion[]="0.0.11-alfa";
+inline constexpr char modVersion[]="0.0.12-alfa";
 struct BuildLabel : ModuleLabel
 {
     BuildLabel(HMODULE module,unsigned protocol) :

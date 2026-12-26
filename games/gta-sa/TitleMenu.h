@@ -288,7 +288,6 @@ struct TitleMenu
             v1Replay(editor.draft.first) ? "This checkpoint includes an F3 replay." : "Share this checkpoint with the lobby.";
         if (!field && editor.draft.activity && !editor.draft.source) return "Shift + left / right changes the V1 save.";
         if (!field) return "Left for packs, right for personal save slots.";
-        if (field==1 && editor.draft.satchel) return "Alternate San Fierro saves for V1 checkpoints 42-64.";
         return "Use left and right to change the selection.";
     }
     const char* prompt() const
@@ -454,7 +453,7 @@ struct TitleMenu
                 editor.v1Label(text);
                 sprintf_s(line[0],"Save   %s",text);
             }
-            sprintf_s(line[1],"Route   %s",d.satchel ? "Satchel" : d.activityName());
+            sprintf_s(line[1],"Route   %s",d.activityName());
             auto checkpoint=[&](int i,BYTE id){
                 sprintf_s(line[i],"%s   %03d   %.28s",i==2 ? "Start" : "Finish",id,checkpointName(d,id));
             };

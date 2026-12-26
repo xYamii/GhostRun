@@ -1,7 +1,6 @@
-// Main checkpoint number, path under 2025/V1 and SHA-256 of the F3 file.
-// The first playable save is Ryder, immediately after Big Smoke.
-{2, "Replays/1 Big Smoke End/replay.rep", "be8bf446cf33e75823e05f5f1dcca7b7d4266df0c072bd23e618daea62704f56"},
-{7, "Replays/2 og loc(slow PCJ)/replay.rep", "e16c21e4c9cef1376acb063bbdbc05aaebbfc092914771d24e3ee5a0c5215904"},
-{8, "Replays/3 Life's a beach(fast PCJ)/replay.rep", "a34d232f5186012b4461be3945cd8afb6cc1c33b63a59841b11b952bcf530512"},
-{29, "Replays/4 badlands(sanchez)/replay.rep", "0868645a0cad7cd4cc815bcb28733a7f082637b6df414f8245beaac3db702dad"},
-{39, "Replays/5 farewell my love(sultan)/replay.rep", "f3bda5a44e8500c20e58b5d26aef40b62a1440fc19c384389d3815872dfd723d"},
+// Inclusive NMG checkpoint ranges, F3 file relative to the pack root, SHA-256.
+{2, 7, "Replays/1 Big Smoke/replay.rep", "054127a29d9b2929ca3a20f5147b0ee0861280bfe2d58ce71006b67b9078dd40"},
+{8, 8, "Replays/2 OG Loc/replay.rep", "a071e67b76a7ee5dea586a2ceb1e6b4af33e0ea582aa5e075a44478d390cd357"},
+{9, 28, "Replays/3 Life's a Beach/replay.rep", "2a06f1d8e9d839dc52c908f98d64161d46a05c7b689da2b296488bd7c4621cd9"},
+{29, 35, "Replays/4 Badlands/replay.rep", "7499a5d347dccc9aa2008996beb47a1f74b92727f1ce6327f3d580d1d2f7dbb8"},
+{36, 86, "Replays/5 Farewell my Love/replay.rep", "01c354968b816d56288f50c68c3fb4fed6cc0b77c5e8a0f379600b90f51a41fb"},

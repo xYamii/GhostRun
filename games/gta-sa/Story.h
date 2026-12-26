@@ -26,7 +26,7 @@ struct Mission
     bool event() const { return kind!=Step::Script; }
 };
 
-// GTA SA 1.0 US. Checkpoint numbers are route positions, not SCM IDs.
+// GTA SA 1.0 US. Story IDs are route positions, not SCM IDs.
 // Keys come from opcode 0318. The same script can report two different keys.
 // A step without a key names a main.scm global that only its success path
 // sets to one. King in Exile (CATCUT) sets $2163 just before cleanup.
@@ -73,7 +73,7 @@ inline constexpr Mission missions[] = {
     {43, "SCRASH3", "SCRA_1", "555 WE TIP"},
     {44, "DECON", "GAR_2", "Deconstruction"},
     {45, "SYN1", "SYND_1", "Photo Opportunity"},
-    // $SYNDICATE_TOTAL_PASSED_MISSIONS: 1 in saves 46 and 47, 2 in save 48.
+    // $SYNDICATE_TOTAL_PASSED_MISSIONS: 2 at the Jizzy mission start.
     {47, "", "", "Jizzy (cutscene)", 545, Step::Counter, 2},
     {48, "SYN2", "SYND_2", "Jizzy"},
     {49, "WUZI1", "WUZI_1", "Mountain Cloud Boys"},
@@ -131,9 +131,7 @@ constexpr unsigned missionCount=unsigned(std::size(missions));
 // is skipped without being played; its counter still says it is done.
 // Learning to Fly uses its own flag $87 ($MISSION_LEARNING_TO_FLY_PASSED):
 // a Verdant Meadows dupe raises the Toreno counter past it, but the school
-// still has to be flown. Checked against every V1 pack save: the value is
-// one below before the step and reached by the next save. Wu Zi Mu and
-// Farewell (races won 1, 1, 2 in saves 38-40) keep key-only detection;
+// still has to be flown. Wu Zi Mu and Farewell keep key-only detection;
 // event steps, End of the Line and King in Exile's flag are separate.
 struct Strand
 {
@@ -232,16 +230,27 @@ inline const Strand* strandOf(int checkpoint)
     return nullptr;
 }
 
-inline int canonical(int n)
+// NMG save numbers and story split IDs are separate. Events between saves
+// still count in a range. All three finale saves use the same pass key.
+inline constexpr BYTE checkpointSplits[]={
+    0,0,
+    2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,24,25,26,27,28, // Los Santos
+    29,31,32,35,36,37,38,39,41,                                           // Badlands
+    42,43,44,45,48,49,50,51,52,53,55,56,58,60,61,63,64,65,               // San Fierro
+    67,68,69,71,72,73,                                                    // Desert
+    75,76,77,78,79,80,82,84,86,88,89,90,92,94,                           // Las Venturas
+    95,97,98,99,100,101,102,104,105,107,107,107                          // Return to Los Santos
+};
+inline constexpr int canonical(int number)
 {
-    switch (n)
-    {
-    case 23: case 40: case 46: case 54: case 57: case 59: case 62: case 66:
-    case 74: case 83: case 85: case 87: case 91: case 93: case 96: case 103:
-        return n+1;
-    case 106: case 108: case 109: return 107;
-    default: return n;
-    }
+    return unsigned(number)<std::size(checkpointSplits) ? checkpointSplits[number] : 0;
+}
+
+inline constexpr int saveForSplit(int id)
+{
+    for (int n=2;n<int(std::size(checkpointSplits));++n)
+        if (canonical(n)==id) return n;
+    return 0;
 }
 
 inline const Mission* storyMission(int checkpoint)
@@ -278,8 +287,9 @@ struct StoryOrder
     static StoryOrder range(int first,int last)
     {
         StoryOrder order;
+        const int from=canonical(first), to=canonical(last);
         for (const auto& m:missions)
-            if (m.checkpoint>=canonical(first) && m.checkpoint<=canonical(last))
+            if (m.checkpoint>=from && m.checkpoint<=to)
                 order.ids[order.count++]=m.checkpoint;
         return order;
     }
