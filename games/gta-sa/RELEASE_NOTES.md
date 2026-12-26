@@ -1,40 +1,23 @@
-# GhostRunSA 0.0.15-alfa | Big Smoke and school starts
+# GhostRunSA 0.0.13-alfa | DLC Missions, Big Smoke and school starts
 
 **Protocol 32 | GTA San Andreas 1.0 US | Win32**
 
+Use the same ASI on every PC. The full ZIP includes `V1.grpack`,
+`SideMissions.grpack` and `RaceStarts.grpack`. The NMG `V1.grpack` from
+0.0.12-alfa still works.
+
+- In **Segment setup**, select **Route** and press **Right** once from
+  **Story** to reach **DLC Missions**. Story covers missions 001 through
+  086. The mission picker and split editor follow the selected route.
+- Choose **087–089** for Zero, **090–093** for Cesar or **094–099** for
+  Heist. Pick a later **Finish** to time several missions. The **DLC +REP**
+  save includes the Farewell My Love F3 replay for all 13 starts.
 - Choose **Story > Start > 001 Big Smoke** to start a New Game. Leave
   **Finish** on Big Smoke or choose a later mission, then **Share route**.
   The opening counts from GO. Slot 8 and your F3 replay stay untouched.
 - Under **Races and schools**, the built-in save now starts near the
   selected school in San Fierro, Las Venturas, Bayside or Verdant Meadows.
   Personal slots and custom packs keep their own spawn positions.
-- All players need the updated ASI. Both packs from 0.0.13-alfa still work.
-
-# GhostRunSA 0.0.14-alfa | DLC Missions route
-
-**Protocol 31 | GTA San Andreas 1.0 US | Win32**
-
-- In **Segment setup**, select **Route** and press **Right** once from
-  **Story** to reach **DLC Missions**. The built-in save reads **DLC +REP**.
-- **Start**, **Finish** and the split editor now show only the selected
-  route. Story covers 2 through 86. DLC Missions covers Zero, Cesar and
-  Heist at 87 through 99.
-- Keep the existing `SideMissions.grpack` and `V1.grpack` from 0.0.13-alfa.
-  The replay mapping is unchanged.
-
-# GhostRunSA 0.0.13-alfa | Zero, Cesar and Heist
-
-**Protocol 31 | GTA San Andreas 1.0 US | Win32**
-
-All players need this build. The host or offline player can add
-`SideMissions.grpack` beside the ASI. The previous NMG `V1.grpack` still works.
-
-- Under **Segment setup > Story**, choose **Start** 87 through 89 for Zero,
-  90 through 93 for Cesar or 94 through 99 for Heist.
-- The **Save** row changes to **Side +REP**. Sharing any of the 13 starts
-  sends the save and the Farewell My Love F3 replay.
-- Pick a later **Finish** to race a range. GhostRun tracks each mission
-  automatically, including the final casino heist.
 
 # GhostRunSA 0.0.12-alfa | NMG saves and replay sharing
 
