@@ -43,14 +43,14 @@ struct PackReader
     saves::File file;
     Header header;
     std::vector<Record> records;
-    bool open(const wchar_t* path)
+    bool open(const wchar_t* path,const char (&magic)[8]="GRPACK1")
     {
         file.h=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
             FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
         BY_HANDLE_FILE_INFORMATION info{};
         if (file.h==INVALID_HANDLE_VALUE || !GetFileInformationByHandle(file.h,&info) ||
             (info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT) || info.nFileSizeHigh ||
-            !readBytes(file.h,&header,sizeof(header)) || memcmp(header.magic,"GRPACK1",8) ||
+            !readBytes(file.h,&header,sizeof(header)) || memcmp(header.magic,magic,8) ||
             !header.count || header.count>maxEntries) return false;
         records.resize(header.count);
         const DWORD length=header.count*sizeof(Record);
