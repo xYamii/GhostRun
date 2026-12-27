@@ -17,9 +17,12 @@ Use the same ASI on every PC. The full ZIP includes `V1.grpack`,
   The opening counts from GO. Slot 8 and your F3 replay stay untouched.
 - Open **Races and schools > Goal > Search** to find a goal by name or
   number. Try `school`, `air` or `stadium` to filter the list.
-- Under **Races and schools**, the built-in save now starts near the
-  selected school in San Fierro, Las Venturas, Bayside or Verdant Meadows.
-  Personal slots and custom packs keep their own spawn positions.
+- Bike School starts inside the room by the TV. Boat School starts in
+  the Bayside office with a direct path to the marker. Driving and Flight
+  keep their existing starts. Personal slots and custom packs keep theirs.
+- The standings show each runner's current challenge and split time.
+  Driving has 12 splits, Bike 6, Boat 5 and Flight 10. Replaying a test
+  keeps your previous progress.
 
 # GhostRunSA 0.0.12-alfa | NMG saves and replay sharing
 

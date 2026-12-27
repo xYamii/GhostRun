@@ -33,6 +33,9 @@ inline SetupId setupId(const Segment& plan)
         {
             append(hash,&start.flag,sizeof(start.flag));
             append(hash,&start.base,1);
+            append(hash,&start.unlocked,sizeof(start.unlocked));
+            append(hash,&start.selected,sizeof(start.selected));
+            for (const auto& test:start.tests) append(hash,&test.id,1);
             if (start.sha256) append(hash,start.sha256,64);
         }
         for (const auto& step:missions)
@@ -125,6 +128,9 @@ static_assert(sizeof(Header)==16 && sizeof(Pose)==52 && sizeof(State)==1356);
 // Zero outside a race list. lan::Track strips it before core sees progress.
 inline BYTE wireLeg(const State& s) { return s.progress.reserved[0]; }
 inline void setWireLeg(State& s,BYTE leg) { s.progress.reserved[0]=leg; }
+// A one-based school test is display-only, independent of earned splits.
+inline BYTE wireTest(const State& s) { return s.progress.reserved[1]; }
+inline void setWireTest(State& s,BYTE test) { s.progress.reserved[1]=test; }
 static_assert(sizeof(Datagram)==1400 && sizeof(SaveChunk)==sizeof(State));
 static_assert(sizeof(SharedChunk)==sizeof(State));
 
@@ -155,7 +161,14 @@ inline bool valid(const State& s)
     // Only the host sends a segment, so only its leg is checked against the list.
     auto progress=s.progress;
     const BYTE leg=wireLeg(s);
-    progress.reserved[0]=0;
+    const BYTE test=wireTest(s);
+    if (test)
+    {
+        if (leg || !c.epoch || !progress.active || test>SchoolStart::maxTests) return false;
+        const auto* school=c.segment.school();
+        if (c.segment.first && (!school || test>school->count())) return false;
+    }
+    progress.reserved[0]=progress.reserved[1]=0;
     if (!progress.valid() || leg>tournament::maxLegs || (leg && !c.epoch) ||
         (c.segment.first && leg>c.segment.legs()))
         return false;
@@ -202,11 +215,14 @@ inline Transform unpackBone(const Bone& b)
 
 struct Track : VehicleTrack<PeerHistory<State>>
 {
+    BYTE schoolTest{};
     BYTE leg{};     // wireLeg of the latest accepted snapshot
     void update(State s,uint64_t time,DWORD now)
     {
         leg=wireLeg(s);
         setWireLeg(s,0);
+        schoolTest=wireTest(s);
+        setWireTest(s,0);
         VehicleTrack::update(s,time,now);
     }
     bool urgent(const State& next) const

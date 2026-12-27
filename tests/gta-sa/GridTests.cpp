@@ -188,6 +188,71 @@ static void testChallenges()
     puts("BMX and NRG rings, retries, repeat wins and Chiliad course rotation passed");
 }
 
+static void testSchools()
+{
+    auto* script=reinterpret_cast<BYTE*>(0xA8B430);
+    auto* globals=reinterpret_cast<int*>(0xA49960);
+    struct Test { BYTE goal; int unlock,selection; std::initializer_list<int> stages; };
+    for (const Test& test:{
+        Test{28,53,247,{1,2,4,5,7,9,10,11,13,14,15,16}},
+        Test{29,2162,247,{1,2,3,4,5,6}},
+        Test{30,1962,8189,{1,2,3,4,5}},
+        Test{31,1952,1953,{1,2,4,6,7,8,9,10,11,12}}})
+    {
+        const Segment plan{59,test.goal,0,RaceWin};
+        const Route route(plan);
+        assert(route.showSplits() && route.count==test.stages.size());
+        auto& passed=globals[route.event->flag];
+        auto& unlocked=globals[test.unlock];
+        auto& selected=globals[test.selection];
+        DWORD now=0;
+        MissionTracker tracker;
+        auto tick=[&](DWORD epoch=1,bool manual=false){
+            now+=50;
+            return tracker.tick(now,epoch,plan,route,now,true,false,manual);
+        };
+        passed=selected=unlocked=0;
+        memset(script,0,0xE0);
+        assert(!tick().completed);
+        strcpy_s(reinterpret_cast<char*>(script+8),8,route.event->thread);
+        script[0xC4]=script[0xDC]=1;
+        BYTE done=0;
+        for (int id:test.stages)
+        {
+            unlocked=selected=id;
+            const auto p=tick();
+            assert(p.active && p.completed==done && p.split==(done ? now : 0));
+            assert(tracker.currentTest()==done+1 && route.canFinish(done));
+            if (done && test.stages.begin()[done-1]==id-2)
+            {
+                selected=id-1;
+                assert(tick().split==p.split && tracker.currentTest()==done+1);
+            }
+            selected=1;
+            assert(tick().split==p.split && tracker.currentTest()==1);
+            assert(tracker.current().completed==done);
+            ++done;
+        }
+        assert(!tracker.current().manual && tracker.current().completed==route.count-1);
+        passed=1;
+        const auto finish=tick();
+        assert(finish.completed==route.count && finish.split==now && !finish.active && !route.canFinish(done));
+        assert(!tick(2).completed && !tick(2).completed); // Already passed in the save.
+        passed=0;
+        unlocked=selected=2;
+        assert(!tick(3).completed && !tick(3).completed); // No splits for existing unlocks.
+        unlocked=selected=test.stages.begin()[2];
+        assert(tick(3).completed==2);
+        tracker.retry(now);
+        unlocked=selected=1;
+        assert(tick(3).completed==2 && tracker.currentTest()==1);
+        assert(tick(3,true).manual && tracker.current().completed==route.count);
+        passed=unlocked=selected=0;
+        memset(script,0,0xE0);
+    }
+    puts("School unlocks, direction variants, replay selection and final passes passed");
+}
+
 static void testActivityReads()
 {
     auto script=reinterpret_cast<BYTE*>(0xA8B430);
@@ -922,9 +987,9 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     guest.show(TitleMenu::Room);
     puts("Racing host, slow guest load, same-save retry and wrong-save withdrawal passed");
     const auto previousPlan=hostGame.menu.selected;
-    auto startChallenge=[&](BYTE goal,StoryOrder order,const char* label) {
+    auto startChallenge=[&](BYTE goal,StoryOrder order,const char* label,BYTE activity=Challenges) {
         menuStep(hostGame,host,TitleMenu::Edit);
-        host.editor.draft.activity=Challenges;
+        host.editor.draft.activity=activity;
         host.editor.draft.last=goal;
         host.editor.draft.order=order;
         menuStep(hostGame,host,TitleMenu::Publish);
@@ -953,6 +1018,43 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         }
         assert(hostGame.gate.applied() && guestGame.gate.applied());
     };
+    // Give each client a different TV selection. Replaying a previous
+    // test changes its label on both boards while keeping the earned split.
+    startChallenge(29,{},"Races and schools",RaceWin);
+    auto* bikeScript=reinterpret_cast<BYTE*>(0xA8B430);
+    auto* schoolGlobals=reinterpret_cast<int*>(0xA49960);
+    strcpy_s(reinterpret_cast<char*>(bikeScript+8),8,"BSKOOL");
+    bikeScript[0xC4]=bikeScript[0xDC]=1;
+    for (int n=0;n<10;++n)
+    {
+        t+=50;
+        schoolGlobals[2162]=3;
+        schoolGlobals[247]=1;
+        step(guestGame,t,0);
+        schoolGlobals[2162]=schoolGlobals[247]=2;
+        step(hostGame,t,0);
+    }
+    for (auto* client:{&hostGame,&guestGame})
+    {
+        const auto& board=client->standings;
+        assert(board.count==2 && board.route.count==6 && !client->feed.results);
+        assert(board.rows[0].progress.completed==2 && !strcmp(board.task(board.rows[0]),"The 360"));
+        assert(board.rows[1].progress.completed==1 && !strcmp(board.task(board.rows[1]),"The 180"));
+    }
+    for (int n=0;n<12;++n)
+    {
+        t+=50;
+        schoolGlobals[2201]=1;
+        step(guestGame,t,0);
+        schoolGlobals[2201]=n>=4;
+        step(hostGame,t,0);
+    }
+    assert(hostGame.feed.results && hostGame.feed.lineCount==2 && hostGame.feed.lines[0].slot==retrySlot);
+    schoolGlobals[2201]=schoolGlobals[2162]=schoolGlobals[247]=0;
+    memset(bikeScript,0,0xE0);
+    host.show(TitleMenu::Room);
+    guest.show(TitleMenu::Room);
+    puts("School splits and live test names on both runner boards passed");
     startChallenge(challenge::NRG,{},"NRG-500");
     assert(hostGame.standings.route.count==18 && guestGame.standings.route.count==18);
     auto& nrg=*reinterpret_cast<int*>(0xA49960+4*2796);
@@ -1405,6 +1507,7 @@ int main()
         return 1;
     }
     testActivityReads();
+    testSchools();
     testChallenges();
     testTournamentReads();
     testConfigJob();

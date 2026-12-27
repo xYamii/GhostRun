@@ -119,6 +119,8 @@ For Big Smoke, choose Story > Start > 001 Big Smoke, set Finish and
 select Share route. New Game leaves slot 8 and replay.rep untouched.
 For Races and schools, set Goal to the school you want. The built-in
 V1 save starts near that school. Custom saves keep their own positions.
+The Challenge column shows each runner's selected school test. Unlocking
+the next test records a split. Passing the school records the final split.
 Every built-in save includes an F3 replay (+REP) based on its checkpoint.
   02-07 Big Smoke
   08    OG Loc

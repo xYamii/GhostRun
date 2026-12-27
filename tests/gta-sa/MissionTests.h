@@ -219,7 +219,7 @@ inline void testMissions()
             Segment pick{14,goal,0,RaceWin};
             assert(pick.valid());
             Route r(pick);
-            assert(r.count==1 && r.event==e && r.steps[0]==e && r.autoFinish);
+            assert(r.count==(pick.school() ? pick.school()->count() : 1) && r.event==e && r.steps[0]==e && r.autoFinish);
             t.begin(70+goal,pick,r);
             t.ingest(r,{"",false,{},0},10);
             t.ingest(r,{"",true,{},0},20);
@@ -227,7 +227,7 @@ inline void testMissions()
             assert(!t.current().completed && t.current().failures==1);
             t.ingest(r,{"",true,{},0},40);
             t.ingest(r,{"",true,{},goal==2+26 ? 2 : 1},50);    // schools may jump to 2
-            assert(t.current().completed==1 && t.current().split==50 && t.current().failures==1);
+            assert(t.current().completed==r.count && t.current().split==50 && t.current().failures==1);
         }
         Segment won{14,2+25,0,RaceWin};   // Blood Bowl already won in the save
         Route r(won);

@@ -171,9 +171,9 @@ inline const char* raceGoalName(BYTE goal)
     return event ? event->title : "Any race win";
 }
 
-// Match the school's pass flag, independently of its position in the menu.
-// Flight already has a V1 start. The others use outdoor checkpoint 59,
-// where all three schools are available and their pass flags are clear.
+// US main.scm stores the highest unlocked course separately from the one
+// selected on the TV. Left/right variants share a test and a single split.
+struct SchoolTest { BYTE id; const char* title; };
 struct SchoolStart
 {
     WORD flag;
@@ -181,15 +181,47 @@ struct SchoolStart
     const char* name;
     float player[3],camera[3];
     const char* sha256;
+    WORD unlocked,selected;
+    static constexpr unsigned maxTests=12;
+    SchoolTest tests[maxTests];
+
+    unsigned count() const
+    {
+        unsigned n=0;
+        while (n<std::size(tests) && tests[n].id) ++n;
+        return n;
+    }
+    BYTE testNumber(int id,bool allowVariant) const
+    {
+        if (id<=0) return 0;
+        for (BYTE i=0;i<std::size(tests) && tests[i].id;++i)
+            if (tests[i].id==id || (allowVariant && id==tests[i].id-1)) return BYTE(i+1);
+        return 0;
+    }
 };
+// Match the school's pass flag, independently of its position in the menu.
+// Flight already has a V1 start. The others use outdoor checkpoint 59,
+// where all three schools are available and their pass flags are clear.
 inline constexpr SchoolStart schools[]={
     {86,59,"Driving School",{-2029.72f,-124.f,35.32f},{-2029.72f,-127.f,37.f},
-        "2f450f9ca9c75f33670028db50b97342de0241ae23e237446e57a0870c8c6985"},
-    {2201,59,"Bike School",{1177.f,1351.f,11.f},{1180.f,1351.f,13.f},
-        "6b6a942cd9423044049c7e58d6b804ef1340827b045d57989f925859920c79fa"},
-    {1969,59,"Boat School",{-2187.38f,2419.5f,5.25f},{-2187.38f,2422.5f,7.25f},
-        "167ae57ce24197d005975c590d760bda2debd163dbe1ab4ac250aac55937702c"},
-    {87,58,"Flight School",{},{},nullptr},
+        "2f450f9ca9c75f33670028db50b97342de0241ae23e237446e57a0870c8c6985",
+        53,247,{{1,"The 360"},{2,"The 180"},{4,"Whip and Terminate"},{5,"Pop and Control"},
+            {7,"Burn and Lap"},{9,"Cone Coil"},{10,"The '90'"},{11,"Wheelie Weave"},
+            {13,"Spin and Go"},{14,"P.I.T. Maneuver"},{15,"Alley Oop"},{16,"City Slicking"}}},
+    // BSKOOL returns CJ here, west of the TV. The east wall is at x=1175.56.
+    {2201,59,"Bike School",{1171.52f,1351.18f,10.96f},{1169.2f,1351.31f,12.25f},
+        "89e0cc1d906c174791d8ff001132c478b050e58d0183475f8f978fb107162792",
+        2162,247,{{1,"The 360"},{2,"The 180"},{3,"The Wheelie"},{4,"Jump & Stop"},
+            {5,"The Stoppie"},{6,"Jump & Stoppie"}}},
+    // In the office aisle, southeast of the trigger and clear of the desk.
+    {1969,59,"Boat School",{-2185.94f,2415.55f,5.20f},{-2184.59f,2414.6f,6.45f},
+        "09b7ef069d6076b45f10f96ba345137098fc502e936ae52bc78f1eb2fa74a682",
+        1962,8189,{{1,"Basic Seamanship"},{2,"Plot a Course"},{3,"Fresh Slalom"},
+            {4,"Flying Fish"},{5,"Land, Sea and Air"}}},
+    {87,58,"Flight School",{},{},nullptr,
+        1952,1953,{{1,"Takeoff"},{2,"Land Plane"},{4,"Circle Airstrip"},{6,"Circle and Land"},
+            {7,"Helicopter Takeoff"},{8,"Land Helicopter"},{9,"Destroy Targets"},
+            {10,"Loop-the-Loop"},{11,"Barrel Roll"},{12,"Parachute onto Target"}}},
 };
 
 struct Goal

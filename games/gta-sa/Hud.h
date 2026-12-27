@@ -433,7 +433,9 @@ public:
                 whoWidth=(std::max)(whoWidth,normal.width(whos[i]));
             }
             const int extra=(std::min)(52,(std::max)(0,27+whoWidth+10-96));
-            const int w=(width<318 ? 318 : width)+extra;
+            // Leave room for the test name even when the runner has a gap.
+            const int minWidth=board->route.school ? 440 : 318;
+            const int w=(std::max)(width,minWidth)+extra;
             const int tx=96+extra;
             for (unsigned i=0;i<board->count;++i)
             {
@@ -444,7 +446,7 @@ public:
             }
             rect(16,top,w,28+20*board->count+(board->early ? 21 : 0),0xDB0D1621);
             normal.draw(27,top+12,"Runner",muted,rect);
-            normal.draw(tx,top+12,board->route.activity ? "Activity" : "Mission",muted,rect);
+            normal.draw(tx,top+12,board->route.school ? "Challenge" : board->route.activity ? "Activity" : "Mission",muted,rect);
             const bool listed=list && list->total;
             const char* splitHead=listed ? "Total" : "Last split";
             normal.draw(16+w-10-normal.width(splitHead),top+12,splitHead,muted,rect);
@@ -473,7 +475,7 @@ public:
                     strcpy_s(task,board->route.autoFinish ? "Finished" : "Finish now in F6");
                 else if (board->route.activity==UniqueStunts && p.completed==69)
                     strcpy_s(task,"Find last jump");
-                else sprintf_s(task,"%s%s",p.active ? "" : "Next: ",board->route.steps[p.completed]->title);
+                else sprintf_s(task,"%s%s",p.active ? "" : "Next: ",board->task(row));
                 const BYTE seat=row.slot&7;
                 if (listed && list->done[seat])
                 {

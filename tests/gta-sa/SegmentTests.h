@@ -622,6 +622,20 @@ inline void testSegments()
             float pos[3]{};
             memcpy(pos,buffer->data()+55095+20,sizeof(pos));
             for (int j=0;j<3;++j) assert(std::abs(pos[j]-entrance[j])<4.f);
+            if (plan.schoolStart()->flag==2201 || plan.schoolStart()->flag==1969)
+            {
+                const bool bike=plan.schoolStart()->flag==2201;
+                float marker[3]{},camera[3]{};
+                memcpy(marker,buffer->data()+326+4*(bike ? 2370 : 2367),sizeof(marker));
+                memcpy(camera,buffer->data()+5+0x70,sizeof(camera));
+                // Inside the school on the approach side of the trigger,
+                // outside its one-unit activation box until the runner moves.
+                const float dx=marker[0]-pos[0],dy=marker[1]-pos[1];
+                assert(bike ? (dx>1 && dx<2.6f && std::abs(dy)<.25f) :
+                    (dx<-1 && dx>-2 && dy>.5f && dy<1.5f));
+                assert(std::abs(pos[2]-marker[2]-1.f)<.1f);
+                assert((pos[0]-camera[0])*dx+(pos[1]-camera[1])*dy>0);
+            }
             Segment personal=plan;
             personal.source=7;
             assert(!personal.schoolStart() && personal.valid());

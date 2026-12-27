@@ -455,6 +455,9 @@ class Live : private RoomFiles
         standings.names=shown;
         standings.local=net.slot;
         standings.early=tracker.passedEarly();
+        if (route.school)
+            for (int i=0;i<capacity;++i)
+                standings.schoolTest[i]=i==net.slot ? tracker.currentTest() : net.tracks[i].schoolTest;
         updateBoard(standings,splits,feed,now,control,net,lobby.participants(),local,
             participating && !gate.failed,menu.selected.ringChallenge());
         tracker.trace(standings.diagnostic);
@@ -1478,8 +1481,7 @@ public:
         {
             const Route route(menu.selected,inSeries() ? series.leg-1u : 0u);
             const auto p=tracker.current();
-            c.finishable=!p.manual && ((!route.autoFinish && p.completed==route.count) ||
-                (route.activity==RaceWin && !p.completed));
+            c.finishable=!p.manual && route.canFinish(p.completed);
         }
         const auto& sel=menu.selected;
         c.canPrepare=sel.first && !sel.newGame() && !launch.mask && !lobby.active() && !menu.mismatch &&
@@ -1777,6 +1779,7 @@ public:
                         outgoing.control.request=net.transfer.request();
                     if (gate.failed) outgoing.control.ready=0;
                     outgoing.progress=local;
+                    if (route.school) setWireTest(outgoing,tracker.currentTest());
                     outgoing.name=me;
                     outgoing.holding=BYTE(native || presence!=Presence::World);
                     signal(outgoing);

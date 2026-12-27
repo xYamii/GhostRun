@@ -679,12 +679,21 @@ With the built-in **Save** selected, choose **Races and schools** and set
 `V1.grpack`. The plugin prepares a copy near the entrance and keeps the
 original pack intact. Personal slots and custom packs use their own positions.
 
-| School | Start |
-| --- | --- |
-| Driving | Doherty, San Fierro |
-| Bike | Blackfield, Las Venturas |
-| Boat | Bayside Marina |
-| Flight | Verdant Meadows, Learning to Fly |
+| School | Built-in start | Splits |
+| --- | --- | ---: |
+| Driving | Doherty, San Fierro | 12 |
+| Bike | Inside the Blackfield school, west of the TV marker | 6 |
+| Boat | Inside the Bayside Marina office, with a direct path to the marker | 5 |
+| Flight | Verdant Meadows, Learning to Fly | 10 |
+
+For a school goal, **Challenge** shows the test each runner has selected.
+The fraction beside their name counts completed tests. Unlocking the next
+test records a split. The last split comes when GTA marks the school as
+passed. Choosing a different test, retrying or replaying one you passed
+doesn't earn a split. Left and right variants share one split.
+
+For a full set of splits, start with the built-in school save. A custom
+save can already have tests unlocked. GhostRun leaves those times blank.
 
 Open **Goal** and select **Search** to find an event by name or number.
 Try `school`, `air` or `stadium` to see all events in that group. Click a
@@ -693,7 +702,7 @@ cycle through goals with Left and Right on the **Goal** row.
 
 The list includes **Any race win**, 16 street races, six air races,
 8-Track, Dirt Track, Kickstart, Blood Bowl and all four schools. A named
-event splits when its "won" or "passed" flag rises during the race.
+race or stadium event finishes on its first win.
 If the save already records a win, use **F6 > Finish now** when you win
 again. Standings mark this as a manual finish.
 
