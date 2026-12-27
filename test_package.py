@@ -20,7 +20,7 @@ class PackageTests(unittest.TestCase):
         expected = {"GhostRunSA.asi", "GhostRunPack.exe", "INSTALL.txt", "README.md",
                     "GhostRunLAN.example.ini", "GhostRunSA.example.ini"}
         if with_pack:
-            expected.update({"V1.grpack", "RaceStarts.grpack"})
+            expected.update({"V1.grpack", "SideMissions.grpack", "RaceStarts.grpack"})
         with zipfile.ZipFile(folder.with_suffix(".zip")) as archive:
             self.assertEqual(set(archive.namelist()),
                              {f"{folder.name}/{n}" for n in expected | {"SHA256SUMS.txt"}})
@@ -42,6 +42,9 @@ class PackageTests(unittest.TestCase):
             with self.subTest(with_pack=with_pack):
                 folder = self.extract(with_pack)
                 if with_pack:
+                    side = folder / "SideMissions.grpack"
+                    subprocess.run([folder / "GhostRunPack.exe", "--check", side], check=True)
+                    package.verify_pack(side.read_bytes(), side=True)
                     practice = folder / "RaceStarts.grpack"
                     subprocess.run([folder / "GhostRunPack.exe", "--check", practice], check=True)
                     self.assertEqual(practice.read_bytes()[:12], b"GRPACK1\0\x04\0\0\0")
@@ -52,6 +55,7 @@ class PackageTests(unittest.TestCase):
                         package.verify_pack(data)
                 guide = (folder / "INSTALL.txt").read_text(encoding="utf-8")
                 self.assertEqual("RaceStarts.grpack" in guide, with_pack)
+                self.assertEqual("SideMissions.grpack" in guide, with_pack)
                 self.assertNotRegex(guide.lower(), r"powershell|\.ps1")
                 self.assertIn("GhostRunPack.exe", guide)
                 digest = package.sha256((folder / "GhostRunSA.asi").read_bytes())

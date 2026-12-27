@@ -1,5 +1,6 @@
 #pragma once
 #include "core/WindowsApi.h"
+#include "Race.h"
 #include <array>
 #include <algorithm>
 #include <iterator>
@@ -31,6 +32,7 @@ struct Mission
 // A step without a key names a main.scm global that only its success path
 // sets to one. King in Exile (CATCUT) sets $2163 just before cleanup.
 inline constexpr Mission missions[] = {
+    {1, "INTRO1", "INTRO_1", "Big Smoke"},
     {2, "INTRO2", "INTRO_2", "Ryder"},
     {3, "SWEET1", "SWEET_1", "Tagging up Turf"},
     {4, "SWEET1B", "SWEET1B", "Cleaning the Hood"},
@@ -121,8 +123,24 @@ inline constexpr Mission missions[] = {
     {104, "RIOT1", "RIOT_1", "Riot"},
     {105, "RIOT2", "RIOT_2", "Los Desperados"},
     {107, "FINALEC", "RIOT_4", "End Of The Line"},
+    {110, "ZERO1", "ZERO_1", "Air Raid"},
+    {111, "ZERO2", "ZERO_2", "Supply Lines"},
+    {112, "ZERO4", "ZERO_4", "New Model Army"},
+    {113, "STEAL1", "STEAL_1", "Zeroing In"},
+    {114, "STEAL2", "STEAL_2", "Test Drive"},
+    {115, "STEAL4", "STEAL_4", "Customs Fast Track"},
+    {116, "STEAL5", "STEAL_5", "Puncture Wounds"},
+    {117, "HEIST1", "HEIST_1", "Architectural Espionage"},
+    {118, "HEIST3", "HEIST_3", "Key to Her Heart"},
+    {119, "HEIST2", "HEIST_2", "Dam and Blast"},
+    {120, "HEIST4", "HEIST_4", "Cop Wheels"},
+    {121, "HEIST5", "HEIST_5", "Up, Up and Away!"},
+    {122, "HEIST9", "HEIST_9", "Breaking the Bank at Caligula's"},
 };
 constexpr unsigned missionCount=unsigned(std::size(missions));
+constexpr unsigned missionLimit=missions[missionCount-1].checkpoint+1;
+// The packet fits the longer of the two packs, including intermediate splits.
+constexpr unsigned maxStorySplits=90;
 
 // Strand counters: the main.scm global a step's pass raises and the value
 // it reaches, as the SA LiveSplit autosplitter splits on them (global
@@ -140,6 +158,7 @@ struct Strand
     BYTE value;
 };
 inline constexpr Strand strands[]={
+    {1,448,1},
     {2,448,2},
     {3,452,1},
     {4,452,2},
@@ -221,7 +240,10 @@ inline constexpr Strand strands[]={
     {100,627,2},
     {102,626,4},
     {104,629,1},
-    {105,629,2}
+    {105,629,2},
+    {110,542,1},{111,542,2},{112,542,3},
+    {113,544,1},{114,544,2},{115,544,3},{116,544,4},
+    {117,600,1},{118,600,2},{119,600,3},{120,600,4},{121,600,5},{122,600,6}
 };
 inline const Strand* strandOf(int checkpoint)
 {
@@ -233,13 +255,14 @@ inline const Strand* strandOf(int checkpoint)
 // NMG save numbers and story split IDs are separate. Events between saves
 // still count in a range. All three finale saves use the same pass key.
 inline constexpr BYTE checkpointSplits[]={
-    0,0,
+    0,1,
     2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,24,25,26,27,28, // Los Santos
     29,31,32,35,36,37,38,39,41,                                           // Badlands
     42,43,44,45,48,49,50,51,52,53,55,56,58,60,61,63,64,65,               // San Fierro
     67,68,69,71,72,73,                                                    // Desert
     75,76,77,78,79,80,82,84,86,88,89,90,92,94,                           // Las Venturas
-    95,97,98,99,100,101,102,104,105,107,107,107                          // Return to Los Santos
+    95,97,98,99,100,101,102,104,105,107,107,107,                         // Return to Los Santos
+    110,111,112,113,114,115,116,117,118,119,120,121,122                   // Zero, Cesar, Heist
 };
 inline constexpr int canonical(int number)
 {
@@ -248,7 +271,7 @@ inline constexpr int canonical(int number)
 
 inline constexpr int saveForSplit(int id)
 {
-    for (int n=2;n<int(std::size(checkpointSplits));++n)
+    for (int n=1;n<int(std::size(checkpointSplits));++n)
         if (canonical(n)==id) return n;
     return 0;
 }
@@ -256,7 +279,7 @@ inline constexpr int saveForSplit(int id)
 inline const Mission* storyMission(int checkpoint)
 {
     static constexpr auto table=[] {
-        std::array<const Mission*,110> result{};
+        std::array<const Mission*,missionLimit> result{};
         for (const auto& m:missions) result[m.checkpoint]=&m;
         return result;
     }();
@@ -268,13 +291,13 @@ inline const Mission* storyMission(int checkpoint)
 struct StoryOrder
 {
     BYTE count{};
-    std::array<BYTE,missionCount> ids{};
+    std::array<BYTE,maxStorySplits> ids{};
 
     bool operator==(const StoryOrder& b) const { return count==b.count && ids==b.ids; }
     bool valid() const
     {
         if (count>ids.size()) return false;
-        bool seen[110]{};
+        bool seen[missionLimit]{};
         for (unsigned i=0;i<ids.size();++i)
         {
             const BYTE id=ids[i];
@@ -287,9 +310,10 @@ struct StoryOrder
     static StoryOrder range(int first,int last)
     {
         StoryOrder order;
+        if (sideMission(first)!=sideMission(last)) return {};
         const int from=canonical(first), to=canonical(last);
         for (const auto& m:missions)
-            if (m.checkpoint>=from && m.checkpoint<=to)
+            if (m.checkpoint>=from && m.checkpoint<=to && order.count<order.ids.size())
                 order.ids[order.count++]=m.checkpoint;
         return order;
     }
@@ -300,16 +324,22 @@ struct StoryOrder
         while (position<int(missionCount) && missions[position].checkpoint<start) ++position;
         if (direction>0 && (position==int(missionCount) || missions[position].checkpoint!=start))
             --position;
-        distance=(std::min)(distance,int(missionCount)-count);
+        // Stay in the selected route even when wrapping or jumping ten splits.
+        const bool dlc=start>=canonical(firstSide);
+        BYTE last=0;
         for (unsigned n=0;n<missionCount;++n)
         {
             position=(position+direction+int(missionCount))%int(missionCount);
             const auto candidate=missions[position].checkpoint;
-            if (std::find(ids.begin(),ids.begin()+count,candidate)==ids.begin()+count && --distance==0)
-                return candidate;
+            // A saved game has already passed Big Smoke. Only a New Game
+            // range can include that split.
+            if (candidate==1 || (candidate>=canonical(firstSide))!=dlc) continue;
+            if (std::find(ids.begin(),ids.begin()+count,candidate)!=ids.begin()+count) continue;
+            last=candidate;
+            if (--distance==0) break;
         }
-        return 0;
+        return last;
     }
 };
-static_assert(sizeof(StoryOrder)==missionCount+1);
+static_assert(sizeof(StoryOrder)==maxStorySplits+1);
 }

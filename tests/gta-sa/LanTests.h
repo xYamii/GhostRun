@@ -264,6 +264,28 @@ inline void testRaceListStarts()
     bad=h;
     bad.progress.reserved[1]=1;
     assert(!valid(bad));
+    // A school test must belong to the host's route. Guests send no
+    // segment, so check the range here and the specific route at display.
+    State school=h;
+    school.control.segment={59,30,0,RaceWin};
+    school.control.setup=setupId(school.control.segment);
+    school.control.epoch=1;
+    school.progress={500,2,1};
+    setWireLeg(school,0);
+    setWireTest(school,5);
+    assert(valid(school));
+    Track schoolPeer;
+    schoolPeer.update(school,100,100);
+    assert(schoolPeer.schoolTest==5 && schoolPeer.current.progress.valid());
+    setWireTest(school,6);
+    assert(!valid(school));
+    school.control.segment={};
+    assert(valid(school));
+    setWireTest(school,13);
+    assert(!valid(school));
+    setWireTest(school,1);
+    school.progress.active=0;
+    assert(!valid(school));
     State echo=g;   // a guest names no list: only the leg range applies
     setWireLeg(echo,tournament::maxLegs);
     assert(!valid(echo));    // no epoch yet

@@ -1,3 +1,29 @@
+# GhostRunSA 0.0.13-alfa | DLC Missions, Big Smoke and school starts
+
+**Protocol 32 | GTA San Andreas 1.0 US | Win32**
+
+Use the same ASI on every PC. The full ZIP includes `V1.grpack`,
+`SideMissions.grpack` and `RaceStarts.grpack`. The NMG `V1.grpack` from
+0.0.12-alfa still works.
+
+- In **Segment setup**, select **Route** and press **Right** once from
+  **Story** to reach **DLC Missions**. Story covers missions 001 through
+  086. The mission picker and split editor follow the selected route.
+- Choose **087–089** for Zero, **090–093** for Cesar or **094–099** for
+  Heist. Pick a later **Finish** to time several missions. The **DLC +REP**
+  save includes the Farewell My Love F3 replay for all 13 starts.
+- Choose **Story > Start > 001 Big Smoke** to start a New Game. Leave
+  **Finish** on Big Smoke or choose a later mission, then **Share route**.
+  The opening counts from GO. Slot 8 and your F3 replay stay untouched.
+- Open **Races and schools > Goal > Search** to find a goal by name or
+  number. Try `school`, `air` or `stadium` to filter the list.
+- Bike School starts inside the room by the TV. Boat School starts in
+  the Bayside office with a direct path to the marker. Driving and Flight
+  keep their existing starts. Personal slots and custom packs keep theirs.
+- The standings show each runner's current challenge and split time.
+  Driving has 12 splits, Bike 6, Boat 5 and Flight 10. Replaying a test
+  keeps your previous progress.
+
 # GhostRunSA 0.0.12-alfa | NMG saves and replay sharing
 
 **Protocol 30 | GTA San Andreas 1.0 US | Win32**

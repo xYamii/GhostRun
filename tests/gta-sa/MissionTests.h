@@ -9,16 +9,28 @@ inline void testMissions()
     Route route(plan);
     assert(route.count==4 && route.autoFinish);
     assert(Route({2,86,0,0}).count==89);
+    assert(Route({1,86}).count==90 && !Route({1,87}).count);
+    Segment intro{1,1};
+    assert(intro.newGame() && intro.valid() && !strcmp(Route(intro).steps[0]->pass,"INTRO_1"));
+    assert(strandOf(1)->global==448 && strandOf(1)->value==1);
+    intro.source=1;
+    assert(!intro.valid());
     assert(Route({23,23,0,0}).count==1);
     assert(Route({84,86,0,0}).count==1);
     assert(Route({28,29,0,0}).count==3 && Route({40,41,0,0}).count==3);
     assert(Route({66,67,0,0}).count==3 && Route({41,41,0,0}).steps[0]->checkpoint==48);
     assert(!Route({2,87,0,0}).count && !Route({2,5,1,0}).count);
-    for (BYTE n=2;n<=86;++n)
+    assert(Route({87,99}).count==13 && Route({87,89}).count==3);
+    assert(Route({90,93}).count==4 && Route({94,99}).count==6);
+    assert(!Route({86,87}).count && !Route({99,100}).count);
+    assert(!strcmp(Route({95,95}).steps[0]->pass,"HEIST_3"));
+    assert(!strcmp(Route({96,96}).steps[0]->pass,"HEIST_2"));
+    assert(!strcmp(Route({99,99}).steps[0]->pass,"HEIST_9"));
+    for (BYTE n=1;n<=99;++n)
     {
         const Route one({n,n});
         assert(one.count==1 && one.autoFinish && canonical(n)>=canonical(n-1));
-        assert(saveForSplit(one.steps[0]->checkpoint)==(std::min)(int(n),84));
+        assert(saveForSplit(one.steps[0]->checkpoint)==(n==85 || n==86 ? 84 : n));
     }
     MissionTracker t;
     Segment ordered{2,5,0,Story};
@@ -86,6 +98,11 @@ inline void testMissions()
         assert(strlen(m.thread)<=8 && strlen(m.pass)<=8);
         Segment p{2,86};
         p.order={1,{m.checkpoint}};
+        if (m.checkpoint==1)
+        {
+            assert(!p.valid());
+            p={1,1};
+        }
         Route r(p);
         assert(r.count==1 && r.autoFinish);
         t.begin(i+1,p,r);
@@ -202,7 +219,7 @@ inline void testMissions()
             Segment pick{14,goal,0,RaceWin};
             assert(pick.valid());
             Route r(pick);
-            assert(r.count==1 && r.event==e && r.steps[0]==e && r.autoFinish);
+            assert(r.count==(pick.school() ? pick.school()->count() : 1) && r.event==e && r.steps[0]==e && r.autoFinish);
             t.begin(70+goal,pick,r);
             t.ingest(r,{"",false,{},0},10);
             t.ingest(r,{"",true,{},0},20);
@@ -210,7 +227,7 @@ inline void testMissions()
             assert(!t.current().completed && t.current().failures==1);
             t.ingest(r,{"",true,{},0},40);
             t.ingest(r,{"",true,{},goal==2+26 ? 2 : 1},50);    // schools may jump to 2
-            assert(t.current().completed==1 && t.current().split==50 && t.current().failures==1);
+            assert(t.current().completed==r.count && t.current().split==50 && t.current().failures==1);
         }
         Segment won{14,2+25,0,RaceWin};   // Blood Bowl already won in the save
         Route r(won);

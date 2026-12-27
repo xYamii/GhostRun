@@ -171,7 +171,7 @@ struct TitleMenu
             for (int i=0;i<rows()-1;++i) if (roomItem(i)==PlayersAction) row=i;
         }
         else if (page==Setup) { show(Room); row=racing && !host ? 0 : 1; }
-        else if (page==Picker) { show(Setup); row=picker.field; }
+        else if (page==Picker) { show(Setup); row=picker.returnRow(); }
         else if (page==Advanced) { show(Setup); row=groupBreak(); }
         else if (page==OrderPage && editor.raceList()) { show(Setup); row=editor.tournament() ? 2 : 3; }
         else if (page==ConditionsPage || page==OrderPage)
@@ -193,9 +193,14 @@ struct TitleMenu
             if (i==3) return 4;
             --i;
         }
-        if (editor.draft.newGame() && i>=3) return 7;
+        if (editor.draft.newGame() && i>=(editor.draft.bigSmoke() ? 4 : 3)) return 7;
         if (editor.draft.activity && i>=2) ++i;
         return i==4 ? 8 : i==5 ? 7 : i;
+    }
+    bool searchable(int field) const
+    {
+        return page==Setup && ((!editor.draft.activity && (field==2 || field==3)) ||
+            (editor.draft.activity==RaceWin && field==3));
     }
     int rows() const
     {
@@ -227,11 +232,11 @@ struct TitleMenu
         if (page==Private) return "Private rooms";
         if (page==Join) return "Join with code";
         if (page==Setup) return host ? "Segment setup" : "Race segment";
-        if (page==Picker) return picker.field==2 ? "Start mission" : "Finish mission";
+        if (page==Picker) return picker.raceGoals ? "Races and schools" : picker.field==2 ? "Start mission" : "Finish mission";
         if (page==Advanced) return "More settings";
         if (page==ConditionsPage) return "Loadout";
         if (page==OrderPage) return editor.draft.customChiliad() ? "Chiliad courses" :
-            editor.tournament() ? "Race list" : "Story splits";
+            editor.tournament() ? "Race list" : editor.draft.splitLabel();
         return page==Players ? "Players" : page==Room ? "Lobby" : "GhostRun";
     }
     const char* setupHint() const
@@ -269,6 +274,8 @@ struct TitleMenu
         if (page!=Setup) return "Use left and right to change a value. Hold Shift for larger steps.";
         if (row==rows()-1) return "Return to the lobby.";
         const int field=setupItem(row);
+        if (editor.draft.bigSmoke())
+            return "Big Smoke starts a New Game at GO. Choose Finish to time more missions.";
         if (editor.draft.newGame())
         {
             if (field==3) return "Left / right changes the goal. Hold Shift for steps of 10.";
@@ -278,7 +285,11 @@ struct TitleMenu
                 return "Tags, snapshots, horseshoes and oysters count in any order.";
             return "New Game starts at GO. The opening cutscene and skips count.";
         }
+        if (field==1 && !editor.draft.activity) return editor.draft.dlcMissions() ?
+            "Zero, Cesar and Heist. Choose a start from 87 to 99." :
+            "Story missions 1 to 86. Press right for DLC Missions.";
         if (field==8) return editor.draft.activity ? "Adjust health, armour and weapons." : "Edit split order, health, armour and weapons.";
+        if (field==3 && editor.draft.activity==RaceWin) return "Select Goal to search by name or number.";
         if (field==3 && editor.tournament()) return "Press Enter to build the race list.";
         if (field==2 || (field==3 && !editor.draft.activity))
             return editor.skipped(field-1) ? "Custom splits control this field. Use More settings to reset the order." :
@@ -286,7 +297,7 @@ struct TitleMenu
         if (field==7) return editor.draft.source==packSource ? "Share this pack entry and its included files." :
             editor.draft.source ? "Share this save and your current F3 replay." :
             v1Replay(editor.draft.first) ? "This checkpoint includes an F3 replay." : "Share this checkpoint with the lobby.";
-        if (!field && editor.draft.activity && !editor.draft.source) return "Shift + left / right changes the V1 save.";
+        if (!field && editor.draft.activity && !editor.draft.source) return "Shift + left / right changes the checkpoint.";
         if (!field) return "Left for packs, right for personal save slots.";
         return "Use left and right to change the selection.";
     }
@@ -334,14 +345,17 @@ struct TitleMenu
         if (page>=Setup) return setupRows[setupItem(i)];
         return roomLabel(i);
     }
-    void chooseMission(int i)
+    void chooseResult(int i)
     {
         if (!host || editor.skipped(picker.field-1)) { back(); return; }
         if (!i) { picker.typing=true; picker.describe(); return; }
         if (i>picker.visible()) { picker.turn(1); row=1; return; }
         if (i<1) return;
         const auto old=editor.draft;
-        editor.setCheckpoint(picker.field-1,picker.matches[picker.first+i-1]);
+        const BYTE id=picker.matches[picker.first+i-1];
+        if (picker.raceGoals) editor.setGoal(id);
+        else editor.setCheckpoint(picker.field-1,id);
+        if (editor.draft.bigSmoke()) reference=0;
         if (!(old==editor.draft)) dirty=edited=true;
         back();
     }
@@ -389,6 +403,7 @@ struct TitleMenu
             editor.visible=true;
             editor.update(flags|(direction>0 ? SegmentMenu::Right : SegmentMenu::Left),0,false,{});
         }
+        if (editor.draft.bigSmoke()) reference=0;
         if (!(editor.draft==previous) || editor.choice!=previousChoice || reference!=oldReference)
         {
             dirty=edited=true;
@@ -439,18 +454,18 @@ struct TitleMenu
             sprintf_s(line[1],"Mission   %.32s",mission ? mission->title : "None");
             strcpy_s(line[2],"Move earlier"); strcpy_s(line[3],"Move later");
             strcpy_s(line[4],"Insert split"); strcpy_s(line[5],"Remove split");
-            strcpy_s(line[6],"Use story order"); strcpy_s(line[7],"Done");
+            strcpy_s(line[6],d.dlcMissions() ? "Use DLC order" : "Use story order"); strcpy_s(line[7],"Done");
         }
         else if (page==Setup || page==Advanced)
         {
             strcpy_s(line[8],"More settings");
-            if (d.newGame()) strcpy_s(line[0],"Start   New Game");
+            if (d.newGame()) strcpy_s(line[0],d.bigSmoke() ? "Save   New Game" : "Start   New Game");
             else if (d.source==packSource) sprintf_s(line[0],"Save   %s",editor.packLabel());
             else if (d.source) sprintf_s(line[0],"Save   Slot %d",d.source);
             else
             {
                 char text[48]{};
-                editor.v1Label(text);
+                editor.builtinLabel(text);
                 sprintf_s(line[0],"Save   %s",text);
             }
             sprintf_s(line[1],"Route   %s",d.activityName());
@@ -461,7 +476,7 @@ struct TitleMenu
             {
                 checkpoint(2,d.first);
                 checkpoint(3,d.last);
-                strcpy_s(line[4],d.order.count ? "Custom splits" : "Story splits");
+                strcpy_s(line[4],d.order.count ? "Custom splits" : d.splitLabel());
             }
             else if (d.activity==Tournament)
             {
@@ -469,10 +484,7 @@ struct TitleMenu
                 sprintf_s(line[3],"Races   %u   %.24s%s",d.legs(),first ? first->name : "",d.legs()>1 ? " ..." : "");
             }
             else if (d.activity==RaceWin)
-            {
-                auto event=raceEvent(d.last);
-                sprintf_s(line[3],"Goal   %.32s",event ? event->title : "Any race win");
-            }
+                sprintf_s(line[3],"Goal   %.32s",raceGoalName(d.last));
             else
             {
                 char goal[48]{};
@@ -518,13 +530,14 @@ struct TitleMenu
             row=browser.row;
         }
         else if (page==Join) return i ? Connect : Paste;
-        else if (page==Picker) chooseMission(i);
+        else if (page==Picker) chooseResult(i);
         else if (page>=Setup)
         {
-            if (page==Setup && setupItem(i)==7) return host ? Publish : None;
-            if (page==Setup && !editor.draft.activity && (i==2 || i==3))
+            const int field=setupItem(i);
+            if (page==Setup && field==7) return host ? Publish : None;
+            if (searchable(field))
             {
-                if (host && !editor.skipped(i-1)) { picker.open(editor.draft,i); show(Picker); }
+                if (host && !editor.skipped(field-1)) { picker.open(editor.draft,field); show(Picker); }
                 return None;
             }
             adjust(i,1,false);

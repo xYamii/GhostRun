@@ -102,7 +102,7 @@ public:
             const auto list=races ? menu.draft.order : menu.draft.story();
             char where[48]{};
             sprintf_s(where,"%d of %u",list.count ? menu.step+1 : 0,unsigned(list.count));
-            label(53,races ? "Races in order" : menu.draft.order.count ? "Custom splits" : "Story order",mint);
+            label(53,races ? "Races in order" : menu.draft.order.count ? "Custom splits" : menu.draft.splitLabel(),mint);
             right(53,where,muted);
             const int start=std::clamp(menu.step-page/2,0,(std::max)(0,int(list.count)-page));
             if (!list.count) label(84,"No automatic splits in this range.",muted);
@@ -206,7 +206,7 @@ public:
                 i==2 && menu.draft.order.count ? "Splits" : labels[i],name);
             if (i==SegmentMenu::orderField)
             {
-                if (!menu.hasOrder()) { label(row,"Story routes only",0xFF6E808C,84); continue; }
+                if (!menu.hasOrder()) { label(row,"Mission routes only",0xFF6E808C,84); continue; }
                 char text[48]{};
                 const auto list=menu.draft.story();
                 if (menu.draft.customChiliad()) menu.draft.chiliadLabel(text);
@@ -217,7 +217,7 @@ public:
                         menu.draft.legs()>1 ? " ..." : "");
                 }
                 else if (menu.draft.order.count) sprintf_s(text,"Custom   %u splits",unsigned(list.count));
-                else sprintf_s(text,"Story   %u splits",unsigned(list.count));
+                else sprintf_s(text,"%s   %u splits",menu.draft.dlcMissions() ? "DLC" : "Story",unsigned(list.count));
                 label(row,text,white,84);
                 if (focus) rightOf(edit ? "Enter   Edit" : "Enter   View",mint);
                 continue;
@@ -227,7 +227,7 @@ public:
                 char text[48]{};
                 if (!menu.draft.source)
                 {
-                    menu.v1Label(text);
+                    menu.builtinLabel(text);
                     fit(normal,text,w-175);
                 }
                 else if (menu.draft.source==packSource)
@@ -285,8 +285,7 @@ public:
             }
             if (i==2 && menu.draft.activity==RaceWin)
             {
-                const auto* event=raceEvent(menu.draft.last);
-                label(row,event ? event->title : "Any race win",white,84);
+                label(row,raceGoalName(menu.draft.last),white,84);
                 continue;
             }
             if (i==2 && menu.draft.activity)
@@ -296,7 +295,9 @@ public:
                 label(row,goal,white,84);
                 continue;
             }
-            const auto* cp=lookup(menu.draft.satchel!=0,i==1 ? menu.draft.first : menu.draft.last);
+            const int id=i==1 ? menu.draft.first : menu.draft.last;
+            if (id==1) { label(row,"001   Big Smoke",white,84); continue; }
+            const auto* cp=lookup(menu.draft.satchel!=0,id);
             if (!cp) { label(row,"Awaiting host",muted,84); continue; }
             char title[120]{};
             sprintf_s(title,"%03d   %s",cp->number,cp->name);
@@ -320,10 +321,10 @@ public:
             menu.draft.newGame() ? "New Game   Opening cutscene and skips count." :
             f==SegmentMenu::orderField && menu.raceList() ? (edit ? "Enter   Edit the race list" : "Enter   See every race") :
             f==SegmentMenu::orderField && menu.hasOrder() ? (edit && menu.draft.order.count ?
-                "Enter   Edit order     Delete   Back to story order" : "Enter   See every split in order") :
+                "Enter   Edit order     Delete   Reset split order" : "Enter   See every split in order") :
             edit && f==SegmentMenu::sourceField && menu.draft.activity && !menu.draft.source ?
-                "Shift + Left / Right to choose a V1 save" :
-            edit && f==SegmentMenu::sourceField ? "Left from V1 for packs. Right for slots 1 to 7." :
+                "Shift + Left / Right to choose a checkpoint" :
+            edit && f==SegmentMenu::sourceField ? "Left for custom packs. Right for slots 1 to 7." :
             edit && f>=9 && f<=13 ? "Left / Right   Weapon     Shift + Left / Right   Ammo 10" :
             edit && f==8 ? "Choose a preset or edit the five slots below." :
             order ? order :
@@ -346,7 +347,7 @@ public:
             menu.draft.source==packSource && !menu.guest ? (menu.online ? "Enter   Share pack entry" : "Enter   Apply pack entry") :
             menu.draft.source && menu.online && !menu.guest ? "Enter   Share my save and prepare slot 8" :
             menu.guest ? "Enter   Download host's save" :
-            menu.online ? "Enter   Share V1 and prepare slot 8" : "Enter   Set segment and prepare slot 8",mint);
+            menu.online ? "Enter   Share save and prepare slot 8" : "Enter   Set segment and prepare slot 8",mint);
         label(bottom+92,menu.message(),menu.result==saves::Result::None ||
             menu.result==saves::Result::Loaded ? muted : amber);
     }
@@ -432,7 +433,9 @@ public:
                 whoWidth=(std::max)(whoWidth,normal.width(whos[i]));
             }
             const int extra=(std::min)(52,(std::max)(0,27+whoWidth+10-96));
-            const int w=(width<318 ? 318 : width)+extra;
+            // Leave room for the test name even when the runner has a gap.
+            const int minWidth=board->route.school ? 440 : 318;
+            const int w=(std::max)(width,minWidth)+extra;
             const int tx=96+extra;
             for (unsigned i=0;i<board->count;++i)
             {
@@ -443,7 +446,7 @@ public:
             }
             rect(16,top,w,28+20*board->count+(board->early ? 21 : 0),0xDB0D1621);
             normal.draw(27,top+12,"Runner",muted,rect);
-            normal.draw(tx,top+12,board->route.activity ? "Activity" : "Mission",muted,rect);
+            normal.draw(tx,top+12,board->route.school ? "Challenge" : board->route.activity ? "Activity" : "Mission",muted,rect);
             const bool listed=list && list->total;
             const char* splitHead=listed ? "Total" : "Last split";
             normal.draw(16+w-10-normal.width(splitHead),top+12,splitHead,muted,rect);
@@ -472,7 +475,7 @@ public:
                     strcpy_s(task,board->route.autoFinish ? "Finished" : "Finish now in F6");
                 else if (board->route.activity==UniqueStunts && p.completed==69)
                     strcpy_s(task,"Find last jump");
-                else sprintf_s(task,"%s%s",p.active ? "" : "Next: ",board->route.steps[p.completed]->title);
+                else sprintf_s(task,"%s%s",p.active ? "" : "Next: ",board->task(row));
                 const BYTE seat=row.slot&7;
                 if (listed && list->done[seat])
                 {

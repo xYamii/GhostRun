@@ -154,8 +154,8 @@ int main()
         assert(actual && std::strcmp(actual->sha256, entry.sha256) == 0);
     }
     FreeLibrary(plugin);
-    assert(!lookup(false, 1) && !lookup(false, 87));
-    for (int i = 2; i <= 86; ++i)
+    assert(!lookup(false, 1) && !lookup(false, 100));
+    for (int i = 2; i <= 99; ++i)
     {
         assert(lookup(false, i) && lookup(false,i)->number==i && !lookup(true, i));
         const auto* attachment=v1Replay(i);

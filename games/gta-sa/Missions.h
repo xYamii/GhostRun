@@ -39,11 +39,16 @@ struct Route
     bool autoFinish{};
     BYTE activity{};
     const Mission* event{};     // one race, stadium event, school or challenge
+    const SchoolStart* school{};
     Route()=default;
     // Tournament legs have no manual finish: only the verified native
     // finish may advance the shared list.
     bool allowsManual() const { return !autoFinish || activity==RaceWin; }
-    bool showSplits() const { return !activity; }
+    bool showSplits() const { return !activity || school; }
+    bool canFinish(unsigned completed) const
+    {
+        return (!autoFinish && completed==count) || (activity==RaceWin && completed<count);
+    }
     // A tournament route is one step: the given leg of the race list.
     explicit Route(Segment segment,unsigned leg=0)
     {
@@ -62,7 +67,8 @@ struct Route
             event=activity==Challenges ? challenge::event(segment.last) :
                 activity==RaceWin ? raceEvent(segment.last) :
                 activity==Tournament ? tournamentStep(segment.leg(leg)) : nullptr;
-            count=activity==Challenges ? event->target : activity==RaceWin ? 1 : segment.last;
+            school=segment.school();
+            count=school ? school->count() : activity==Challenges ? event->target : activity==RaceWin ? 1 : segment.last;
             std::fill_n(steps,count,event ? event : &activities[activity]);
             autoFinish=true;
             return;
@@ -88,6 +94,7 @@ struct Observation
     int raceMs=-1;
     int rings=-1;
     DWORD scriptIP{};
+    BYTE unlockedTest{},selectedTest{};
 };
 
 // Reads each route step's strand counter. Steps without one read -1.
@@ -240,6 +247,23 @@ inline bool observe(const Mission& expected, Observation& out)
     }
 }
 
+// Shared TV globals are meaningful only while this school's script owns
+// them. Unlocks persist across attempts. The separate pass flag ends the run.
+inline bool observeSchool(const Route& route,Observation& out)
+{
+    if (!observe(*route.event,out)) return false;
+    int unlocked{},selected{};
+    const auto& school=*route.school;
+    if (readAt(0xA49960,4*school.unlocked,unlocked))
+        out.unlockedTest=school.testNumber(unlocked,false);
+    if (out.active && readAt(0xA49960,4*school.selected,selected))
+    {
+        const auto n=school.testNumber(selected,true);
+        if (n<=out.unlockedTest) out.selectedTest=n;
+    }
+    return true;
+}
+
 // Stock US main.scm mission 132 starts at 3056863. MTBIKER yields at
 // +103 and +154 before the G1799 branch at +564. Only select a course
 // during this setup, never change the layout under a running race.
@@ -319,7 +343,19 @@ inline int routeCourse(const Route& route)
 
 using Progress=RaceProgress<maxProgress>;
 using SplitLog=SplitHistory<maxProgress>;
-using Board=Standings<Route,maxProgress>;
+struct Board : Standings<Route,maxProgress>
+{
+    BYTE schoolTest[8]{};
+    const char* task(const Row& row) const
+    {
+        if (row.progress.completed>=route.count) return "";
+        if (!route.school) return route.steps[row.progress.completed]->title;
+        const BYTE test=schoolTest[row.slot&7];
+        const unsigned index=row.progress.active && test && test<=route.count ?
+            unsigned(test-1) : unsigned(row.progress.completed);
+        return route.school->tests[index].title;
+    }
+};
 using FinishFeed=ResultsFeed<Board>;
 static_assert(sizeof(Progress)==12);
 
@@ -334,7 +370,7 @@ class MissionTracker
     char previous[9]{}, script[9]{};
     Progress side{};
     int initial{};
-    BYTE downhillWins{};
+    BYTE downhillWins{},schoolTest{},initialTest{};
     // A tournament finish needs a racing state seen in this attempt, so a
     // stale results screen or an earlier attempt never counts.
     bool raceSeen{};
@@ -424,6 +460,17 @@ class MissionTracker
         // include progress after a skip or a delayed frame.
         int value=obs.value;
         if (activity==Trucking) value-=initial;
+        else if (route.school)
+        {
+            // Moving the TV cursor (including replays) changes the label
+            // only. Splits require a new unlock or the final school pass.
+            if (!baseline) initialTest=obs.unlockedTest;
+            schoolTest=obs.active ? obs.selectedTest : 0;
+            value=0;
+            if (!initial && obs.value>0) value=int(route.count);
+            else if (!initial && obs.unlockedTest>initialTest && obs.unlockedTest<=route.count)
+                value=obs.unlockedTest-1;
+        }
         else if (activity==RaceWin && route.event)
             value=initial==0 && obs.value>0 ? 1 : 0;
         else if (activity==RaceWin)
@@ -483,7 +530,7 @@ public:
             side.completed=0;
             side.split=0;
         }
-        early=flagStep=side.active=0;
+        early=flagStep=side.active=schoolTest=0;
         flagBefore=-1;
         previous[0]=script[0]=0;
     }
@@ -544,6 +591,7 @@ public:
         else if (obs.active)
             race.enter(id,elapsed);
     }
+    BYTE currentTest() const { return side.active ? schoolTest : 0; }
     BYTE passedEarly() const { return early; }
     void trace(char (&text)[48]) const
     {
@@ -574,14 +622,13 @@ public:
             Observation obs{};
             const bool read=route.activity==Challenges ? observeChallenge(plan.last,p.active!=0,obs) :
                 route.activity==Tournament ? observeTournament(routeCourse(route),obs) :
+                route.school ? observeSchool(route,obs) :
                 ((route.activity>=AllTags && route.activity<=UniqueStunts) || observe(*route.steps[p.completed],obs)) &&
                 observeGoal(route.activity,obs) && (route.activity || observeStrands(route,obs));
             if (read) ingest(route,obs,DWORD(elapsed));
         }
         const auto after=current();
-        if (manual && !native && !after.manual &&
-            ((!route.autoFinish && after.completed==route.count) ||
-             (route.activity==RaceWin && !after.completed)))
+        if (manual && !native && !after.manual && route.canFinish(after.completed))
             side={DWORD(elapsed),BYTE(route.count),0,after.failures,1};
         return current();
     }

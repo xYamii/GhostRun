@@ -87,11 +87,35 @@ class PackTests(unittest.TestCase):
         self.pack.write_bytes(bad)
         self.tool("--check", self.pack, ok=False)
 
-    def test_reserved_v1(self):
+    def test_reserved_names(self):
         (self.folder / "1.b").write_bytes(save(1))
-        target = self.pack.with_name("V1.grpack")
-        self.tool("--build", self.folder, target, ok=False)
-        self.assertFalse(target.exists())
+        for name in ("V1.grpack", "SideMissions.grpack"):
+            target = self.pack.with_name(name)
+            self.tool("--build", self.folder, target, ok=False)
+            self.assertFalse(target.exists())
+
+    @unittest.skipUnless((HERE / "build/SideMissions.grpack").is_file(), "Build the side pack first")
+    def test_side_replays(self):
+        from catalogue import replay_catalogue, verify_pack
+        pack = HERE / "build/SideMissions.grpack"
+        self.tool("--check", pack)
+        data = pack.read_bytes()
+        verify_pack(data, side=True)
+        with self.assertRaises(ValueError):
+            verify_pack(data)
+        farewell = replay_catalogue()[36][1]
+        offset = 44 + 13 * 80
+        for number in range(87, 100):
+            label, native, reference = struct.unpack_from("<40sII", data, 44 + 80 * (number - 87))
+            self.assertTrue(label.startswith(f"{number} ".encode()))
+            self.assertEqual((native, reference), (len(REP), 0))
+            replay = data[offset + SAVE:offset + SAVE + native]
+            self.assertEqual(hashlib.sha256(replay).hexdigest(), farewell)
+            offset += SAVE + native
+        self.assertEqual(offset, len(data))
+        target = self.pack.with_name("SideMissions.grpack")
+        target.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+        self.tool("--check", target, ok=False)
 
     @unittest.skipUnless((HERE / "build/V1.grpack").is_file(), "Build the V1 catalogue first")
     def test_practice_starts(self):

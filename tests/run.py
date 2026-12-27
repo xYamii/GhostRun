@@ -61,6 +61,7 @@ if __name__ == "__main__":
     if not args.core:
         test_vc(args.vc_exe)
     if not args.core and not args.vc:
-        if not (BUILD / "V1.grpack").is_file():
-            raise SystemExit("Full SA tests need the release V1.grpack in build/. See README.md.")
+        for pack in ("V1.grpack", "SideMissions.grpack"):
+            if not (BUILD / pack).is_file():
+                raise SystemExit(f"Full SA tests need the release {pack} in build/. See README.md.")
         test_sa()

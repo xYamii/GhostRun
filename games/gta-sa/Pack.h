@@ -9,9 +9,21 @@ using Reader=PackReader<share::Format,share::Publication>;
 static_assert(sizeof(Header)==44 && sizeof(Record)==80);
 inline constexpr wchar_t v1Name[]=L"V1.grpack";
 
-// V1 is a GRPACK1 in catalogue order. Verify every save and attachment
+inline constexpr wchar_t sideName[]=L"SideMissions.grpack";
+inline constexpr const wchar_t* builtinName(int number)
+{
+    return sideMission(number) ? sideName : v1Name;
+}
+inline int builtinFirst(const wchar_t* filename)
+{
+    if (!_wcsicmp(filename,v1Name)) return 2;
+    if (!_wcsicmp(filename,sideName)) return firstSide;
+    return 0;
+}
+
+// Each built-in pack is in catalogue order. Verify every save and attachment
 // against our own digests before touching slot 8 or the user's replay.
-inline saves::Result prepareV1(const wchar_t* path,const Segment& plan,share::Publication& output,
+inline saves::Result prepareBuiltin(const wchar_t* path,const Segment& plan,share::Publication& output,
                               const share::Bytes& reference={})
 {
     const auto* selected=lookup(plan.satchel!=0,plan.first);
@@ -19,11 +31,12 @@ inline saves::Result prepareV1(const wchar_t* path,const Segment& plan,share::Pu
     Reader reader;
     if (!reader.open(path))
         return reader.file.h==INVALID_HANDLE_VALUE ? saves::Result::Missing : saves::Result::Corrupt;
-    if (reader.records.size()!=std::size(checkpoints)) return saves::Result::Corrupt;
+    const int first=packFirst(plan.first);
+    if (reader.records.size()!=size_t(packCount(first))) return saves::Result::Corrupt;
     share::Publication chosen;
     for (DWORD i=0;i<reader.header.count;++i)
     {
-        const auto& cp=checkpoints[i];
+        const auto& cp=checkpoints[first-2+i];
         const auto* rep=v1Replay(cp.number);
         const auto& record=reader.records[i];
         if (record.reference || bool(record.native)!=bool(rep)) return saves::Result::Corrupt;
@@ -42,10 +55,26 @@ inline saves::Result prepareV1(const wchar_t* path,const Segment& plan,share::Pu
         }
         if (&cp==selected) chosen=std::move(files);
     }
-    if (!reference.empty())
+    const auto* start=plan.schoolStart();
+    if (!reference.empty() || (start && start->sha256))
     {
         auto save=std::make_unique<saves::Block>();
         memcpy(save->data(),chosen.data.data(),save->size());
+        if (start && start->sha256)
+        {
+            // These offsets apply only to the verified N.O.E. save above.
+            // Change the title, CJ and streaming camera on the outgoing copy.
+            auto* data=save->data();
+            memset(data+9,0,100);
+            memcpy(data+9,start->name,strlen(start->name));
+            memcpy(data+55095+4+0x10,start->player,sizeof(start->player));
+            memcpy(data+5+0x70,start->camera,sizeof(start->camera));
+            DWORD sum{};
+            for (DWORD i=0;i<saves::size-4;++i) sum+=data[i];
+            memcpy(data+saves::size-4,&sum,sizeof(sum));
+            char hex[65]{};
+            if (!saves::digest(*save,hex) || strcmp(hex,start->sha256)) return saves::Result::Corrupt;
+        }
         const share::Bytes native(chosen.data.begin()+saves::size,chosen.data.end());
         if (!chosen.publish(*save,reference,native)) return saves::Result::Corrupt;
     }
@@ -93,7 +122,7 @@ inline void refresh(HMODULE self,SegmentMenu& menu)
         struct Close { HANDLE h; ~Close() { FindClose(h); } } close{search};
         do
         {
-            if (_wcsicmp(entry.cFileName,v1Name) &&
+            if (!builtinFirst(entry.cFileName) &&
                 !(entry.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)))
                 paths.emplace_back(folder+entry.cFileName);
         } while (paths.size()<64 && FindNextFileW(search,&entry));

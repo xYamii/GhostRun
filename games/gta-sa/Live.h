@@ -151,7 +151,7 @@ class Live : private RoomFiles
             else strcpy_s(lobbyName,pending->listing.header.name);
         }
         if (!failed) names=cfg.names;
-        // A V1 start prepared offline has no publication in a new room.
+        // A built-in start prepared offline has no publication in a new room.
         // Keep the route but require the host to share it before readying.
         if (!failed && net.slot==0 && menu.selected.first) menu.confirmed=menu.selected.newGame();
         pending.reset();
@@ -346,7 +346,7 @@ class Live : private RoomFiles
         std::sort(t.references.rbegin(),t.references.rend());
         for (size_t i=0;i<t.references.size();++i) if (previous==t.references[i]) t.reference=int(i)+1;
     }
-    // Both pack types supply their own F3 replay. V1 also accepts an
+    // Both pack types supply their own F3 replay. A built-in save also accepts an
     // explicitly selected reference ghost from the title lobby.
     template<class Storage>
     bool applyPack(HMODULE self,SegmentMenu& editor,const share::Bytes& reference={})
@@ -355,8 +355,8 @@ class Live : private RoomFiles
         Segment plan=editor.draft;
         wchar_t path[MAX_PATH]{};
         if (plan.source==packSource) editor.result=packs::prepare(editor.packed(),plan,next);
-        else editor.result=beside(self,packs::v1Name,path) ?
-            packs::prepareV1(path,plan,next,reference) : saves::Result::Missing;
+        else editor.result=beside(self,packs::builtinName(plan.first),path) ?
+            packs::prepareBuiltin(path,plan,next,reference) : saves::Result::Missing;
         if (editor.result==saves::Result::Loaded) editor.result=Storage::install(next,plan);
         if (editor.result!=saves::Result::Loaded)
         {
@@ -455,6 +455,9 @@ class Live : private RoomFiles
         standings.names=shown;
         standings.local=net.slot;
         standings.early=tracker.passedEarly();
+        if (route.school)
+            for (int i=0;i<capacity;++i)
+                standings.schoolTest[i]=i==net.slot ? tracker.currentTest() : net.tracks[i].schoolTest;
         updateBoard(standings,splits,feed,now,control,net,lobby.participants(),local,
             participating && !gate.failed,menu.selected.ringChallenge());
         tracker.trace(standings.diagnostic);
@@ -565,9 +568,11 @@ class Live : private RoomFiles
         if (!plan.first) strcpy_s(t.routeName,"Free roam");
         else if (plan.customChiliad()) plan.chiliadLabel(t.routeName);
         else if (plan.activity==Challenges) strcpy_s(t.routeName,challenge::title(plan.last));
-        else if (plan.newGame() && !plan.fullGoal())
+        else if (const auto* start=plan.schoolStart()) strcpy_s(t.routeName,start->name);
+        else if (plan.bigSmoke() && plan.last==1) strcpy_s(t.routeName,"Big Smoke");
+        else if (plan.activity && plan.newGame() && !plan.fullGoal())
             sprintf_s(t.routeName,"%s (%u)",plan.activityName(),unsigned(plan.last));
-        else if (plan.activity || plan.order.count) strcpy_s(t.routeName,goals[plan.activity].name);
+        else if (plan.activity || plan.order.count) strcpy_s(t.routeName,plan.activityName());
         else sprintf_s(t.routeName,"%.34s  -  %.34s",checkpointName(plan,plan.first),checkpointName(plan,plan.last));
         const char* action=host ? "Segment setup" : "View segment";
         if (!plan.first) strcpy_s(t.segmentSummary,action);
@@ -1476,8 +1481,7 @@ public:
         {
             const Route route(menu.selected,inSeries() ? series.leg-1u : 0u);
             const auto p=tracker.current();
-            c.finishable=!p.manual && ((!route.autoFinish && p.completed==route.count) ||
-                (route.activity==RaceWin && !p.completed));
+            c.finishable=!p.manual && route.canFinish(p.completed);
         }
         const auto& sel=menu.selected;
         c.canPrepare=sel.first && !sel.newGame() && !launch.mask && !lobby.active() && !menu.mismatch &&
@@ -1504,11 +1508,7 @@ public:
         else if (s.customChiliad()) s.chiliadLabel(c.segment);
         else if (s.order.count) sprintf_s(c.segment,"%u custom splits",unsigned(s.order.count));
         else if (s.activity==Challenges) strcpy_s(c.segment,challenge::title(s.last));
-        else if (s.activity==RaceWin)
-        {
-            const auto* event=raceEvent(s.last);
-            strcpy_s(c.segment,event ? event->title : "Any race win");
-        }
+        else if (s.activity==RaceWin) strcpy_s(c.segment,raceGoalName(s.last));
         else if (s.activity) sprintf_s(c.segment,"%s  %u",goals[s.activity].name,unsigned(s.last));
         else if (s.first) sprintf_s(c.segment,"%03u - %03u",unsigned(s.first),unsigned(s.last));
         return c;
@@ -1779,6 +1779,7 @@ public:
                         outgoing.control.request=net.transfer.request();
                     if (gate.failed) outgoing.control.ready=0;
                     outgoing.progress=local;
+                    if (route.school) setWireTest(outgoing,tracker.currentTest());
                     outgoing.name=me;
                     outgoing.holding=BYTE(native || presence!=Presence::World);
                     signal(outgoing);

@@ -93,31 +93,32 @@ void collect(const fs::path& folder,std::vector<Source>& entries,bool root)
 
 // The numbered replay directories are an independent list, not checkpoint
 // IDs. Use the same inclusive ranges as the in-game reader.
-void collectV1(const fs::path& folder,std::vector<Source>& entries)
+void collectBuiltin(const fs::path& folder,std::vector<Source>& entries,int first)
 {
     for (const auto& cp:checkpoints)
     {
+        if (packFirst(cp.number)!=first) continue;
         Source input;
         input.save=folder/cp.path;
-        if (!fs::is_regular_file(input.save)) error(L"Missing V1 save",input.save);
+        if (!fs::is_regular_file(input.save)) error(L"Missing NMG save",input.save);
         input.name=std::to_wstring(cp.number)+L" "+fs::path(cp.name).wstring();
         if (const auto* rep=v1Replay(cp.number))
         {
             input.native=folder/rep->path;
-            if (!fs::is_regular_file(input.native)) error(L"Missing V1 replay",input.native);
+            if (!fs::is_regular_file(input.native)) error(L"Missing NMG replay",input.native);
         }
         entries.push_back(std::move(input));
     }
 }
 
-unsigned check(const fs::path& path,bool v1)
+unsigned check(const fs::path& path,int first)
 {
-    if (v1)
+    if (first)
     {
         share::Publication files;
-        if (packs::prepareV1(path.c_str(),Segment{2,2},files)!=saves::Result::Loaded)
-            error(L"Expected 85 NMG saves with their matching F3 replays.",path);
-        return DWORD(std::size(checkpoints));
+        if (packs::prepareBuiltin(path.c_str(),Segment{BYTE(first),BYTE(first)},files)!=saves::Result::Loaded)
+            error(L"Expected the NMG saves and matching F3 replays for this pack.",path);
+        return DWORD(packCount(first));
     }
     packs::Reader reader;
     if (!reader.open(path.c_str())) error(L"Invalid pack index or file length",path);
@@ -131,11 +132,12 @@ unsigned check(const fs::path& path,bool v1)
     return reader.header.count;
 }
 
-void writePack(const std::vector<Source>& entries,const fs::path& target,bool v1)
+void writePack(const std::vector<Source>& entries,const fs::path& target,int first)
 {
     if (_wcsicmp(target.extension().c_str(),L".grpack")) error(L"Use the .grpack extension.",target);
-    if (!v1 && !_wcsicmp(target.filename().c_str(),packs::v1Name))
-        error(L"V1.grpack is reserved for the NMG catalogue. Choose another filename.",target);
+    const int reserved=packs::builtinFirst(target.filename().c_str());
+    if (reserved && reserved!=first)
+        error(L"This filename is reserved for a different NMG catalogue.",target);
     auto save=std::make_unique<saves::Block>();
     auto entry=[&](size_t i,char (&name)[40]) {
         const auto& input=entries[i];
@@ -151,7 +153,7 @@ void writePack(const std::vector<Source>& entries,const fs::path& target,bool v1
         sprintf_s(name,"%.39s",packs::display(input.name).c_str());
         return files;
     };
-    packs::writeArchive<share::Format>(target,entries.size(),entry,[&]{ check(target,v1); });
+    packs::writeArchive<share::Format>(target,entries.size(),entry,[&]{ check(target,first); });
 }
 
 fs::path pickFolder()
@@ -169,10 +171,10 @@ fs::path pickFolder()
     if (!ok) throw std::wstring(L"Select a local folder with a shorter path.");
     return path;
 }
-fs::path destination(const fs::path& folder,bool v1)
+fs::path destination(const fs::path& folder,int first)
 {
     wchar_t path[MAX_PATH]{};
-    const auto suggestion=v1 ? packs::v1Name : folder.filename().wstring()+L".grpack";
+    const auto suggestion=first ? packs::builtinName(first) : folder.filename().wstring()+L".grpack";
     if (suggestion.size()<MAX_PATH) wcscpy_s(path,suggestion.c_str());
     const auto parent=folder.parent_path().wstring();
     OPENFILENAMEW dialog{};
@@ -204,27 +206,39 @@ int wmain(int argc,wchar_t** argv)
             (argc==2 && !_wcsicmp(fs::path(argv[1]).extension().c_str(),L".grpack")))
         {
             const fs::path path=argv[argc-1];
-            return report(L"Verified all entries: "+std::to_wstring(check(path,!_wcsicmp(path.filename().c_str(),packs::v1Name))),false);
+            return report(L"Verified all entries: "+std::to_wstring(check(path,packs::builtinFirst(path.filename().c_str()))),false);
         }
-        if (!interactive && (argc!=4 || wcscmp(argv[1],L"--build")))
-            return report(L"GhostRunPack --build FOLDER NEW.grpack\nGhostRunPack --check FILE.grpack",true);
+        bool side=argc==4 && !wcscmp(argv[1],L"--build-side");
+        if (!interactive && !side && (argc!=4 || wcscmp(argv[1],L"--build")))
+            return report(L"GhostRunPack --build FOLDER NEW.grpack\nGhostRunPack --build-side FOLDER SideMissions.grpack\nGhostRunPack --check FILE.grpack",true);
         auto folder=argc==1 ? pickFolder() : fs::absolute(argv[interactive ? 1 : 2]);
         if (folder.empty()) return 0;
         if (!fs::is_directory(folder)) error(L"Select a folder containing .b saves.",folder);
         std::vector<Source> entries;
         const bool v1=fs::is_directory(folder/L"1 Los Santos") &&
             fs::is_directory(folder/L"Replays");
-        if (v1) collectV1(folder,entries);
+        if (interactive && fs::is_directory(folder/L"1 Zero") && fs::is_directory(folder/L"Replays"))
+        {
+            const int choice=v1 ? MessageBoxW(nullptr,L"Build SideMissions.grpack? Choose No for V1.grpack.",
+                L"GhostRun Pack",MB_YESNOCANCEL|MB_ICONQUESTION) : IDYES;
+            if (choice==IDCANCEL) return 0;
+            side=choice==IDYES;
+        }
+        const int first=side ? firstSide : v1 ? 2 : 0;
+        if (first) collectBuiltin(folder,entries,first);
         else collect(folder,entries,true);
         if (entries.empty()) error(L"No .b saves found in this folder or its direct subfolders.",folder);
         if (interactive)
         {
-            std::wstring summary=v1 ? L"NMG V1: 85 saves. F3 replay ranges:\n" :
+            std::wstring summary=side ? L"Zero, Cesar and Heist: 13 saves with Farewell My Love.":
+                v1 ? L"NMG V1: 85 saves. F3 replay ranges:\n" :
                 L"Check the files to include ("+std::to_wstring(entries.size())+L" saves)\n";
-            if (v1)
-                for (const auto& rep:v1Replays)
-                    summary+=L"\n"+std::to_wstring(rep.first)+L"-"+std::to_wstring(rep.last)+
+            if (first)
+            {
+                if (!side) for (const auto& rep:v1Replays)
+                    summary+=L"\n"+std::to_wstring(rep.first)+L"-"+std::to_wstring((std::min)(rep.last,firstSide-1))+
                         L"  + "+fs::path(rep.path).parent_path().filename().wstring();
+            }
             else for (size_t i=0;i<entries.size() && i<12;++i)
             {
                 const auto& e=entries[i];
@@ -232,15 +246,16 @@ int wmain(int argc,wchar_t** argv)
                 if (!e.native.empty()) summary+=L"  + "+e.native.filename().wstring();
                 if (!e.reference.empty()) summary+=L"  + "+e.reference.filename().wstring();
             }
-            if (!v1 && entries.size()>12) summary+=L"\n...";
+            if (!first && entries.size()>12) summary+=L"\n...";
             summary+=L"\n\nOnly share saves and replays you intend to give to other players.";
             if (MessageBoxW(nullptr,summary.c_str(),L"GhostRun Pack",MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK) return 0;
         }
-        const fs::path output=interactive ? destination(folder,v1) : fs::path(argv[3]);
+        const fs::path output=interactive ? destination(folder,first) : fs::path(argv[3]);
         if (output.empty()) return 0;
-        writePack(entries,output,v1);
+        writePack(entries,output,first);
         return report(L"Saved and verified "+std::to_wstring(entries.size())+L" entries.\n"+output.wstring()+
-            (v1 ? L"\n\nUse the name V1.grpack beside GhostRunSA.asi. Choose V1 and set Start in Segment setup." :
+            (side ? L"\n\nPlace SideMissions.grpack beside GhostRunSA.asi and choose Route > DLC Missions." :
+             v1 ? L"\n\nUse the name V1.grpack beside GhostRunSA.asi. Choose V1 and set Start in Segment setup." :
                   L"\n\nPlace the pack beside GhostRunSA.asi. Open Segment setup and press Left on Save from V1."),false);
     }
     catch (const std::wstring& message) { return report(message,true); }

@@ -59,20 +59,23 @@ inline void testOrderMenu()
     assert((host.draft.order==StoryOrder{2,{48,49}}) && host.step==1);
     key(KeyLeft);
     assert(host.draft.order.ids[1]==47 && strstr(host.orderWarning(),"already"));
-    for (unsigned i=2;i<missionCount;++i) key(KeyInsert);
+    const auto savedSplits=StoryOrder::range(2,86).count;
+    for (unsigned i=2;i<savedSplits;++i) key(KeyInsert);
     const auto full=host.draft;
-    assert(full.order.count==missionCount);
+    assert(full.order.count==savedSplits);
     key(KeyInsert);
     key(KeyRight|KeyShift);
     assert(host.draft==full);
     key(KeyUp|KeyShift);
-    assert(host.step==int(missionCount)-11);
+    assert(host.step==int(savedSplits)-11);
     host.update(M::Remove,0,true,{});
     assert(host.draft==full);
     key(KeyBack);
     key(KeyUp);
     key(KeyUp);
     assert(host.field==0);
+    key(KeyRight);
+    assert(host.draft.dlcMissions() && !host.draft.order.count);
     key(KeyRight);
     assert(host.draft.activity==Taxi && !host.draft.order.count);
     key(KeyDown);
@@ -428,6 +431,21 @@ inline void testSegments()
     assert(menu.draft.first==12 && menu.draft.last==12);
     menu.update(SegmentMenu::Down|SegmentMenu::Left,0,false,{});
     assert(menu.draft.first==11 && menu.draft.last==11);
+    menu.setCheckpoint(1,99);
+    assert(menu.draft.first==86 && menu.draft.last==86);
+    menu.updateOrder(0,0,1);
+    assert(menu.draft.order.ids[0]==canonical(2));
+    menu.field=0;
+    menu.update(SegmentMenu::Right,0,false,{});
+    assert(menu.draft.dlcMissions() && menu.draft.first==87 && !menu.draft.order.count);
+    menu.updateOrder(0,0,-1);
+    assert(menu.draft.order.ids[0]==canonical(99));
+    menu.updateOrder(SegmentMenu::Ctrl|SegmentMenu::Remove,0,0);
+    menu.setCheckpoint(2,100);
+    assert(menu.draft.last==99 && menu.draft.story().count==13);
+    menu.updateOrder(SegmentMenu::Insert,0,0);
+    menu.updateOrder(0,0,1);
+    assert(!menu.draft.order.count && menu.draft.valid());
     Segment remote{42,64};
     menu.update(SegmentMenu::Menu,1,false,remote);
     menu.update(SegmentMenu::Left,1,false,remote);
@@ -452,6 +470,8 @@ inline void testSegments()
     assert(host.field==SegmentMenu::sourceField && host.draft.source==1);
     assert(!host.apply(SegmentMenu::Apply,transfer) && !transfer.block);
     host.update(SegmentMenu::Down|SegmentMenu::Right,0,false,{});
+    assert(host.draft.dlcMissions() && host.draft.source==1);
+    host.update(SegmentMenu::Right,0,false,{});
     assert(host.draft==Segment::fresh(Taxi) && !host.draft.source && host.draft.valid());
     host.update(SegmentMenu::Down|SegmentMenu::Left|SegmentMenu::Fast,0,false,{});
     assert(host.field==2 && host.draft.last==40 && host.draft.valid());
@@ -471,7 +491,7 @@ inline void testSegments()
     auto replay=root / "replay.rep";
     auto stage=[&](const wchar_t* path,const wchar_t* target,const Segment& plan) {
         share::Publication files;
-        const auto result=packs::prepareV1(path,plan,files);
+        const auto result=packs::prepareBuiltin(path,plan,files);
         if (result!=Result::Loaded) return result;
         assert(bool(files.offer.native)==bool(v1Replay(plan.first)));
         return files.install(target,plan,replay.c_str());
@@ -522,24 +542,29 @@ inline void testSegments()
     fs::remove(stamp);
     fs::remove(slot);
     assert(stage(file.c_str(),slot.c_str(),remote)==Result::Missing);
-    if (fs::exists(packs::v1Name))
+    // Check both catalogues against mission counters in the real saves.
+    for (int first:{2,87})
     {
-        fs::copy_file(packs::v1Name,file);
-        // Check the story mapping against the mission counters in the real saves.
+        const auto* path=packs::builtinName(first);
+        if (!fs::exists(path)) continue;
         packs::Reader reader;
-        assert(reader.open(file.c_str()));
+        assert(reader.open(path) && reader.header.count==DWORD(packCount(first)));
         for (DWORD i=0;i<reader.header.count;++i)
         {
             share::Publication entry;
             assert(reader.load(i,entry,read));
-            if (const auto* strand=strandOf(canonical(checkpoints[i].number)))
+            if (const auto* strand=strandOf(canonical(first+int(i))))
             {
                 int value{};
                 memcpy(&value,entry.data.data()+326+4*strand->global,sizeof(value));
                 assert(value==strand->value-1);
             }
         }
-        reader.file.close();
+    }
+    if (fs::exists(packs::v1Name))
+    {
+        fs::copy_file(packs::v1Name,file);
+        assert(stage(file.c_str(),slot.c_str(),{87,87})==Result::Corrupt);
         assert(stage(file.c_str(),slot.c_str(),remote)==Result::Loaded);
         assert(fs::file_size(replay)==100008);
         assert(fs::file_size(slot)==size);
@@ -572,6 +597,50 @@ inline void testSegments()
         assert(!verify(other,"GTASAsf8.b",false,false));
         assert(!verify(other,"GTASAsf8.b",true,true));
         assert(!verify(remote,"GTASAsf8.b",true,false));
+        // Start on Ryder and cycle all four schools via the actual goal row.
+        SegmentMenu picker;
+        picker.visible=true;
+        picker.field=2;
+        picker.draft={2,27,0,RaceWin};
+        const float entrances[][3]={{-2029.72f,-120.93f,35.17f},{1173.88f,1351.04f,10.92f},
+            {-2187.38f,2416.55f,5.17f},{414.39f,2533.61f,19.15f}};
+        for (const auto& entrance:entrances)
+        {
+            picker.update(SegmentMenu::Right,0,false,{});
+            const auto plan=picker.draft;
+            assert(plan.schoolStart() && plan.valid());
+            char label[48]{};
+            picker.builtinLabel(label);
+            assert(strstr(label,plan.schoolStart()->name));
+            assert(stage(file.c_str(),slot.c_str(),plan)==Result::Loaded);
+            assert(matchesSlot(slot.c_str(),plan) && !matchesSlot(slot.c_str(),other));
+            assert(verify(plan,"GTASAsf8.b",true,false));
+            assert(readSource(slot.c_str(),*buffer,read));
+            int passed{};
+            memcpy(&passed,buffer->data()+326+4*raceEvent(plan.last)->flag,sizeof(passed));
+            assert(passed==0);
+            float pos[3]{};
+            memcpy(pos,buffer->data()+55095+20,sizeof(pos));
+            for (int j=0;j<3;++j) assert(std::abs(pos[j]-entrance[j])<4.f);
+            if (plan.schoolStart()->flag==2201 || plan.schoolStart()->flag==1969)
+            {
+                const bool bike=plan.schoolStart()->flag==2201;
+                float marker[3]{},camera[3]{};
+                memcpy(marker,buffer->data()+326+4*(bike ? 2370 : 2367),sizeof(marker));
+                memcpy(camera,buffer->data()+5+0x70,sizeof(camera));
+                // Inside the school on the approach side of the trigger,
+                // outside its one-unit activation box until the runner moves.
+                const float dx=marker[0]-pos[0],dy=marker[1]-pos[1];
+                assert(bike ? (dx>1 && dx<2.6f && std::abs(dy)<.25f) :
+                    (dx<-1 && dx>-2 && dy>.5f && dy<1.5f));
+                assert(std::abs(pos[2]-marker[2]-1.f)<.1f);
+                assert((pos[0]-camera[0])*dx+(pos[1]-camera[1])*dy>0);
+            }
+            Segment personal=plan;
+            personal.source=7;
+            assert(!personal.schoolStart() && personal.valid());
+        }
+        assert(stage(file.c_str(),slot.c_str(),other)==Result::Loaded);
         auto own=other;
         own.source=7;
         own.hash=id;
@@ -599,7 +668,7 @@ inline void testSegments()
         assert(std::ifstream(slot).get()=='X');
         // Corrupt the first replay without touching the index or later entries.
         { std::fstream f(file,std::ios::binary|std::ios::in|std::ios::out);
-          f.seekp(sizeof(packs::Header)+std::size(checkpoints)*sizeof(packs::Record)+size);
+          f.seekp(sizeof(packs::Header)+packCount(2)*sizeof(packs::Record)+size);
           f.put('X'); }
         assert(stage(file.c_str(),slot.c_str(),other)==Result::Corrupt);
         // The selected save is intact but the pack differs.
