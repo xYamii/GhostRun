@@ -90,11 +90,23 @@ class Live : private RoomFiles
     bool lobbyRequested{};
     Lobby lobby;
     MissionTracker tracker;
+    // US 1.0 increments stat 137 at 0x438565 for every accepted code,
+    // before dispatching either a one-shot effect or a toggle.
+    int startingCheats=-1;
+    bool cheatDnf{};
+    void sampleCheats(bool loading=false)
+    {
+        int count{};
+        if (loading) startingCheats=-1;
+        if (!activityStat(137,count)) return;
+        if (startingCheats>=0 && count>startingCheats) cheatDnf=true;
+        startingCheats=count;
+    }
     Mirror mirror;
     Models cache;
     State outgoing{};
     bool haveState{}, failed{};
-    DWORD scan{},retryRound{};
+    DWORD scan{},retryRound{},resultsAt{};
     const char* copyStatus{};
     DWORD copyAt{};
     StartGrid grid;
@@ -105,7 +117,7 @@ class Live : private RoomFiles
     WORD viewerDoor{};
     // Connecting dropped a custom save. Block a checkpoint-free ready until the
     // user reapplies a segment or toggles the connection again.
-    bool dropped{};
+    bool dropped{},pauseVote{};
     char status[80]{};
     // Other players for the radar, refreshed every frame while online.
     radar::Markers markers;
@@ -177,7 +189,7 @@ class Live : private RoomFiles
     {
         lobbyName[0]=0;
         retryRound=0;
-        editingSetup=hostOnly=mayLaunch=finishPending=advancePending=false;
+        editingSetup=hostOnly=mayLaunch=finishPending=advancePending=pauseVote=false;
         launch={};
         series={};
         referee={};
@@ -196,6 +208,7 @@ class Live : private RoomFiles
         net.transfer={};
         lobby={};
         tracker={};
+        cheatDnf=false;
         if (!net.online()) { feed={}; splits={}; }
         gate={}; grid={}; notice=nullptr; loadingWeapons=false;
         names={};
@@ -458,8 +471,9 @@ class Live : private RoomFiles
         if (route.school)
             for (int i=0;i<capacity;++i)
                 standings.schoolTest[i]=i==net.slot ? tracker.currentTest() : net.tracks[i].schoolTest;
+        const bool hadResults=feed.results;
         updateBoard(standings,splits,feed,now,control,net,lobby.participants(),local,
-            participating && !gate.failed,menu.selected.ringChallenge());
+            participating && !gate.failed,menu.selected.ringChallenge(),loadTimeout);
         tracker.trace(standings.diagnostic);
         if (inSeries())
         {
@@ -473,7 +487,13 @@ class Live : private RoomFiles
                 if (decision==RaceListReferee::Decision::Advance) advancePending=true;
             }
         }
-        else if (net.slot==0 && feed.results) finishPending=true;
+        else if (net.slot==0 && feed.results)
+        {
+            // Stop replaces the current snapshot with a new epoch. Give
+            // guests several 50 ms updates to see the last runner's time.
+            if (!hadResults) resultsAt=now;
+            if (standings.count==1 || now-resultsAt>=150) finishPending=true;
+        }
     }
     // Accept finishes only from the fixed roster, for this setup, revision,
     // race epoch and leg. The referee latches each seat once.
@@ -545,9 +565,10 @@ class Live : private RoomFiles
                     for (unsigned j=0;j<feed.lineCount;++j)
                     {
                         const auto& line=feed.lines[j];
-                        if (line.slot!=i || line.dnf) continue;
+                        if (line.slot!=i) continue;
                         char time[16]{};
-                        formatTime(line.time,time);
+                        if (line.dnf) strcpy_s(time,"DNF");
+                        else formatTime(line.time,time);
                         sprintf_s(row,"%s   %s",line.name,time);
                     }
                     continue;
@@ -556,9 +577,11 @@ class Live : private RoomFiles
                 for (unsigned j=0;j<standings.count;++j)
                 {
                     const auto& result=standings.rows[j];
-                    if (result.slot!=i || !FinishFeed::finished(standings,result)) continue;
+                    if (result.slot!=i) continue;
                     char time[16]{};
-                    formatTime(result.progress.split,time);
+                    if (result.progress.dnf) strcpy_s(time,"DNF");
+                    else if (FinishFeed::finished(standings,result)) formatTime(result.progress.split,time);
+                    else continue;
                     sprintf_s(row,"%s   %s",label,time);
                 }
             }
@@ -645,8 +668,7 @@ class Live : private RoomFiles
         // native race preparation have separate deadlines.
         DWORD prepared{};
     } launch;
-    // Until automatic launch exists the runner drives to the venue marker
-    // and picks the course, so preparation allows three minutes.
+    // Manual marker selection is still possible with RaceAutoLaunch=0.
     static constexpr DWORD loadTimeout=30000, preparationTimeout=180000;
     // A race list: one fixed set of runners and seat
     // identities for every leg. It survives releaseStart() and each leg's
@@ -676,7 +698,8 @@ class Live : private RoomFiles
     void beginSeries(BYTE mask,BYTE leg)
     {
         series={menu.selected,leg,mask};
-        referee.begin(mask,BYTE(menu.selected.legs()));
+        if (listSelected()) referee.begin(mask,BYTE(menu.selected.legs()));
+        else referee={};
         for (int i=0;i<capacity;++i)
             if (mask & (1<<i)) series.seats[i]=i==net.slot ? me : net.tracks[i].current.name;
     }
@@ -698,6 +721,8 @@ class Live : private RoomFiles
     void releaseStart()
     {
         retryRound=0;
+        cheatDnf=false;
+        startingCheats=-1;
         grid={};
         gate={};
         loadingWeapons=false;
@@ -718,6 +743,7 @@ class Live : private RoomFiles
             sprintf_s(summary,"%.30s   %u/%u races   %.12s",message,count,unsigned(referee.legs()),time);
             message=summary;
         }
+        if (cheatDnf) message="DNF   Cheat used";
         releaseStart();
         launch={};
         series={};
@@ -756,7 +782,7 @@ class Live : private RoomFiles
     bool needsLoad(DWORD now,bool title) const
     {
         if (!menu.selected.first) return false;
-        if (menu.selected.newGame() || listSelected() || (!hostOnly && (title || !grid.held()))) return true;
+        if (menu.selected.newGame() || menu.selected.legs() || (!hostOnly && (title || !grid.held()))) return true;
         for (int i=1;i<capacity;++i)
         {
             const auto& peer=net.tracks[i];
@@ -785,7 +811,7 @@ class Live : private RoomFiles
         {
             if (clock.epoch!=launch.epoch || !launch.stopped)
             {
-                const bool complete=inSeries() && referee.leg()==referee.legs() && !referee.waiting();
+                const bool complete=inSeries() && listSelected() && referee.leg()==referee.legs() && !referee.waiting();
                 stopRun(now,complete ? "Race list over. See results." : "Race stopped. Free roam.");
                 lobbyRequested=lobbyRequested || complete;
                 launch.epoch=clock.epoch;
@@ -796,7 +822,7 @@ class Live : private RoomFiles
             // A late join or reassigned seat must never trigger a load. A
             // later leg of a race list loads only its original runners.
             const BYTE leg=net.tracks[0].leg;
-            const bool list=clock.segment.activity==Tournament;
+            const bool list=clock.segment.legs()!=0;
             const bool member=list && leg>1 ?
                 inSeries() && (series.runners & (1<<net.slot)) && (leg==series.leg || leg==series.leg+1) :
                 lobby.isReady() || (lobby.participants() & (1<<net.slot));
@@ -898,7 +924,7 @@ class Live : private RoomFiles
             if (!changed && mask && canLoad() && (retry || canLaunch(now)))
             {
                 beginLaunch(now,mask,0);
-                if (listSelected() && !(retry && inSeries())) beginSeries(mask,1);
+                if (menu.selected.legs() && !(retry && inSeries())) beginSeries(mask,1);
                 reset=true;
             }
             else if (!launch.mask) say(now,"Waiting for runners and the selected route.");
@@ -938,6 +964,9 @@ class Live : private RoomFiles
             presence,changed,net.publication.offer,launch.mask!=0,inSeries() ? series.runners : 0);
         if (host && launch.mask) launch.epoch=control.epoch;
         if (lobby.active()) launch={};
+        // Keep the native countdown synchronized through GO, then score
+        // a single named goal as a normal race win, without a list referee.
+        if (lobby.inRace() && series.active() && !listSelected()) series={};
         return control;
     }
     void signal(State& state) const
@@ -1253,6 +1282,7 @@ public:
         char message[48]{};
         sprintf_s(message,"%.30s. Free roam.",why);
         stopRun(now,message);
+        if (net.slot>0) launch.failed=true;
     }
     BYTE currentLeg() const { return inSeries() ? series.leg : 0; }
     // Races each seat has finished in the current list, the current one
@@ -1337,6 +1367,7 @@ public:
             !readAt(0xB7CB49,0,userPause) || userPause) return;
         if (!canLoad() || !(launch.plan==menu.selected)) { loadFailed(now); return; }
         launch.dispatched=false;
+        sampleCheats(true);
         grid.hold(now,menu.selected);
     }
     bool expectsLoad() const
@@ -1349,7 +1380,10 @@ public:
         if (retryRound)
         {
             if (matched && expectsLoad() && lobby.resumeRunner(retryRound,net.slot))
+            {
+                sampleCheats(true); // Reload the baseline, retain any DNF.
                 tracker.retry(DWORD(lobby.elapsedAt(now)));
+            }
             else
             {
                 gate={};
@@ -1366,7 +1400,11 @@ public:
         }
         launch.dispatched=false;
         if (!expectsLoad()) return;
-        if (matched) grid.begin(now,menu.selected);
+        if (matched)
+        {
+            sampleCheats(true);
+            grid.begin(now,menu.selected);
+        }
         else
         {
             notice="Load did not match the selected slot 8.";
@@ -1390,6 +1428,7 @@ public:
 
     const char* raceLabel() const
     {
+        if (cheatDnf && lobby.inRace()) return "DNF   Cheat used";
         if (notice) return notice;
         if (launch.mask && inSeries())
         {
@@ -1477,7 +1516,7 @@ public:
         c.preparing=launch.mask!=0;
         c.canStop=grid.held() || grid.pending() || c.preparing || (c.host && !launch.stopped && c.autoLoad && !mayLaunch);
         c.canStart=!c.preparing && (lobby.startable() || mayLaunch);
-        if (c.running && c.ready && !gate.failed && menu.selected.first)
+        if (c.running && c.ready && !gate.failed && !cheatDnf && menu.selected.first)
         {
             const Route route(menu.selected,inSeries() ? series.leg-1u : 0u);
             const auto p=tracker.current();
@@ -1519,26 +1558,28 @@ public:
         return net.online() && net.publication.installed && lobby.inRace() &&
             net.publication.replay.pose(DWORD(lobby.elapsedAt(now)),area,pose);
     }
-    // GTA skips Render2dStuff during a full camera fade. Keep the start
-    // handshake and the race clock on the simulation tick until GO, even
-    // if GTA never renders the world while we're holding the intro.
+    // GTA skips Render2dStuff during a full camera fade. The simulation
+    // tick must also carry mission passes and network updates after GO.
     bool newGameStarting() const
     {
         return menu.selected.newGame() && !hostOnly && (awaitingNewGame() || grid.held());
     }
-    bool needsIntroStep() const
+    bool needsFadeStep() const
     {
         if (newGameStarting()) return true;
         float fade{};
-        return menu.selected.newGame() && lobby.inRace() &&
+        return lobby.inRace() &&
             readAt(0xB6FC24,0,fade) && fade>=255.f;
     }
-    enum class Screen { Gameplay, Paused, GhostRun, Intro };
+    enum class Screen { Gameplay, Paused, GhostRun, Fade };
     template<class Calls=WeaponCalls,class Clipboard=invite::Clipboard,class Storage=LobbyStorage>
-    void introStep(HMODULE self,DWORD now,const Sample& viewer,uintptr_t entity,Overlay& overlay,const Replay& replay)
+    void fadeStep(HMODULE self,DWORD now,const Sample& viewer,uintptr_t entity,Overlay& overlay,const Replay& replay)
     {
         newGameFrame(now);
-        frame<Calls,Clipboard,Storage>(self,now,0,viewer,entity,overlay,replay,false,Screen::Intro);
+        // A cutscene can temporarily remove the vehicle. Keep sending the
+        // last valid pose while the mission script advances behind the fade.
+        if (entity && !validPose(encode(viewer))) entity=0;
+        frame<Calls,Clipboard,Storage>(self,now,0,viewer,entity,overlay,replay,false,Screen::Fade);
     }
     template<class Calls=WeaponCalls,class Clipboard=invite::Clipboard,class Storage=LobbyStorage>
     void frame(HMODULE self, DWORD now, unsigned pressed, const Sample& viewer, uintptr_t entity,
@@ -1614,7 +1655,7 @@ public:
             // require a new local Enter press after the new checkpoint was drawn.
             if (net.slot>0 && !(remote==menu.selected))
             {
-                pressed&=~unsigned(SegmentMenu::Apply|CmdPrepare);
+                pressed&=~unsigned(SegmentMenu::Apply|CmdPrepare|CmdReady);
                 net.transfer={};
             }
             menu.update(pressed,net.slot,lobby.active() || launch.mask,remote);
@@ -1736,14 +1777,21 @@ public:
             if (!paused) cache.beginLiveFrame();
             // Native replay frames keep the last live door, like the last live pose.
             if (!native) viewerDoor=viewer.area ? doorOf(entity) : 0;
+            // Opening pause still withdraws a gameplay vote. A guest who
+            // explicitly clicks Ready here can accept a fresh load, just
+            // like a title-screen guest. Never count pause as a loaded world.
+            const bool pausedGuest=paused && net.slot>0 && !lobby.active() && !launch.mask &&
+                (pauseVote || (screen==Screen::GhostRun && (pressed&CmdReady))) &&
+                (!menu.selected.first || canLoad());
             const bool eligible=!editingSetup && !dropped && !menu.mismatch && !needsApproval() &&
                 (hostOnly ? (!menu.selected.first || menu.confirmed) && !net.clockSkew(now) :
-                 hooksReady && !native && (!menu.selected.first || grid.held() || (net.slot>0 && canLoad())));
+                 hooksReady && (pausedGuest || (!native && (!menu.selected.first || grid.held() || (net.slot>0 && canLoad())))));
             const bool counting=lobby.active() && !lobby.inRace();
             const bool manual=(pressed&CmdFinish)!=0;
             const auto presence=hostOnly ? Presence::Organizer : paused && (!lobby.inRace() || finishPending || (pressed&(CmdReset|CmdStop))) ? Presence::Title :
                 grid.pending() && !lobby.active() ? Presence::Loading : Presence::World;
             auto control=raceTick(now,pressed,presence,eligible,changed,paused);
+            pauseVote=pausedGuest && control.ready;
             mayLaunch=canLaunch(now);
             const bool transition=control.phase==Phase::Returning || (!net.slot && (pressed&(CmdStart|CmdReset|CmdStop)));
             if (counting && !lobby.active() && !launch.mask && !notice)
@@ -1759,8 +1807,15 @@ public:
             const bool participating=control.ready && (mask & (1<<net.slot));
             gate.update(now,control.epoch,elapsed,participating,
                 control.ready!=0,!needsApproval(),menu.selected,!native,applyConditions<Calls>);
-            const auto local=tracker.tick(now,control.epoch,menu.selected,route,elapsed,
-                participating && !gate.failed,native,manual);
+            // Check before scoring so a cheat and a finish in the same
+            // frame cannot earn a time. Leave an earned finish alone.
+            const auto prior=tracker.current();
+            const bool scoring=participating && !gate.failed && lobby.inRace() && route.count;
+            if (scoring && !cheatDnf && !prior.manual && (!route.autoFinish || prior.completed<route.count))
+                sampleCheats();
+            auto local=tracker.tick(now,control.epoch,menu.selected,route,elapsed,
+                participating && !gate.failed && !cheatDnf,native && screen!=Screen::Fade,manual);
+            if (scoring && cheatDnf) local.dnf=1;
             updateStandings(now,control,shown,route,local,participating);
             if (net.due(now) || transition || finishPending)
             {
@@ -1794,7 +1849,7 @@ public:
                 auto& peer=net.tracks[i];
                 if (!peer.active(now)) continue;
                 ++online;
-                if (paused || screen==Screen::Intro || peer.current.presence!=Presence::World || peer.current.signal==RunSignal::Retrying) continue;
+                if (paused || screen==Screen::Fade || peer.current.presence!=Presence::World || peer.current.signal==RunSignal::Retrying) continue;
                 if (!sameRoom(viewer.area,viewerDoor,peer.current.actor.area,peer.current.door)) continue;
                 // Keep arrows independent of the overlay, but hide them in native replays.
                 if (!native) markers.add(peer.pose(now),i);

@@ -45,7 +45,7 @@ public:
 
     static bool finished(const Board& b,const typename Board::Row& row)
     {
-        return !row.offline && row.progress.completed==b.route.count &&
+        return !row.offline && !row.progress.dnf && row.progress.completed==b.route.count &&
             (b.route.autoFinish || row.progress.manual);
     }
     bool bannerVisible(DWORD now) const { return banner && now-bannerAt<bannerMs; }
@@ -59,12 +59,12 @@ public:
         fresh=true;
     }
 
-    void update(DWORD now,Board& b,DWORD id)
+    void update(DWORD now,Board& b,DWORD id,BYTE pending=0)
     {
         if (!b.count || !b.route.count) return;
         begin(id);
         // A runner can leave or reload after crossing the line. Keep the
-        // first finish seen for that seat, including its original name.
+        // first finish or explicit DNF for that seat, including its name.
         for (unsigned i=0;i<b.count;++i)
         {
             auto& row=b.rows[i];
@@ -72,7 +72,7 @@ public:
             if (unsigned(slot)>=8) continue;
             if (seen&(1u<<slot))
             {
-                row.progress=finishes[slot];
+                row.progress=outcomes[slot];
                 row.offline=false;
             }
             else if (!row.offline) roster[slot]=b.names[slot];
@@ -85,7 +85,21 @@ public:
         for (unsigned i=0;i<b.count;++i)
         {
             const auto& row=b.rows[i];
-            if (row.offline) { ++out; continue; }
+            if (row.progress.dnf)
+            {
+                if (unsigned(row.slot)<8)
+                {
+                    seen|=1u<<row.slot;
+                    outcomes[row.slot]=row.progress;
+                }
+                ++out;
+                continue;
+            }
+            if (row.offline)
+            {
+                if (unsigned(row.slot)>=8 || !(pending&(1u<<row.slot))) ++out;
+                continue;
+            }
             if (!finished(b,row)) continue;
             if (!done || row.progress.split<best) best=row.progress.split;
             ++done;
@@ -95,7 +109,7 @@ public:
                 sprintf_s(bannerPlace,"%s of %u%s",ordinal(done),b.count,row.progress.manual ? "   manual" : "");
             if (seen&(1u<<slot)) continue;
             seen|=1u<<slot;
-            finishes[slot]=row.progress;
+            outcomes[slot]=row.progress;
             if (fresh) continue;
             char time[16]{};
             formatTime(row.progress.split,time);
@@ -117,7 +131,7 @@ public:
             }
         }
         fresh=false;
-        if (!done || done+out!=b.count || (results && seen==previous)) return;
+        if (!seen || done+out!=b.count || (results && seen==previous)) return;
         // Everyone is done or out: keep the final table.
         lineCount=0;
         for (unsigned i=0;i<b.count && i<8;++i)
@@ -148,7 +162,7 @@ public:
 private:
     DWORD epoch{};
     unsigned seen{};
-    Progress finishes[8]{};
+    Progress outcomes[8]{};
     RunnerNames roster{};
     bool fresh{};
     void push(DWORD now,const char* name,unsigned place,const char* time)

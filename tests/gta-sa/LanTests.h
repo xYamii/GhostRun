@@ -264,6 +264,16 @@ inline void testRaceListStarts()
     bad=h;
     bad.progress.reserved[1]=1;
     assert(!valid(bad));
+    bad=h;
+    bad.progress.dnf=1;
+    assert(!valid(bad)); // No runner vote.
+    bad.control.ready=1;
+    assert(valid(bad));
+    bad.progress.completed=1;
+    assert(!valid(bad));
+    bad.progress.completed=0;
+    bad.progress.dnf=2;
+    assert(!valid(bad));
     // A school test must belong to the host's route. Guests send no
     // segment, so check the range here and the specific route at display.
     State school=h;

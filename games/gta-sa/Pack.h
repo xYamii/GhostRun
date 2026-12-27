@@ -82,6 +82,20 @@ inline saves::Result prepareBuiltin(const wchar_t* path,const Segment& plan,shar
     return saves::Result::Loaded;
 }
 
+// Only automatically share verified practice starts. In particular, the
+// NMG replacement used the same entry names as the original race saves.
+inline Practice practiceEntryType(const Record& entry)
+{
+    char hex[65]{};
+    saves::hexDigest(entry.hash,hex);
+    if (entry.hash==raceStartHash) return Practice::Race;
+    if (!strcmp(hex,"07a885c1a206bda9a16f19682286fa38fe41e6d158d5b8790ac018bee56e85cd")) return Practice::Chiliad;
+    if (!strcmp(hex,"41c7bdaf4a23e5e263f8de4c5af703c234c319fbc98ad80b46ddd2d75996020c") ||
+        !strcmp(hex,"b7408d2e7ac03188b4eb14d7ffe229476639f07e6147f114a9beae6cf31bde0d")) return Practice::BMX;
+    if (!strcmp(hex,"1583e923d0461dbb386bf794fb8cca81745572bbf4e9232c756246cb74d641a2") ||
+        !strcmp(hex,"a82c6c8c809d8cdec0d37b5a3c39569bb6c6c736207cdf8e0549439dd7518ff8")) return Practice::NRG;
+    return Practice::None;
+}
 inline void append(PackList& list,const std::wstring& path)
 {
     Reader reader;
@@ -98,9 +112,12 @@ inline void append(PackList& list,const std::wstring& path)
     {
         const auto& entry=reader.records[i];
         PackItem item{path,reader.header.indexHash,i};
+        if (!_wcsicmp(path.c_str()+start,L"RaceStarts.grpack"))
+            item.practice=practiceEntryType(entry);
         item.native=entry.native!=0;
         item.reference=entry.reference!=0;
-        sprintf_s(item.label,"%.10s / %lu %.19s%s%s",title.c_str(),i+1,entry.name,
+        sprintf_s(item.label,"%.10s / %lu %.19s%s%s",title.c_str(),i+1,
+            item.practice==Practice::Race ? "Street and air" : entry.name,
             item.native ? " +REP" : "",item.reference ? " +GRR" : "");
         list.push_back(std::move(item));
     }

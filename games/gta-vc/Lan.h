@@ -84,7 +84,7 @@ inline bool valid(const State& s)
         (c.segment.newGame() && (c.files.length || c.request)) ||
         (c.segment.source==packSource && !c.files.length))
         return false;
-    if (!s.progress.valid()) return false;
+    if (!s.progress.valid() || s.progress.dnf) return false;
     // A name is empty or cleanName text followed only by NUL padding.
     const size_t nameEnd=strnlen(s.name.data(),s.name.size());
     RunnerName clean{};

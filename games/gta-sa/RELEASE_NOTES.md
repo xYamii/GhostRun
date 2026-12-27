@@ -1,3 +1,22 @@
+# GhostRunSA 0.0.14-alfa | Race starts, Chiliad and multiplayer results
+
+**Protocol 32 | GTA San Andreas 1.0 US | Win32**
+
+Hosts and offline players need the updated `RaceStarts.grpack`.
+All runners and hosts need the same updated ASI.
+
+- Entering a built-in GTA cheat during a run gives that runner a DNF
+  for the segment or current tournament leg. Other runners keep their times.
+- Street and air races, tournaments and bike challenges now select their
+  practice starts automatically from V1. Race and Chiliad starts use
+  the original 0.0.11-alfa saves.
+- Named street and air races in **Races and schools** launch the selected
+  course from **Street and air** before the shared countdown.
+- Guests can choose **Ready** from the pause menu after each segment syncs.
+- Mission tracking continues during black camera fades, including the end
+  of **Wu Zi Mu**. Brief gaps in runner updates no longer turn a later
+  finish into a DNF.
+
 # GhostRunSA 0.0.13-alfa | DLC Missions, Big Smoke and school starts
 
 **Protocol 32 | GTA San Andreas 1.0 US | Win32**

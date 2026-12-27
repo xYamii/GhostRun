@@ -114,6 +114,58 @@ void testRace()
     board={};
     updateBoard(board,splits,results,3102,go,host,go.runners,{100,2},true);
     assert(results.results && results.lines[0].time==100 && results.lines[0].place==1);
+
+    // A temporary absence hides the remote pose without sealing a DNF.
+    // A real disconnect or explicit withdrawal must still end the race.
+    MapRace::State peer{};
+    peer.control=go;
+    peer.control.runners=0;
+    peer.control.elapsed=0;
+    peer.control.phase=Phase::Lobby;
+    peer.control.segment=0;
+    auto score=[&](DWORD now) {
+        board={};
+        updateBoard(board,splits,results,now,go,host,3,{100,2},true,false,30000);
+    };
+    for (bool withdraw:{false,true})
+    {
+        ++go.epoch;
+        peer.control.epoch=go.epoch;
+        peer.control.ready=1;
+        host.tracks[1].update(peer,1,4000);
+        score(4000+timeout);
+        assert(!results.results && board.rows[1].offline);
+        if (withdraw)
+        {
+            peer.control.ready=0;
+            host.tracks[1].update(peer,2,7000);
+            score(7000);
+        }
+        else
+        {
+            score(33999);
+            assert(!results.results);
+            score(34000);
+        }
+        assert(results.results && results.lineCount==2 && results.lines[1].dnf);
+    }
+
+    // An explicit DNF ends a solo race and survives later snapshots.
+    // A new round can score again and keeps its first finish.
+    Board::Progress dnf{};
+    dnf.dnf=1;
+    for (bool disqualified:{true,false})
+    {
+        ++go.epoch;
+        const Board::Progress finish{100,2};
+        for (bool first:{true,false})
+        {
+            board={};
+            updateBoard(board,splits,results,35000,go,host,1,first==disqualified ? dnf : finish,true);
+            assert(results.results && results.lineCount==1 && results.lines[0].dnf==disqualified);
+            assert(bool(board.rows[0].progress.dnf)==disqualified && results.lines[0].time==(disqualified ? 0u : 100u));
+        }
+    }
 }
 
 void testNetwork()

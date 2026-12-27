@@ -16,7 +16,7 @@ public:
     static constexpr int seats=lan::capacity;
     enum class Decision { None, Advance, Complete };
 private:
-    BYTE runners_{}, legs_{}, leg_{}, finished_{};
+    BYTE runners_{}, legs_{}, leg_{}, finished_{}, dnf_{};
     DWORD epoch_{};
     bool sealed_{}, decided_{};
     // Each runner's first accepted time per leg, + 1. Zero for none.
@@ -32,7 +32,7 @@ public:
     int waiting() const
     {
         int n=0;
-        for (int i=0;i<seats;++i) n+=(runners_ & ~finished_ & (1<<i))!=0;
+        for (int i=0;i<seats;++i) n+=(runners_ & ~(finished_|dnf_) & (1<<i))!=0;
         return n;
     }
     // Zero for none, else the accepted time in ms + 1.
@@ -64,25 +64,30 @@ public:
     {
         if (!active() || leg!=leg_ || !epoch || epoch==epoch_ || sealed_) return;
         epoch_=epoch;
-        finished_=0;
+        finished_=dnf_=0;
         std::fill(std::begin(times_[leg_-1]),std::end(times_[leg_-1]),0);
     }
-    // A timed finish: from a runner of the fixed roster, for this leg and
-    // its race epoch, completing the one-step route without manual finish.
+    // A timed finish or explicit DNF from this leg's fixed roster.
     // Latched once per seat; duplicates and replays change nothing.
     bool accept(int slot,DWORD epoch,BYTE leg,const RaceProgress<maxProgress>& p,unsigned steps)
     {
         if (!active() || sealed_ || unsigned(slot)>=unsigned(seats) || !(runners_ & (1<<slot)) ||
             !epoch || epoch!=epoch_ || leg!=leg_ || !p.valid() || p.manual || !steps ||
-            p.completed<steps || (finished_ & (1<<slot))) return false;
+            ((finished_|dnf_) & (1<<slot))) return false;
+        if (p.dnf)
+        {
+            dnf_|=BYTE(1<<slot);
+            return true;
+        }
+        if (p.completed<steps) return false;
         finished_|=BYTE(1<<slot);
         times_[leg_-1][slot]=p.split+1;
         return true;
     }
-    // Once the whole roster finished, seal the leg exactly once.
+    // Once every runner has an outcome, seal the leg exactly once.
     Decision decide()
     {
-        if (!active() || decided_ || !runners_ || finished_!=runners_) return Decision::None;
+        if (!active() || decided_ || !runners_ || waiting()) return Decision::None;
         sealed_=decided_=true;
         return leg_>=legs_ ? Decision::Complete : Decision::Advance;
     }
@@ -91,7 +96,7 @@ public:
     {
         if (!sealed_ || leg_>=legs_) return false;
         ++leg_;
-        finished_=0;
+        finished_=dnf_=0;
         epoch_=0;
         sealed_=decided_=false;
         return true;
@@ -101,7 +106,7 @@ public:
     {
         if (!active() || leg<=leg_ || leg>legs_) return;
         leg_=leg;
-        finished_=0;
+        finished_=dnf_=0;
         epoch_=0;
         sealed_=decided_=false;
     }

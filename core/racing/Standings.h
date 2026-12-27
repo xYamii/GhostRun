@@ -11,12 +11,13 @@ struct RaceProgress
     DWORD split{};
     BYTE completed{}, active{};
     WORD failures{};
-    BYTE manual{}, reserved[3]{};
+    BYTE manual{}, reserved[2]{}, dnf{};
     bool valid() const
     {
         return completed<=MaxSteps && active<=1 && split<=86400000 &&
             (completed || !split || manual) && manual<=1 && !(manual && active) &&
-            !reserved[0] && !reserved[1] && !reserved[2];
+            !reserved[0] && !reserved[1] &&
+            (!dnf || (dnf==1 && !completed && !active && !split && !manual && !failures));
     }
 };
 
@@ -92,6 +93,7 @@ struct Standings
     void rank()
     {
         std::sort(rows,rows+count,[this](const Row& a,const Row& b) {
+            if (a.progress.dnf!=b.progress.dnf) return !a.progress.dnf;
             if (a.offline!=b.offline) return !a.offline;
             if (a.progress.completed!=b.progress.completed)
                 return a.progress.completed>b.progress.completed;

@@ -469,7 +469,8 @@ public:
                 const DWORD ink=row.offline ? muted : row.slot==board->local ? mint : white;
                 char task[96]{}, split[32]{};
                 const char* who=whos[i];
-                if (row.offline) strcpy_s(task,"Offline");
+                if (row.progress.dnf) strcpy_s(task,"DNF");
+                else if (row.offline) strcpy_s(task,"Offline");
                 else if (p.manual) strcpy_s(task,"Manual finish");
                 else if (p.completed==board->route.count)
                     strcpy_s(task,board->route.autoFinish ? "Finished" : "Finish now in F6");

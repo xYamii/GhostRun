@@ -4,7 +4,7 @@ GhostRun brings synchronized races, live ghosts and split comparisons to
 single-player games. **San Andreas 1.0 US** is the first playable integration.
 **Vice City** (Japanese executable) is an early alpha.
 
-[GhostRunSA player guide](games/gta-sa/README.md) | [GhostRunVC player guide](games/gta-vc/README.md) | [0.0.13-alfa release notes](games/gta-sa/RELEASE_NOTES.md) | [Adding a game](core/README.md)
+[GhostRunSA player guide](games/gta-sa/README.md) | [GhostRunVC player guide](games/gta-vc/README.md) | [0.0.14-alfa release notes](games/gta-sa/RELEASE_NOTES.md) | [Adding a game](core/README.md)
 
 ## Build
 
@@ -36,8 +36,9 @@ python tests/run.py --vc --vc-exe path\to\gta-vc.exe
 This runs the core and Vice City tests. The optional `--vc-exe` also checks every
 hook address against the Japanese executable.
 
-For the full suite, put the released `V1.grpack` and `SideMissions.grpack`
-in `build/`. With the NMG saves in `games/gta-sa/nmg save`, you can also
+For the full suite, put the released `V1.grpack`, `SideMissions.grpack` and
+`RaceStarts.grpack` in `build/`. Use the practice pack from 0.0.11-alfa or
+the restored release. With the NMG saves in `games/gta-sa/nmg save`, you can also
 build them after compiling GhostRunPack with `python catalogue.py --pack build/V1.grpack`
 and `python catalogue.py --side --pack build/SideMissions.grpack`.
 Keep personal INIs and room codes out of the build directory.
