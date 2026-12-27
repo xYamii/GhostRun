@@ -22,7 +22,7 @@ namespace
 {
 constexpr uintptr_t render2D = 0x53E230;
 constexpr uintptr_t hudAfterFade = 0x58D490;
-bool afterFadeHook{},introStepped{};
+bool afterFadeHook{},fadeStepped{};
 ghost::Replay replay;
 ghost::lan::Live lanGame;
 // The live shortcut menu also serves as a fallback on modified GTA menus.
@@ -90,7 +90,7 @@ const auto gameRead=reinterpret_cast<ReadFileFn>(0x538950);
 void __cdecl restartTimer()
 {
     // Both New Game and Load Game pass here before GenericLoad.
-    introStepped=freezeFrame=awaitingNativeLoad=false;
+    fadeStepped=freezeFrame=awaitingNativeLoad=false;
     pauseMenu.show(ghost::PauseMenu::Closed);
     ui.close();
     lanGame.restarting();
@@ -149,21 +149,22 @@ void __cdecl processGame()
     });
     // Do not wait for Render2dStuff. A frozen black camera would prevent
     // that callback, which in turn would prevent the countdown releasing it.
-    introStepped=false;
+    fadeStepped=false;
     const bool paused=*reinterpret_cast<volatile BYTE*>(0xB7CB49)!=0;
     // Sample the mission's first WAIT even on a fully faded frame.
     if (!paused && !freezeFrame && !*reinterpret_cast<volatile BYTE*>(0xBA67A4) &&
         !*reinterpret_cast<volatile BYTE*>(0xA43088)) lanGame.prepareChiliad();
     if (!pauseHooks && paused) lanGame.pausedFrame(GetTickCount());
-    if (!paused && !*reinterpret_cast<volatile BYTE*>(0xBA67A4) && lanGame.needsIntroStep())
+    if (!paused && !*reinterpret_cast<volatile BYTE*>(0xBA67A4) && lanGame.needsFadeStep())
     {
         ghost::Sample player{};
         uintptr_t entity{};
         BYTE mode{};
-        if (ghost::readAt(0xA43088,0,mode) && !mode && ghost::sample(0xB7CD98,player,&entity))
+        if (ghost::readAt(0xA43088,0,mode) && !mode &&
+            (ghost::sample(0xB7CD98,player,&entity) || !lanGame.newGameStarting()))
         {
-            lanGame.introStep(moduleHandle,GetTickCount(),player,entity,overlay,replay);
-            introStepped=true;
+            lanGame.fadeStep(moduleHandle,GetTickCount(),player,entity,overlay,replay);
+            fadeStepped=true;
         }
     }
 }
@@ -354,7 +355,7 @@ void __cdecl drawFrame()
 {
     reinterpret_cast<void(__cdecl*)()>(render2D)();
     readFlags();
-    if (introStepped)
+    if (fadeStepped)
     {
         if (!afterFadeHook) drawNewGameStart();
         return;

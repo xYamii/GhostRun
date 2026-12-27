@@ -224,17 +224,26 @@ GTA keeps its native F3 replay control.
 | F9 | Ready or unready during gameplay |
 | F10 | Start solo, or start a multiplayer countdown when all runners are ready |
 
-Pausing before GO withdraws a runner's ready vote. Return to gameplay
-and press F9 again. A verified start position stays held while the pause
+Pausing before GO withdraws a gameplay vote. Once the segment has synced,
+guests can select **Esc > GhostRun > Ready** without returning to free roam.
+Sharing another segment clears the vote. A verified start position stays held while the pause
 menu is responsive. Opening the pause menu after GO keeps the clock running.
 
 When you finish a race a banner shows your time and place. Other
 runners' finishes appear as short notices at the top. When every
 runner has finished or dropped out, a results table shows place, time
 and gap to the winner. A finish your PC received stays on the board if
-the runner leaves. A runner who drops out before finishing appears as DNF.
-A late finish can correct a DNF without reopening a dismissed table.
+the runner leaves. A runner can appear offline after two seconds without
+updates. GhostRun waits up to 30 seconds from their last update before
+counting a lost connection as DNF. Withdrawing from the run takes effect
+immediately. Mission tracking continues during full camera fades.
 F6 closes the table. Use **Show results** until the next GO or a new connection.
+
+If GTA accepts a built-in cheat code after the segment loads and before
+you finish, you get a DNF. Other runners keep racing. Reloading the save
+during that run keeps the DNF. In a tournament this applies to the current
+leg. Cheat counts already in the save and codes entered in free roam
+do not count against a new run. All players need the updated ASI.
 
 ## Ghosts and rooms
 
@@ -358,7 +367,8 @@ validates and relays snapshots. Participants can misrepresent their own
 state and the host controls relayed data. Freshness uses timestamps with
 a ten-second window and a per-runner high-water mark that survives
 reconnects until GTA closes. Restarting GTA clears that history.
-This prototype has no anti-cheat or matchmaking. Never port-forward the
+The cheat check relies on each player's game reporting its own counter.
+It cannot detect external trainers or a modified client. Never port-forward the
 host's UDP port. For players on different networks use the relay below.
 
 ## Internet rooms through a relay (prototype)
@@ -540,21 +550,26 @@ GhostRunPack.exe --check "My route.grpack"
 
 ### RaceStarts practice pack
 
-Copy `RaceStarts.grpack` from the full ZIP next to `GhostRunSA.asi`.
-In **Segment setup**, press Left on **Save** from V1 to browse the entries.
-Only the host needs the pack for a shared start.
+Copy the updated `RaceStarts.grpack` from the full ZIP next to `GhostRunSA.asi`.
+Starting from V1, choose a race or challenge in **Segment setup**. The **Save**
+row follows the goal. Choose **Share pack entry** or **Share segment**.
+Only the host needs the pack. Personal slots and custom packs keep their
+own starting positions. To browse packs manually, press Left from V1.
 
-- **Air races** unlocks the race markers at Verdant
-  Meadows. Tournament auto-launch moves CJ to the selected venue.
-- **Chiliad Challenge** starts near the summit bike at 09:27 with full
+- **Street and air** unlocks all four tournament markers. Choose a named
+  street or air race under **Races and schools** and start the run.
+  GhostRun moves CJ to the venue and selects the course. The shared
+  countdown waits for every runner to reach the starting grid. **Any race
+  win** leaves the course choice to you.
+- **Chiliad Challenge** starts near the summit bike at 07:29 with full
   cycling skill and no downhill wins.
 - **BMX Challenge** starts beside the Glen Park skate park BMX with
   full cycling skill.
 - **NRG-500 Challenge** starts by the motorcycle at the Easter Basin
   dry dock with full motorcycle skill.
 
-For the three bike entries, select **Route > Challenges**, set **Goal**
-to match the save and choose **Share save**. Use **Chiliad (custom)**
+For the three bike entries, select **Route > Challenges** and set **Goal**.
+Use **Chiliad (custom)**
 to choose the downhill courses.
 
 ## Use your own starting save
@@ -714,7 +729,7 @@ in-game testing.
 Use the same protocol 32 build on all PCs. In **Segment setup**, choose
 **Route > Challenges** and set **Goal**. Challenges require a save. Use
 the [RaceStarts practice pack](#racestarts-practice-pack) or pick a save
-near the bike with the area unlocked, then select **Share save**.
+near the bike with the area unlocked, then share the segment.
 BMX needs 20% cycling skill.
 For Chiliad, use at least 40% cycling skill and get on the mountain bike
 at the summit between 07:00 and 18:00 in game.
@@ -907,7 +922,9 @@ If the limits are reached, remaining uncached poses use outlines.
 ## Build and test
 
 Run from the repository root in an x86 Native Tools Command Prompt for VS 2022.
-Use the release `V1.grpack` and `SideMissions.grpack` in `build/` or supply the original catalogue files.
+Put the released `V1.grpack`, `SideMissions.grpack` and `RaceStarts.grpack` in `build/`.
+The practice pack must contain the original tournament entry from 0.0.11-alfa
+or this restored release. You can also build V1 and SideMissions from the catalogue files.
 
 ```bat
 msbuild GhostRunSA.vcxproj /p:Configuration=Release /p:Platform=Win32
@@ -932,8 +949,9 @@ in DxWnd after changing the game integration.
 To hand a build to another PC, run `python package.py` after building
 and creating both built-in packs in `build/`. It checks the index, save and replay
 hashes against the catalogues in games/gta-sa and writes `dist/GhostRunSA-p<protocol>-<hash>` plus a
-ZIP. The full build generates `RaceStarts.grpack` from V1 checkpoint 59
-and includes all three packs. To rebuild just the practice pack, run
+ZIP. The full build verifies the original race start, restores Chiliad from
+the same checkpoint and uses NMG checkpoint 59 for BMX and NRG-500.
+To rebuild just the practice pack, run
 `python -m tools.satrace.practice_pack` with no existing `dist/RaceStarts.grpack`.
 Use `--no-pack` to omit all three packs. Both ZIPs include the
 ASI, GhostRunPack.exe, SHA256SUMS.txt, key-free example INIs, README.md and INSTALL.txt.

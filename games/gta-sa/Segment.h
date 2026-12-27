@@ -171,6 +171,16 @@ inline const char* raceGoalName(BYTE goal)
     return event ? event->title : "Any race win";
 }
 
+// Story rematches leave gaps in the native course IDs. The goal row
+// number is not the course to select in GTA's tournament menu.
+inline int raceGoalCourse(BYTE goal)
+{
+    const auto* event=raceEvent(goal);
+    if (!event) return -1;
+    const int id=int(event->flag)-2300;
+    return tournament::course(id) ? id : -1;
+}
+
 // US main.scm stores the highest unlocked course separately from the one
 // selected on the TV. Left/right variants share a test and a single split.
 struct SchoolTest { BYTE id; const char* title; };
@@ -267,6 +277,9 @@ inline constexpr const V1Replay* v1Replay(int number)
 // Only this marker and the selected save's hash travel in a Segment.
 // Pack filenames and entry numbers are local to the person choosing them.
 constexpr BYTE packSource=255;
+inline constexpr SaveHash raceStartHash{
+    0x6f,0x86,0xcd,0xe4,0x58,0xcc,0xf5,0x40,0x81,0x82,0xc1,0xbb,0x32,0xda,0xd9,0x6d,
+    0x14,0x43,0x01,0x44,0x76,0x4f,0x20,0x6e,0x43,0xf5,0x60,0xfa,0xac,0x01,0xe0,0x8f};
 struct Segment
 {
     BYTE first{}, last{}, satchel{}, activity{};
@@ -370,9 +383,18 @@ struct Segment
         if (activity) return {};
         return order.count ? order : StoryOrder::range(first,last);
     }
-    // Tournament legs. Each entry is a native course ID 0-24.
-    unsigned legs() const { return activity==Tournament ? order.count : 0; }
-    int leg(unsigned i) const { return i<legs() ? order.ids[i]-1 : -1; }
+    // Both peers can identify the shared practice save without a local
+    // pack. Named goals borrow one native grid but keep their win condition.
+    int namedCourse() const
+    {
+        return activity==RaceWin && source==packSource && hash==raceStartHash ? raceGoalCourse(last) : -1;
+    }
+    unsigned legs() const { return activity==Tournament ? order.count : unsigned(namedCourse()>=0); }
+    int leg(unsigned i) const
+    {
+        if (activity==Tournament) return i<order.count ? order.ids[i]-1 : -1;
+        return i==0 ? namedCourse() : -1;
+    }
     static StoryOrder playlist(std::initializer_list<int> ids)
     {
         StoryOrder list;
@@ -702,6 +724,7 @@ inline Result stageLocal(Segment& plan,bool guest,Transfer& transfer)
 }
 }
 
+enum class Practice { None, Race, Chiliad, BMX, NRG };
 struct PackItem
 {
     std::wstring path;
@@ -709,6 +732,7 @@ struct PackItem
     DWORD index{};
     char label[48]{};
     bool native{},reference{};
+    Practice practice{};
 };
 using PackList=std::vector<PackItem>;
 
@@ -727,7 +751,33 @@ struct SegmentMenu
     const char* packLabel() const
     {
         const auto* item=packed();
-        return guest ? "Host pack" : item ? item->label : "Pack missing or changed";
+        return guest ? "Host pack" : item ? item->label :
+            practiceStart()!=Practice::None ? "Check RaceStarts.grpack" : "Pack missing or changed";
+    }
+    Practice practiceStart() const
+    {
+        if (draft.activity==Challenges)
+            return draft.last==challenge::BMX ? Practice::BMX :
+                draft.last==challenge::NRG ? Practice::NRG : Practice::Chiliad;
+        if (draft.activity==Tournament) return Practice::Race;
+        if (draft.activity==RaceWin && (draft.last==1 || raceGoalCourse(draft.last)>=0)) return Practice::Race;
+        return Practice::None;
+    }
+    void choosePractice()
+    {
+        // Follow goal changes only for the built-in starts and RaceStarts.
+        // Personal slots and unrelated packs are explicit host choices.
+        if (!packs || (draft.source && draft.source!=packSource)) return;
+        const auto* current=packed();
+        if (current && current->practice==Practice::None) return;
+        const auto wanted=practiceStart();
+        if (wanted==Practice::None && !draft.source) return;
+        choice=-1;
+        draft.hash={};
+        draft.source=wanted==Practice::None ? 0 : packSource;
+        if (!draft.source) return;
+        for (size_t i=0;i<packs->size();++i)
+            if ((*packs)[i].practice==wanted) { choice=int(i); break; }
     }
     saves::Result result{};
     bool visible{}, guest{}, locked{}, online{}, mismatch{};
@@ -775,6 +825,7 @@ struct SegmentMenu
         if (guest || locked || !draft.activity || skipped(2)) return;
         draft.last=BYTE(std::clamp(number,1,int(goals[draft.activity].maximum)));
         if (const auto* start=draft.school()) draft.first=start->base;
+        choosePractice();
         if (draft.activity==Challenges)
         {
             if (!draft.customChiliad()) draft.order={};
@@ -1039,6 +1090,7 @@ struct SegmentMenu
             }
             draft.activity=id;
             if (id==Tournament) draft.order=Segment::playlist({1});
+            choosePractice();
         }
         else
         {
@@ -1096,7 +1148,9 @@ struct SegmentMenu
         switch (result)
         {
         case saves::Result::Loaded: return "Slot 8 ready. Use GTA's Load Game menu.";
-        case saves::Result::Missing: return draft.source==packSource ? "Pack changed. Reopen setup and select again." :
+        case saves::Result::Missing: return draft.source==packSource && !packed() && practiceStart()!=Practice::None ?
+            "Install the updated RaceStarts.grpack or select another save." :
+            draft.source==packSource ? "Pack changed. Reopen setup and select again." :
             sideMission(draft.first) ? "SideMissions.grpack missing beside the plugin." : "V1.grpack missing beside the plugin.";
         case saves::Result::Unavailable: return "Save unavailable. Check the segment and retry.";
         case saves::Result::Corrupt: return draft.source==packSource ? "Invalid pack entry. Rebuild the pack." :

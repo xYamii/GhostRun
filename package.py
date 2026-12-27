@@ -65,7 +65,7 @@ Slot=1
 
 def install_text(release, proto, asi_hash, with_pack):
     pack_line = ("Copy V1.grpack, SideMissions.grpack and RaceStarts.grpack beside the ASI.\n"
-                 "   For air races, Chiliad, BMX or NRG-500, press Left from V1 on the Save row."
+                 "   Replace the previous practice pack to restore race and Chiliad starts."
                  if with_pack else
                  "This ZIP omits all save packs. Guests receive the selected save from the host.")
     return f"""GhostRunSA {release}  p{proto}-{asi_hash[:8]}
@@ -107,8 +107,12 @@ Only join trusted rooms. Published files download automatically.
 For a New Game activity choose Segment setup > Route, adjust Goal with
 Left / Right (Shift for 10), then select Share route.
 For a save-based segment, select a save and route, then Share save.
-For Challenges, choose BMX, NRG-500 or Chiliad under Goal. Use a save
-near the bike. Get on after GO. Travel and retries count toward the time.
+From V1, street and air races, tournaments and Challenges automatically
+select the matching practice save. Choose Share pack entry.
+Named street and air races launch at the selected venue. The countdown
+waits for all runners to reach the starting grid.
+For Challenges, choose BMX, NRG-500 or Chiliad under Goal. Get on the
+bike after GO. Travel and retries count toward the time.
 For Chiliad (custom), open Courses to reorder races or select Race only this.
 Personal slots include your current replay.rep if present.
 The NMG V1.grpack from 0.0.12-alfa still works with this build.
@@ -132,7 +136,8 @@ as replay.rep.<hash>.grbak. Only play files from trusted hosts.
 The optional Ghost row is for recordings exported from the pause menu.
 Guests: wait for sync. A protected slot 8 must be backed up and freed
 before Retry download. Use Players to see the roster and ready marks.
-Choose Ready once synced. The host chooses Start race or presses F10.
+Choose Ready after each sync, including from Esc > GhostRun.
+The host chooses Start race or presses F10.
 GTA starts New Game or loads slot 8. The countdown waits for everyone.
 Back to main menu keeps the room connected.
 

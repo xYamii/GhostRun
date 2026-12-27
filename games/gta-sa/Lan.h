@@ -22,6 +22,10 @@ inline SetupId setupId(const Segment& plan)
     };
     static const uint64_t catalogue=[&] {
         uint64_t hash=14695981039346656037ULL;
+        // Older clients reject the explicit DNF byte. Require matching
+        // scoring rules before a segment can start.
+        constexpr BYTE cheatDnf=1;
+        append(hash,&cheatDnf,1);
         for (const auto& cp:checkpoints)
         {
             const BYTE key[]={BYTE(cp.satchel),BYTE(cp.number),BYTE(canonical(cp.number))};
@@ -70,6 +74,9 @@ inline SetupId setupId(const Segment& plan)
     }();
     uint64_t hash=catalogue;
     append(hash,&plan,sizeof(plan));
+    // A client that would start the timer at the airstrip cannot join
+    // a named race that waits for the native grid.
+    if (const int course=plan.namedCourse(); course>=0) append(hash,&course,sizeof(course));
     return {DWORD(hash),DWORD(hash>>32)};
 }
 
@@ -169,7 +176,8 @@ inline bool valid(const State& s)
         if (c.segment.first && (!school || test>school->count())) return false;
     }
     progress.reserved[0]=progress.reserved[1]=0;
-    if (!progress.valid() || leg>tournament::maxLegs || (leg && !c.epoch) ||
+    if (!progress.valid() || (progress.dnf && (!c.epoch || !c.ready || s.presence!=Presence::World)) ||
+        leg>tournament::maxLegs || (leg && !c.epoch) ||
         (c.segment.first && leg>c.segment.legs()))
         return false;
     // A name is empty or cleanName text followed only by NUL padding.

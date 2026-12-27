@@ -398,6 +398,17 @@ inline void testRaceListReferee()
     unsigned count{};
     assert(r.total(1,count)==1500+1500+1200 && count==3);
 
+    P dnf{};
+    dnf.dnf=1;
+    r.begin(0b11,2);
+    r.race(1,14);
+    assert(r.accept(1,14,1,dnf,1) && !r.accept(1,14,1,done,1));
+    assert(!r.time(1,1) && !r.finished() && r.waiting()==1 && r.decide()==D::None);
+    assert(r.accept(0,14,1,done,1) && r.decide()==D::Advance && r.next());
+    r.race(2,15);
+    assert(r.waiting()==2 && r.accept(1,15,2,done,1) && !r.accept(1,15,2,dnf,1));
+    assert(r.total(1,count)==1200 && count==1);
+
     // Stop keeps partial times and refuses later reports.
     r.begin(0b11,2);
     r.race(1,20);
@@ -415,8 +426,90 @@ inline void testRaceListReferee()
     puts("Race list advances once, seals legs and keeps times passed");
 }
 
+inline void testPracticeStarts()
+{
+    using namespace ghost;
+    using M=SegmentMenu;
+    M m;
+    m.update(M::Menu,0,false,{});
+    packs::refresh(nullptr,m);
+    auto check=[&](Practice wanted) {
+        assert(m.draft.valid() && m.packed() && m.packed()->practice==wanted);
+        auto plan=m.draft;
+        share::Publication files;
+        assert(packs::prepare(m.packed(),plan,files)==saves::Result::Loaded);
+        assert(files.data.size()==saves::size);
+        if (plan.activity==RaceWin)
+        {
+            assert(plan.legs()==unsigned(plan.last!=1) && plan.leg(1)==-1);
+            if (plan.last!=1)
+            {
+                const auto* course=tournament::course(plan.leg(0));
+                assert(course && course->legacy==plan.last-2);
+                assert(Route(plan).event==raceEvent(plan.last));
+                plan.source=5;
+                assert(!plan.legs());
+                plan.source=packSource;
+                plan.hash[0]^=1;
+                assert(!plan.legs());
+            }
+        }
+        auto global=[&](int n) {
+            int value{};
+            memcpy(&value,files.data.data()+326+4*n,sizeof(value));
+            return value;
+        };
+        if (wanted==Practice::Race) assert(global(1398)==1 && !global(409));
+        if (wanted==Practice::Chiliad) assert(global(1799)==1 && !global(1398));
+    };
+    tournamentsEnabled=true;
+    m.field=0;
+    m.update(M::Left,0,false,{});
+    assert(m.tournament());
+    check(Practice::Race);
+    m.update(M::Left,0,false,{});
+    check(Practice::BMX);
+    m.setGoal(challenge::NRG);
+    check(Practice::NRG);
+    for (auto goal:{challenge::Chiliad,challenge::ChiliadSeries,challenge::ChiliadCustom})
+    {
+        m.setGoal(goal);
+        check(Practice::Chiliad);
+    }
+    m.update(M::Right,0,false,{});
+    m.update(M::Right,0,false,{});
+    assert(!m.draft.activity && !m.draft.source && m.choice==-1);
+    tournamentsEnabled=false;
+    for (int i=0;i<7;++i) m.update(M::Right,0,false,{});
+    assert(m.draft.activity==RaceWin);
+    check(Practice::Race);
+    for (int goal=2;goal<=23;++goal)
+    {
+        m.setGoal(goal);
+        check(Practice::Race);
+    }
+    m.setGoal(24);
+    assert(!m.draft.source && !m.packed() && raceGoalCourse(24)==-1);
+    m.setGoal(2);
+    m.setGoal(29);
+    assert(m.draft.schoolStart() && !m.draft.source);
+    m.draft.source=5;
+    m.setGoal(2);
+    assert(m.draft.source==5);
+    m.packs=std::make_shared<PackList>(1);
+    m.draft.source=packSource;
+    m.choice=0;
+    m.setGoal(23);
+    assert(m.choice==0 && m.packed());
+    m.draft.source=0;
+    m.setGoal(2);
+    assert(m.draft.source==packSource && !m.packed() && strstr(m.packLabel(),"RaceStarts"));
+    puts("Tournament, street, air and challenge save selection passed");
+}
+
 inline void testSegments()
 {
+    testPracticeStarts();
     testRaceListReferee();
     testCourseLauncher();
     testOrderMenu();

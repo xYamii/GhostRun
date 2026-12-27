@@ -1,4 +1,5 @@
 #include "Live.h"
+#include "PauseMenu.h"
 #include <cassert>
 #include <filesystem>
 #include <process.h>
@@ -987,9 +988,10 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     guest.show(TitleMenu::Room);
     puts("Racing host, slow guest load, same-save retry and wrong-save withdrawal passed");
     const auto previousPlan=hostGame.menu.selected;
-    auto startChallenge=[&](BYTE goal,StoryOrder order,const char* label,BYTE activity=Challenges) {
+    auto startSegment=[&](BYTE goal,StoryOrder order,const char* label,BYTE activity=Challenges) {
         menuStep(hostGame,host,TitleMenu::Edit);
         host.editor.draft.activity=activity;
+        host.editor.draft.first=activity==Story ? goal : previousPlan.first;
         host.editor.draft.last=goal;
         host.editor.draft.order=order;
         menuStep(hostGame,host,TitleMenu::Publish);
@@ -1001,7 +1003,9 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
                 TitleMenu::ToggleReady : TitleMenu::None);
         }
         assert(host.canStart && guest.ready && guestGame.menu.selected==hostGame.menu.selected);
-        assert(strstr(guest.routeName,label) && strstr(host.segmentSummary,label));
+        if (activity==Story) assert(strstr(guest.routeName,checkpointName(hostGame.menu.selected,goal)));
+        else assert(strstr(guest.routeName,label));
+        assert(strstr(host.segmentSummary,label));
         t+=50;
         menuStep(hostGame,host,TitleMenu::Start);
         menuStep(guestGame,guest);
@@ -1018,9 +1022,120 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         }
         assert(hostGame.gate.applied() && guestGame.gate.applied());
     };
+    // Checkpoint 34 ends on BCESAR4. The second player can be in a black
+    // camera transition (no HUD), or briefly stop sending altogether.
+    for (bool hostFirst:{true,false})
+    {
+        startSegment(34,{},"034",Story);
+        auto* script=reinterpret_cast<BYTE*>(0xA8B430);
+        auto* pass=reinterpret_cast<char*>(0xB78A00);
+        auto& camera=*reinterpret_cast<float*>(0xB6FC24);
+        auto& first=hostFirst ? hostGame : guestGame;
+        auto& last=hostFirst ? guestGame : hostGame;
+        strcpy_s(reinterpret_cast<char*>(script+8),8,"BCESAR4");
+        script[0xC4]=script[0xDC]=1;
+        strcpy_s(pass,8,"CAT_4");
+        t+=50;
+        step(first,t,0);
+        step(last,t,0);
+        for (int n=0;n<55;++n)
+        {
+            t+=50;
+            strcpy_s(pass,8,"BCESAR4");
+            step(first,t,0);
+            if (!hostFirst)
+            {
+                camera=255.f;
+                strcpy_s(pass,8,"CAT_4");
+                assert(last.needsFadeStep());
+                last.fadeStep<TestWeapons,TestClipboard>(nullptr,t,{},0,overlay,replay);
+                camera=0.f;
+            }
+            assert(!first.feed.results && first.context(replay,true,false).running);
+        }
+        memset(script,0,0xE0);
+        strcpy_s(pass,8,"BCESAR4");
+        camera=255.f;
+        t+=50;
+        assert(last.needsFadeStep());
+        last.fadeStep<TestWeapons,TestClipboard>(nullptr,t,{},0,overlay,replay);
+        camera=0.f;
+        // Let two host updates arrive before the first runner polls.
+        for (int n=0;n<10;++n)
+        {
+            t+=50;
+            step(last,t,0);
+            if (n) step(first,t,0);
+        }
+        for (auto* client:{&first,&last})
+        {
+            const auto& feed=client->feed;
+            assert(feed.results && feed.lineCount==2 && !feed.lines[0].dnf && !feed.lines[1].dnf);
+            assert(feed.lines[0].slot==(hostFirst ? 0 : retrySlot));
+            assert(feed.lines[1].time>feed.lines[0].time+lan::timeout);
+            assert(feed.lines[0].time==first.feed.lines[0].time && feed.lines[1].time==first.feed.lines[1].time);
+        }
+        memset(pass,0,8);
+        host.show(TitleMenu::Room);
+        guest.show(TitleMenu::Room);
+    }
+    puts("Wu Zi Mu: both finish orders, delayed snapshots and full camera fades passed");
+    // Both simulated games share the mock address space. Swap the GTA
+    // stat and win flag before each tick to give each runner its own state.
+    auto& cheats=*reinterpret_cast<int*>(0xB79000+4*(137-120));
+    auto& nrg=*reinterpret_cast<int*>(0xA49960+4*2796);
+    for (bool hostCheats:{true,false})
+    {
+        cheats=7; // Already present in the save.
+        startSegment(challenge::NRG,{},"NRG-500");
+        auto& offender=hostCheats ? hostGame : guestGame;
+        auto& clean=hostCheats ? guestGame : hostGame;
+        for (int n=0;n<16;++n)
+        {
+            t+=50;
+            cheats=n<2 ? 8 : 7;
+            nrg=1; // Cheat on the same frame as the win.
+            step(offender,t,0);
+            if (n==1)
+            {
+                assert(strstr(offender.raceLabel(),"DNF") && !offender.feed.results);
+                offender.restarting(t+1);
+                cheats=7;
+                offender.loaded(t+10,true);
+            }
+            cheats=n>7 ? 8 : 7; // A code after a finish cannot erase it.
+            nrg=n>=7;
+            step(clean,t,0);
+            if (n==5)
+                assert(!clean.feed.results && clean.standings.rows[1].progress.dnf);
+        }
+        for (auto* client:{&hostGame,&guestGame})
+        {
+            const auto& feed=client->feed;
+            assert(feed.results && feed.lineCount==2 && !feed.lines[0].dnf && feed.lines[0].time);
+            assert(feed.lines[1].slot==(hostCheats ? 0 : retrySlot) && feed.lines[1].dnf && !feed.lines[1].time);
+        }
+        nrg=cheats=0;
+        host.show(TitleMenu::Room);
+        guest.show(TitleMenu::Room);
+    }
+    startSegment(challenge::NRG,{},"NRG-500");
+    cheats=1;
+    for (int n=0;n<10;++n)
+    {
+        t+=50;
+        step(hostGame,t,0);
+        step(guestGame,t,0);
+    }
+    for (auto* client:{&hostGame,&guestGame})
+        assert(client->feed.results && client->feed.lines[0].dnf && client->feed.lines[1].dnf);
+    cheats=0;
+    host.show(TitleMenu::Room);
+    guest.show(TitleMenu::Room);
+    puts("Cheat DNF for host, guest and both, saved counts, retries and clean finishes passed");
     // Give each client a different TV selection. Replaying a previous
     // test changes its label on both boards while keeping the earned split.
-    startChallenge(29,{},"Races and schools",RaceWin);
+    startSegment(29,{},"Races and schools",RaceWin);
     auto* bikeScript=reinterpret_cast<BYTE*>(0xA8B430);
     auto* schoolGlobals=reinterpret_cast<int*>(0xA49960);
     strcpy_s(reinterpret_cast<char*>(bikeScript+8),8,"BSKOOL");
@@ -1055,9 +1170,8 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     host.show(TitleMenu::Room);
     guest.show(TitleMenu::Room);
     puts("School splits and live test names on both runner boards passed");
-    startChallenge(challenge::NRG,{},"NRG-500");
+    startSegment(challenge::NRG,{},"NRG-500");
     assert(hostGame.standings.route.count==18 && guestGame.standings.route.count==18);
-    auto& nrg=*reinterpret_cast<int*>(0xA49960+4*2796);
     for (int n=0;n<12;++n)
     {
         t+=50;
@@ -1074,7 +1188,7 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     guest.show(TitleMenu::Room);
     auto& hill=*reinterpret_cast<int*>(0xA49960+4*1799);
     hill=1;
-    startChallenge(challenge::ChiliadCustom,Segment::playlist({2,1}),"Cobra / Birdseye");
+    startSegment(challenge::ChiliadCustom,Segment::playlist({2,1}),"Cobra / Birdseye");
     auto* slot=reinterpret_cast<BYTE*>(0xA8B430);
     constexpr BYTE branch[]={0x38,0,2,0x1C,0x1C,4,1};
     auto* checkCourse=reinterpret_cast<BYTE*>(0xA7A6A0+564);
@@ -1146,8 +1260,8 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     // A black camera skips Render2dStuff. Only the simulation callback
     // should run here, including when one runner is still loading.
     auto intro=[&](lan::Live& g) {
-        assert(g.needsIntroStep());
-        g.introStep<TestWeapons,TestClipboard>(nullptr,t,viewer,ped,overlay,replay);
+        assert(g.needsFadeStep());
+        g.fadeStep<TestWeapons,TestClipboard>(nullptr,t,viewer,ped,overlay,replay);
     };
     for (int n=0;n<78;++n)
     {
@@ -1292,7 +1406,103 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         assert(share::readNative(hostRep.c_str(),bigSmoke) && !bigSmoke.empty());
         assert(share::readNative(guestRep.c_str(),check) && check==bigSmoke);
         // Share both sides of each replay change, including repeated attachments.
+        auto pauseGuest=[&](unsigned command=0) {
+            guestGame.frame<TestWeapons,TestClipboard,TestLobbyStorage>(nullptr,t,command,{},0,overlay,replay,true,
+                lan::Live::Screen::GhostRun);
+        };
+        auto clickVote=[&](bool ready) {
+            PauseMenu p;
+            p.show(PauseMenu::Home);
+            p.build(guestGame.context(replay,true,false),guestGame.menu,guestGame.feed,"","",t);
+            assert(!strcmp(p.label(0),ready ? "Ready" : "Unready"));
+            const auto command=p.input(0,0,false,false,guestGame.menu,t);
+            assert(command==CmdReady);
+            t+=50;
+            pauseGuest(command);
+            for (int n=0;n<6;++n)
+            {
+                t+=50;
+                pauseHost();
+                pauseGuest();
+            }
+            assert(guestGame.context(replay,true,false).ready==ready);
+            assert(hostGame.context(replay,true,false).canStart==ready);
+        };
         pauseHost(SegmentMenu::Menu);
+        // The ordinary goal picker must launch Little Loop even when
+        // the development-only race list editor is disabled.
+        assert(!tournamentsEnabled);
+        hostGame.menu.field=0;
+        for (int i=0;i<7;++i) pauseHost(SegmentMenu::Right);
+        hostGame.menu.field=2;
+        pauseHost(SegmentMenu::Right);
+        assert(hostGame.menu.draft.activity==RaceWin && hostGame.menu.draft.last==2);
+        pauseHost(SegmentMenu::Apply|SegmentMenu::Ctrl);
+        assert(hostGame.menu.confirmed && hostGame.menu.selected.namedCourse()==1);
+        pauseHost(SegmentMenu::Menu);
+        for (int n=0;n<160 && (!(guestGame.menu.selected==hostGame.menu.selected) || !guestGame.menu.confirmed);++n)
+        {
+            Sleep(3); t+=50;
+            pauseHost();
+            pauseGuest();
+        }
+        assert(guestGame.menu.confirmed && guestGame.menu.selected.namedCourse()==1);
+        clickVote(true);
+        t+=50;
+        pauseHost(CmdStart);
+        pauseGuest();
+        assert(hostGame.takeLoadRequest() && guestGame.takeLoadRequest());
+        hostGame.restarting(t+1);
+        guestGame.restarting(t+2);
+        hostGame.loaded(t+10,true);
+        guestGame.loaded(t+20,true);
+        auto both=[&] {
+            t+=50;
+            step(hostGame,t,0);
+            step(guestGame,t,0);
+        };
+        for (int i=0;i<10;++i) both();
+        for (auto* client:{&hostGame,&guestGame})
+        {
+            assert(client->courseToPrepare()==1 && !client->frozen(t) && client->countdown(t)==-1);
+            tournament::CourseLauncher launcher;
+            const auto action=launcher.step({client->courseToPrepare(),t,true,true,0,1});
+            assert(action.place && action.where.x==tournament::markers[tournament::LosSantos].x);
+        }
+        auto* raceScript=reinterpret_cast<BYTE*>(0xA8B430);
+        auto* globals=reinterpret_cast<int*>(0xA49960);
+        auto& state=*reinterpret_cast<int*>(0xA48960+4*native::raceState);
+        strcpy_s(reinterpret_cast<char*>(raceScript+8),8,"CPRACE");
+        raceScript[0xC4]=raceScript[0xDC]=1;
+        globals[121]=1;
+        globals[2209]=0;
+        globals[352]=2;
+        state=8;
+        both();
+        assert(hostGame.courseToPrepare()==1 && guestGame.courseToPrepare()==1);
+        t+=50;
+        globals[352]=1;
+        step(hostGame,t,0);
+        globals[352]=2;
+        step(guestGame,t,0);
+        assert(hostGame.frozen(t) && hostGame.countdown(t)==-1 && guestGame.courseToPrepare()==1);
+        globals[352]=1;
+        for (int i=0;i<8;++i) both();
+        assert(hostGame.countdown(t)==3 && guestGame.countdown(t)==3);
+        state=11;
+        globals[2301]=0;
+        for (int i=0;i<66;++i) both();
+        assert(hostGame.gate.applied() && guestGame.gate.applied() && !hostGame.feed.results);
+        globals[2301]=1;
+        for (int i=0;i<10;++i) both();
+        assert(hostGame.feed.results && guestGame.feed.results && !hostGame.takeLobbyRequest());
+        memset(raceScript,0,0xE0);
+        state=globals[121]=globals[352]=globals[2301]=0;
+        puts("Little Loop from Races and schools: both clients wait for the Los Santos grid and finish");
+        pauseHost(SegmentMenu::Menu);
+        hostGame.menu.field=0;
+        for (int i=0;i<7;++i) pauseHost(SegmentMenu::Left);
+        assert(!hostGame.menu.draft.activity && !hostGame.menu.draft.source);
         hostGame.menu.field=1;
         for (int number:{7,8,9,28,29,35,36,86,87,90,94,99})
         {
@@ -1311,9 +1521,15 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
             {
                 Sleep(3); t+=50;
                 pauseHost();
-                menuStep(guestGame,guest);
+                pauseGuest();
             }
             assert(guestGame.menu.selected.first==number && guestGame.menu.confirmed);
+            assert(!guestGame.context(replay,true,false).ready);
+            if (number==7 || number==8)
+            {
+                clickVote(true);
+                if (number==8) clickVote(false);
+            }
             assert(guestGame.menu.selected.dlcMissions()==(number>=87));
             share::Bytes attachment;
             assert(share::readNative(hostRep.c_str(),attachment) && !attachment.empty());
@@ -1382,6 +1598,42 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     // Reproduce New Game on the title screen and F10 from the world. The
     // timer still runs, but GTA renders no world frames until after GO.
     auto beforeTaxi=hostGame.menu;
+    {
+        const auto previousSlot=testSlot;
+        testSlot=(scratch/L"LittleLoop.b").wstring();
+        host.show(TitleMenu::Room);
+        title(TitleMenu::Edit);
+        host.editor.draft={2,1,0,RaceWin};
+        host.editor.setGoal(2);
+        host.edited=true;
+        title(TitleMenu::Publish);
+        assert(host.solo() && hostGame.menu.selected.namedCourse()==1);
+        t+=50;
+        title(TitleMenu::Solo);
+        assert(hostGame.takeLoadRequest(true));
+        hostGame.restarting(t+1);
+        hostGame.loaded(t+10,true);
+        for (int i=0;i<80;++i) { t+=50; step(hostGame,t,0); }
+        assert(hostGame.courseToPrepare()==1 && !hostGame.frozen(t) && hostGame.countdown(t)==-1);
+        hostGame.courseArmed(1,3000);
+        t+=50;
+        step(hostGame,t,0);
+        assert(hostGame.countdown(t)==3 && !hostGame.frozen(t));
+        auto& cheatCount=*reinterpret_cast<int*>(0xB79000+4*(137-120));
+        ++cheatCount;
+        for (int i=0;i<64;++i)
+        {
+            t+=50;
+            step(hostGame,t,CmdFinish);
+        }
+        cheatCount=0;
+        assert(hostGame.feed.results && hostGame.feed.lineCount==1 && hostGame.feed.lines[0].dnf);
+        assert(!hostGame.context(replay,true,false).racing && !hostGame.feed.lines[0].time);
+        assert(hostGame.courseToPrepare()==-1 && !hostGame.frozen(t));
+        assert(DeleteFileW(testSlot.c_str()) && DeleteFileW((testSlot+L".grstamp").c_str()));
+        testSlot=previousSlot;
+        puts("Solo Little Loop waits for the native grid and a countdown cheat blocks manual finish");
+    }
     for (Segment newRoute:{Segment{1,1},Segment{1,2},Segment{1,3,0,Taxi}})
     {
         host.show(TitleMenu::Room);
@@ -1423,7 +1675,7 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
             }
             assert(t-start==4000 && hostGame.gate.applied() && !hostGame.frozen(t));
             fade=0.f;
-            assert(!hostGame.needsIntroStep());
+            assert(!hostGame.needsFadeStep());
             step(hostGame,t,0);
             assert(hostGame.context(replay,true,false).running && hostGame.standings.route.count==newRoute.last);
             t+=50;

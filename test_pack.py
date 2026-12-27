@@ -119,16 +119,19 @@ class PackTests(unittest.TestCase):
 
     @unittest.skipUnless((HERE / "build/V1.grpack").is_file(), "Build the V1 catalogue first")
     def test_practice_starts(self):
-        from tools.satrace.practice_pack import build_pack, checkpoint
+        from tools.satrace.practice_pack import build_pack, checkpoint, race_start
 
         source = checkpoint((HERE / "build/V1.grpack").read_bytes())
         build_pack(source, self.pack)
         data = self.pack.read_bytes()
         self.assertEqual(struct.unpack_from("<I", data, 8)[0], 4)
         offset = 44 + 4 * 80
+        self.assertEqual(race_start(data), data[offset:offset + SAVE])
+        with self.assertRaises(ValueError):
+            race_start(data[:offset] + source + data[offset + SAVE:])
         starts = [
-            ("Air races", (329.88, 2530.12, 16.81), (175, 0)),
-            ("Chiliad Challenge", (-2311.73, -1648.22, 484.59), (175, 1000)),
+            ("Air races", (328.10, 2527.58, 16.79), (125, 0)),
+            ("Chiliad Challenge", (-2311.73, -1648.22, 484.59), (125, 1000)),
             ("BMX Challenge", (1949.09, -1377.72, 18.75), (175, 1000)),
             ("NRG-500 Challenge", (-1693.53, 80.72, 3.75), (1000, 0)),
         ]
