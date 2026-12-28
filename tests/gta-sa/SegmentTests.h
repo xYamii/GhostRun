@@ -642,11 +642,11 @@ inline void testSegments()
         if (!fs::exists(path)) continue;
         packs::Reader reader;
         assert(reader.open(path) && reader.header.count==DWORD(packCount(first)));
-        for (DWORD i=0;i<reader.header.count;++i)
+        for (int i=0;i<packMissionCount(first);++i)
         {
             share::Publication entry;
             assert(reader.load(i,entry,read));
-            if (const auto* strand=strandOf(canonical(first+int(i))))
+            if (const auto* strand=strandOf(canonical(first+i)))
             {
                 int value{};
                 memcpy(&value,entry.data.data()+326+4*strand->global,sizeof(value));
@@ -695,7 +695,7 @@ inline void testSegments()
         picker.visible=true;
         picker.field=2;
         picker.draft={2,27,0,RaceWin};
-        const float entrances[][3]={{-2029.72f,-120.93f,35.17f},{1173.88f,1351.04f,10.92f},
+        const float entrances[][3]={{-2027.00f,-116.28f,1035.17f},{1173.88f,1351.04f,10.92f},
             {-2187.38f,2416.55f,5.17f},{414.39f,2533.61f,19.15f}};
         for (const auto& entrance:entrances)
         {
@@ -704,7 +704,7 @@ inline void testSegments()
             assert(plan.schoolStart() && plan.valid());
             char label[48]{};
             picker.builtinLabel(label);
-            assert(strstr(label,plan.schoolStart()->name));
+            assert(strstr(label,plan.schoolStart()->save.name));
             assert(stage(file.c_str(),slot.c_str(),plan)==Result::Loaded);
             assert(matchesSlot(slot.c_str(),plan) && !matchesSlot(slot.c_str(),other));
             assert(verify(plan,"GTASAsf8.b",true,false));
@@ -713,7 +713,11 @@ inline void testSegments()
             memcpy(&passed,buffer->data()+326+4*raceEvent(plan.last)->flag,sizeof(passed));
             assert(passed==0);
             float pos[3]{};
-            memcpy(pos,buffer->data()+55095+20,sizeof(pos));
+            // The corrected schools use two different script block lengths.
+            constexpr char tag[]="BLOCK";
+            const auto players=std::search(buffer->begin()+322,buffer->end(),tag,tag+5);
+            assert(players!=buffer->end() && buffer->end()-players>=37);
+            memcpy(pos,&players[25],sizeof(pos));
             for (int j=0;j<3;++j) assert(std::abs(pos[j]-entrance[j])<4.f);
             if (plan.schoolStart()->flag==2201 || plan.schoolStart()->flag==1969)
             {
@@ -721,11 +725,11 @@ inline void testSegments()
                 float marker[3]{},camera[3]{};
                 memcpy(marker,buffer->data()+326+4*(bike ? 2370 : 2367),sizeof(marker));
                 memcpy(camera,buffer->data()+5+0x70,sizeof(camera));
-                // Inside the school on the approach side of the trigger,
-                // outside its one-unit activation box until the runner moves.
+                // Bike approaches from the west and Boat from the southeast.
+                // Both starts are outside the one-unit activation box.
                 const float dx=marker[0]-pos[0],dy=marker[1]-pos[1];
                 assert(bike ? (dx>1 && dx<2.6f && std::abs(dy)<.25f) :
-                    (dx<-1 && dx>-2 && dy>.5f && dy<1.5f));
+                    (dx<-.8f && dx>-2 && dy>1.f && dy<1.5f));
                 assert(std::abs(pos[2]-marker[2]-1.f)<.1f);
                 assert((pos[0]-camera[0])*dx+(pos[1]-camera[1])*dy>0);
             }

@@ -36,12 +36,13 @@ inline SetupId setupId(const Segment& plan)
         for (const auto& start:schools)
         {
             append(hash,&start.flag,sizeof(start.flag));
-            append(hash,&start.base,1);
+            append(hash,&start.save.number,sizeof(start.save.number));
             append(hash,&start.unlocked,sizeof(start.unlocked));
             append(hash,&start.selected,sizeof(start.selected));
             for (const auto& test:start.tests) append(hash,&test.id,1);
-            if (start.sha256) append(hash,start.sha256,64);
+            append(hash,start.save.sha256,64);
         }
+        for (const auto& save:practiceSaves) append(hash,save.sha256,64);
         for (const auto& step:missions)
         {
             append(hash,&step.checkpoint,1);

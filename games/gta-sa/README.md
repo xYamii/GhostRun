@@ -11,7 +11,7 @@ everyone has the same build.
 
 ## Shoutouts
 
-- **Adsharega** helped prepare the saves and test the mod.
+- **Adsharega** fixed the N.O.E., school, race and challenge saves and helped test the mod.
 - **azekif** shared useful GTA resources and helped test the mod.
 - **Krzywy** helped shape the original idea for how GhostRun should work and tested it.
 - A big shoutout to everyone in the **GTA SPIDRUN POLSKA** Discord!
@@ -163,7 +163,7 @@ The following steps cover the built-in checkpoints and personal slots.
 
 1. Use the same **Protocol 32** build on every PC. Close GTA, extract the
    ZIP and follow `INSTALL.txt`. You need an ASI loader. The full ZIP includes
-   `V1.grpack` with 85 NMG starts, `SideMissions.grpack` with 13 optional missions and
+   `V1.grpack` with 85 story starts and four school saves, `SideMissions.grpack` with 13 optional missions and
    `RaceStarts.grpack` with four practice starts. The smaller
    `-no-pack` ZIP works for guests, personal saves and custom packs.
 2. Start GTA, set your nickname in **GhostRun > Player settings** and load a save.
@@ -467,6 +467,7 @@ and leaves slot 8 and the F3 replay untouched.
 | Pack | Checkpoints | Missions |
 | --- | --- | --- |
 | `V1.grpack` | 002 through 086 | Ryder through End of the Line Part 3 |
+| `V1.grpack` | Races and schools | Driving, Bike, Boat and Flight School |
 | `SideMissions.grpack` | 087 through 089 | Zero, from Air Raid to New Model Army |
 | `SideMissions.grpack` | 090 through 093 | Cesar, from Zeroing In to Puncture Wounds |
 | `SideMissions.grpack` | 094 through 099 | Heist, from Architectural Espionage to Breaking the Bank at Caligula's |
@@ -489,7 +490,8 @@ leaves that file in place. Sharing a new start selects its replay afresh.
 2. Select **Share segment** as host or **Prepare slot 8** offline. Guests automatically receive the selected save and
    any included replay. Sharing clears readiness. Back discards unapplied changes.
 3. GhostRunSA creates slot 8 if empty. It replaces only a known built-in
-   checkpoint or an unchanged custom copy it previously prepared.
+   checkpoint, an exact match for a recognized RaceStarts save, or an
+   unchanged custom copy it previously prepared.
    Unknown or modified saves are protected.
    For a timed run, join the room before loading. Starting the segment
    loads slot 8 automatically. A save title can be the previous mission,
@@ -561,7 +563,7 @@ own starting positions. To browse packs manually, press Left from V1.
   GhostRun moves CJ to the venue and selects the course. The shared
   countdown waits for every runner to reach the starting grid. **Any race
   win** leaves the course choice to you.
-- **Chiliad Challenge** starts near the summit bike at 07:29 with full
+- **Chiliad Challenge** starts near the summit bike with full
   cycling skill and no downhill wins.
 - **BMX Challenge** starts beside the Glen Park skate park BMX with
   full cycling skill.
@@ -691,15 +693,15 @@ switch between built-in saves, custom packs and personal slots.
 
 With the built-in **Save** selected, choose **Races and schools** and set
 **Goal** to a school. The Save row shows the school name. The host needs
-`V1.grpack`. The plugin prepares a copy near the entrance and keeps the
-original pack intact. Personal slots and custom packs use their own positions.
+the matching `V1.grpack`. Each school has its own save and includes the
+Farewell My Love F3 replay. Personal slots and custom packs use their own positions.
 
 | School | Built-in start | Splits |
 | --- | --- | ---: |
-| Driving | Doherty, San Fierro | 12 |
+| Driving | Inside the driving school in Doherty, San Fierro | 12 |
 | Bike | Inside the Blackfield school, west of the TV marker | 6 |
 | Boat | Inside the Bayside Marina office, with a direct path to the marker | 5 |
-| Flight | Verdant Meadows, Learning to Fly | 10 |
+| Flight | Verdant Meadows, separate from the story save for Learning to Fly | 10 |
 
 For a school goal, **Challenge** shows the test each runner has selected.
 The fraction beside their name counts completed tests. Unlocking the next
@@ -922,14 +924,17 @@ If the limits are reached, remaining uncached poses use outlines.
 ## Build and test
 
 Run from the repository root in an x86 Native Tools Command Prompt for VS 2022.
-Put the released `V1.grpack`, `SideMissions.grpack` and `RaceStarts.grpack` in `build/`.
-The practice pack must contain the original tournament entry from 0.0.11-alfa
-or this restored release. You can also build V1 and SideMissions from the catalogue files.
+Put all three packs from the matching full ZIP in `build/`. To rebuild them
+from local saves, keep the numbered NMG saves and Replays folder in
+`games/gta-sa/nmg save/`. Put the four school saves in its `Schools/`
+folder and the four practice saves in `RaceStarts/`. Use the names in
+`Schools.inc` and `RaceStarts.inc` with the `.b` extension.
 
 ```bat
 msbuild GhostRunSA.vcxproj /p:Configuration=Release /p:Platform=Win32
 if not exist build\V1.grpack python catalogue.py --pack build\V1.grpack
 if not exist build\SideMissions.grpack python catalogue.py --side --pack build\SideMissions.grpack
+if not exist build\RaceStarts.grpack python -m tools.satrace.practice_pack --output build\RaceStarts.grpack
 python tests/run.py
 ```
 
@@ -946,15 +951,12 @@ GhostRunRoomCode.txt out of build. Its fixed base applies
 only to the test executable. Check real model loading and weapon switching
 in DxWnd after changing the game integration.
 
-To hand a build to another PC, run `python package.py` after building
-and creating both built-in packs in `build/`. It checks the index, save and replay
-hashes against the catalogues in games/gta-sa and writes `dist/GhostRunSA-p<protocol>-<hash>` plus a
-ZIP. The full build verifies the original race start, restores Chiliad from
-the same checkpoint and uses NMG checkpoint 59 for BMX and NRG-500.
-To rebuild just the practice pack, run
-`python -m tools.satrace.practice_pack` with no existing `dist/RaceStarts.grpack`.
-Use `--no-pack` to omit all three packs. Both ZIPs include the
-ASI, GhostRunPack.exe, SHA256SUMS.txt, key-free example INIs, README.md and INSTALL.txt.
+Run `python package.py` after building the plugin and preparing all three
+packs in `build/`. It verifies their contents against the catalogues and
+writes `dist/GhostRunSA-p<protocol>-<hash>` plus a ZIP. The supplied saves
+are packaged unchanged. Use `--no-pack` to omit the packs. Both ZIPs include
+the ASI, GhostRunPack.exe, SHA256SUMS.txt, example INIs, README.md,
+RELEASE_NOTES.md and INSTALL.txt.
 Close GTA and back up your previous files before copying the update by hand.
 To restore the previous build, close GTA and copy those backups back.
 
@@ -967,8 +969,8 @@ Run `python catalogue.py` for V1 and `python catalogue.py --side` for the
 Zero, Cesar and Heist folders in `games/gta-sa/nmg save`. Use `--saves PATH`
 for another directory. To rebuild, drag the NMG folder onto GhostRunPack.exe
 and choose a pack, or use the commands above. Choose a new destination or
-back up the previous file first. The tool uses Checkpoints.inc, SideMissions.inc
-and V1Replays.inc. Only use catalogue.py --write after reviewing
+back up the previous file first. The tool uses Checkpoints.inc, Schools.inc,
+SideMissions.inc and V1Replays.inc. Only use catalogue.py --write after reviewing
 a trusted replacement set. To copy a verified save to an empty slot from PowerShell, run
 
 ```powershell

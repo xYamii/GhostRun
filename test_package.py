@@ -18,7 +18,7 @@ class PackageTests(unittest.TestCase):
     def extract(self, with_pack):
         folder = package.build(self.root, with_pack)
         expected = {"GhostRunSA.asi", "GhostRunPack.exe", "INSTALL.txt", "README.md",
-                    "GhostRunLAN.example.ini", "GhostRunSA.example.ini"}
+                    "GhostRunLAN.example.ini", "GhostRunSA.example.ini", "RELEASE_NOTES.md"}
         if with_pack:
             expected.update({"V1.grpack", "SideMissions.grpack", "RaceStarts.grpack"})
         with zipfile.ZipFile(folder.with_suffix(".zip")) as archive:
@@ -49,18 +49,11 @@ class PackageTests(unittest.TestCase):
                     subprocess.run([folder / "GhostRunPack.exe", "--check", practice], check=True)
                     starts = practice.read_bytes()
                     self.assertEqual(starts[:12], b"GRPACK1\0\x04\0\0\0")
-                    # Preserve the tested race and mountain saves even if V1 changes again.
-                    offset = 44 + 4 * 80
-                    for expected in (
-                        "6f86cde458ccf5408182c1bb32dad96d14430144764f206e43f560faac01e08f",
-                        "07a885c1a206bda9a16f19682286fa38fe41e6d158d5b8790ac018bee56e85cd",
-                    ):
-                        save = starts[offset:offset + package.SAVE]
-                        self.assertEqual(hashlib.sha256(save).hexdigest(), expected)
-                        offset += package.SAVE
+                    package.verify_practice(starts)
+                    self.assertEqual(starts, (package.HERE / "build/RaceStarts.grpack").read_bytes())
                     data = bytearray((folder / "V1.grpack").read_bytes())
                     package.verify_pack(data)
-                    data[44 + 80 * 85 + package.SAVE + 8] ^= 1
+                    data[44 + 80 * 89 + package.SAVE + 8] ^= 1
                     with self.assertRaises(ValueError):
                         package.verify_pack(data)
                 guide = (folder / "INSTALL.txt").read_text(encoding="utf-8")

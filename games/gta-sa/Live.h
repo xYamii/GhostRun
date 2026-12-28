@@ -591,7 +591,7 @@ class Live : private RoomFiles
         if (!plan.first) strcpy_s(t.routeName,"Free roam");
         else if (plan.customChiliad()) plan.chiliadLabel(t.routeName);
         else if (plan.activity==Challenges) strcpy_s(t.routeName,challenge::title(plan.last));
-        else if (const auto* start=plan.schoolStart()) strcpy_s(t.routeName,start->name);
+        else if (const auto* start=plan.schoolStart()) strcpy_s(t.routeName,start->save.name);
         else if (plan.bigSmoke() && plan.last==1) strcpy_s(t.routeName,"Big Smoke");
         else if (plan.activity && plan.newGame() && !plan.fullGoal())
             sprintf_s(t.routeName,"%s (%u)",plan.activityName(),unsigned(plan.last));
@@ -1168,6 +1168,7 @@ public:
             {
                 t.edited=false;
                 editingSetup=true;
+                t.editor.result=saves::Result::None;
                 files={};
                 net.transfer={};
                 menu={};
@@ -1178,7 +1179,9 @@ public:
             t.describeSetup();
             t.retry=!host && files.failed;
             t.progress[0]=0;
-            if (host && editingSetup) strcpy_s(t.progress,"Share your changes before starting");
+            t.shareRequired=host && (editingSetup || dropped || (menu.selected.first && !menu.confirmed));
+            if (t.shareRequired) strcpy_s(t.progress,t.editor.result==saves::Result::Protected ?
+                "Slot 8 protected. Back up your save before sharing again." : "Share the segment before starting.");
             else if (!host && menu.mismatch) strcpy_s(t.progress,"Setup mismatch. Check your build");
             else if (t.retry && files.nativeError) strcpy_s(t.progress,"Check replay.rep and retry download.");
             else if (t.retry) strcpy_s(t.progress,menu.result==saves::Result::Protected ?

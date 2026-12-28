@@ -1,3 +1,25 @@
+# GhostRunSA 0.0.15-alfa | Corrected saves and solo starts
+
+**Protocol 32 | GTA San Andreas 1.0 US | Win32**
+
+**Shoutout to Adsharega for fixing all nine saves in this release!**
+
+Use the same updated `GhostRunSA.asi` on every PC. Hosts and offline players
+should replace `V1.grpack` and `RaceStarts.grpack` from the full ZIP.
+`SideMissions.grpack` is unchanged.
+
+- **Story** now uses the corrected save for 059 N.O.E.
+- **Races and schools** has dedicated saves for Driving, Bike, Boat and
+  Flight School in `V1.grpack`. Flight School and story mission 058
+  Learning to Fly have separate starts.
+- **Street and air**, **Chiliad**, **BMX** and **NRG-500** use the four
+  corrected starts in `RaceStarts.grpack`.
+- **Solo starts** work again when slot 8 contains a recognized race or
+  challenge save and its `.grstamp` file is missing. GhostRun backs up the
+  old practice save before replacing it. Unrelated saves stay protected.
+- If the host still needs to share a segment, **Review segment** reopens
+  setup. The lobby explains when a protected slot 8 blocks sharing.
+
 # GhostRunSA 0.0.14-alfa | Race starts, Chiliad and multiplayer results
 
 **Protocol 32 | GTA San Andreas 1.0 US | Win32**

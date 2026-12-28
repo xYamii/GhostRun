@@ -7,12 +7,11 @@ INIs from room.py are never included: send each guest their own file.
 import argparse
 import hashlib
 import re
-import tempfile
 import zipfile
 from pathlib import Path
 
 from catalogue import HERE, SAVE, verify_pack
-from tools.satrace.practice_pack import build_pack, checkpoint
+from tools.satrace.practice_pack import verify_practice
 
 
 def sha256(data):
@@ -65,7 +64,7 @@ Slot=1
 
 def install_text(release, proto, asi_hash, with_pack):
     pack_line = ("Copy V1.grpack, SideMissions.grpack and RaceStarts.grpack beside the ASI.\n"
-                 "   Replace the previous practice pack to restore race and Chiliad starts."
+                 "   Replace the previous V1 and practice packs to get the corrected starts."
                  if with_pack else
                  "This ZIP omits all save packs. Guests receive the selected save from the host.")
     return f"""GhostRunSA {release}  p{proto}-{asi_hash[:8]}
@@ -115,7 +114,7 @@ For Challenges, choose BMX, NRG-500 or Chiliad under Goal. Get on the
 bike after GO. Travel and retries count toward the time.
 For Chiliad (custom), open Courses to reorder races or select Race only this.
 Personal slots include your current replay.rep if present.
-The NMG V1.grpack from 0.0.12-alfa still works with this build.
+Use the matching full ZIP for the corrected story, school and race starts.
 In Segment setup, move to Route and press Right once from Story to
 choose DLC Missions. Select Start 87-89 for Zero, 90-93 for Cesar or
 94-99 for Heist. The built-in Save row reads DLC +REP.
@@ -250,20 +249,19 @@ def build(output, include_pack):
     files = {"GhostRunSA.asi": asi}
     if include_pack:
         pack = (HERE / "build" / "V1.grpack").read_bytes()
-        # checkpoint verifies the entire V1 catalogue before extracting the source save.
-        source = checkpoint(pack)
+        verify_pack(pack)
         files["V1.grpack"] = pack
         side = (HERE / "build" / "SideMissions.grpack").read_bytes()
         verify_pack(side, side=True)
         files["SideMissions.grpack"] = side
-        with tempfile.TemporaryDirectory() as work:
-            target = Path(work) / "RaceStarts.grpack"
-            build_pack(source, target)
-            files[target.name] = target.read_bytes()
+        practice = (HERE / "build/RaceStarts.grpack").read_bytes()
+        verify_practice(practice)
+        files["RaceStarts.grpack"] = practice
     tool = (HERE / "build" / "Release" / "GhostRunPack.exe").read_bytes()
     if tool[:2] != b"MZ":
         raise ValueError("build/Release/GhostRunPack.exe is not a PE file")
     files["GhostRunPack.exe"] = tool
+    files["RELEASE_NOTES.md"] = (HERE / "games/gta-sa/RELEASE_NOTES.md").read_bytes()
     files["README.md"] = (HERE / "games/gta-sa/README.md").read_bytes()
     files["GhostRunLAN.example.ini"] = EXAMPLE_INI.encode()
     files["GhostRunSA.example.ini"] = SETTINGS_INI.encode()

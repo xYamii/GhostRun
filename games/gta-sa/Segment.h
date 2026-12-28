@@ -187,10 +187,7 @@ struct SchoolTest { BYTE id; const char* title; };
 struct SchoolStart
 {
     WORD flag;
-    BYTE base;
-    const char* name;
-    float player[3],camera[3];
-    const char* sha256;
+    const Checkpoint& save;
     WORD unlocked,selected;
     static constexpr unsigned maxTests=12;
     SchoolTest tests[maxTests];
@@ -210,25 +207,20 @@ struct SchoolStart
     }
 };
 // Match the school's pass flag, independently of its position in the menu.
-// Flight already has a V1 start. The others use outdoor checkpoint 59,
-// where all three schools are available and their pass flags are clear.
 inline constexpr SchoolStart schools[]={
-    {86,59,"Driving School",{-2029.72f,-124.f,35.32f},{-2029.72f,-127.f,37.f},
-        "2f450f9ca9c75f33670028db50b97342de0241ae23e237446e57a0870c8c6985",
+    {86,schoolSaves[0],
         53,247,{{1,"The 360"},{2,"The 180"},{4,"Whip and Terminate"},{5,"Pop and Control"},
             {7,"Burn and Lap"},{9,"Cone Coil"},{10,"The '90'"},{11,"Wheelie Weave"},
             {13,"Spin and Go"},{14,"P.I.T. Maneuver"},{15,"Alley Oop"},{16,"City Slicking"}}},
     // BSKOOL returns CJ here, west of the TV. The east wall is at x=1175.56.
-    {2201,59,"Bike School",{1171.52f,1351.18f,10.96f},{1169.2f,1351.31f,12.25f},
-        "89e0cc1d906c174791d8ff001132c478b050e58d0183475f8f978fb107162792",
+    {2201,schoolSaves[1],
         2162,247,{{1,"The 360"},{2,"The 180"},{3,"The Wheelie"},{4,"Jump & Stop"},
             {5,"The Stoppie"},{6,"Jump & Stoppie"}}},
     // In the office aisle, southeast of the trigger and clear of the desk.
-    {1969,59,"Boat School",{-2185.94f,2415.55f,5.20f},{-2184.59f,2414.6f,6.45f},
-        "09b7ef069d6076b45f10f96ba345137098fc502e936ae52bc78f1eb2fa74a682",
+    {1969,schoolSaves[2],
         1962,8189,{{1,"Basic Seamanship"},{2,"Plot a Course"},{3,"Fresh Slalom"},
             {4,"Flying Fish"},{5,"Land, Sea and Air"}}},
-    {87,58,"Flight School",{},{},nullptr,
+    {87,schoolSaves[3],
         1952,1953,{{1,"Takeoff"},{2,"Land Plane"},{4,"Circle Airstrip"},{6,"Circle and Land"},
             {7,"Helicopter Takeoff"},{8,"Land Helicopter"},{9,"Destroy Targets"},
             {10,"Loop-the-Loop"},{11,"Barrel Roll"},{12,"Parachute onto Target"}}},
@@ -277,9 +269,21 @@ inline constexpr const V1Replay* v1Replay(int number)
 // Only this marker and the selected save's hash travel in a Segment.
 // Pack filenames and entry numbers are local to the person choosing them.
 constexpr BYTE packSource=255;
-inline constexpr SaveHash raceStartHash{
-    0x6f,0x86,0xcd,0xe4,0x58,0xcc,0xf5,0x40,0x81,0x82,0xc1,0xbb,0x32,0xda,0xd9,0x6d,
-    0x14,0x43,0x01,0x44,0x76,0x4f,0x20,0x6e,0x43,0xf5,0x60,0xfa,0xac,0x01,0xe0,0x8f};
+enum class Practice { None, Race, Chiliad, BMX, NRG };
+struct PracticeSave { const char* name; const char* sha256; };
+inline constexpr PracticeSave practiceSaves[]={
+#include "RaceStarts.inc"
+};
+static_assert(std::size(practiceSaves)==size_t(Practice::NRG));
+// These entries have no attachments. The slot and pack entry digests match.
+inline Practice practiceSave(const SaveHash& hash)
+{
+    char hex[65]{};
+    saves::hexDigest(hash,hex);
+    for (size_t i=0;i<std::size(practiceSaves);++i)
+        if (!strcmp(hex,practiceSaves[i].sha256)) return Practice(i+1);
+    return Practice::None;
+}
 struct Segment
 {
     BYTE first{}, last{}, satchel{}, activity{};
@@ -300,11 +304,11 @@ struct Segment
     const SchoolStart* schoolStart() const
     {
         const auto* start=school();
-        return !source && start && first==start->base ? start : nullptr;
+        return !source && start && first==start->save.number ? start : nullptr;
     }
     const char* builtinHash() const
     {
-        if (const auto* start=schoolStart(); start && start->sha256) return start->sha256;
+        if (const auto* start=schoolStart()) return start->save.sha256;
         const auto* cp=lookup(satchel!=0,first);
         return cp ? cp->sha256 : nullptr;
     }
@@ -387,7 +391,7 @@ struct Segment
     // pack. Named goals borrow one native grid but keep their win condition.
     int namedCourse() const
     {
-        return activity==RaceWin && source==packSource && hash==raceStartHash ? raceGoalCourse(last) : -1;
+        return activity==RaceWin && source==packSource && practiceSave(hash)==Practice::Race ? raceGoalCourse(last) : -1;
     }
     unsigned legs() const { return activity==Tournament ? order.count : unsigned(namedCourse()>=0); }
     int leg(unsigned i) const
@@ -557,11 +561,11 @@ inline Result commit(const wchar_t* slot,const Block& data,const SaveHash* custo
             !digest(*old,oldHash) || !digest(*old,hex))
             return Result::Protected;
         if (oldHash==hash) return Result::Loaded;
-        bool known=false;
+        bool known=practiceSave(oldHash)!=Practice::None;
         for (const auto& entry:checkpoints)
             if (!strcmp(hex,entry.sha256)) known=true;
-        for (const auto& start:schools)
-            if (start.sha256 && !strcmp(hex,start.sha256)) known=true;
+        for (const auto& start:schoolSaves)
+            if (!strcmp(hex,start.sha256)) known=true;
         static constexpr const char* legacyHashes[]={
 #include "LegacyV1Hashes.inc"
         };
@@ -724,7 +728,6 @@ inline Result stageLocal(Segment& plan,bool guest,Transfer& transfer)
 }
 }
 
-enum class Practice { None, Race, Chiliad, BMX, NRG };
 struct PackItem
 {
     std::wstring path;
@@ -808,7 +811,7 @@ struct SegmentMenu
         const auto* cp=lookup(false,draft.first);
         const char* rep=v1Replay(draft.first) ? " +REP" : "";
         const char* pack=sideMission(draft.first) ? "DLC" : "V1";
-        if (const auto* start=draft.schoolStart()) sprintf_s(text,"V1   %s%s",start->name,rep);
+        if (const auto* start=draft.schoolStart()) sprintf_s(text,"V1   %s%s",start->save.name,rep);
         else if (draft.activity && cp) sprintf_s(text,"%s %03d   %.28s%s",pack,cp->number,cp->name,rep);
         else sprintf_s(text,"%s%s",pack,rep);
     }
@@ -824,7 +827,7 @@ struct SegmentMenu
     {
         if (guest || locked || !draft.activity || skipped(2)) return;
         draft.last=BYTE(std::clamp(number,1,int(goals[draft.activity].maximum)));
-        if (const auto* start=draft.school()) draft.first=start->base;
+        if (const auto* start=draft.school()) draft.first=BYTE(start->save.number);
         choosePractice();
         if (draft.activity==Challenges)
         {

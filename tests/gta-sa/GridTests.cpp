@@ -1630,8 +1630,37 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         assert(hostGame.feed.results && hostGame.feed.lineCount==1 && hostGame.feed.lines[0].dnf);
         assert(!hostGame.context(replay,true,false).racing && !hostGame.feed.lines[0].time);
         assert(hostGame.courseToPrepare()==-1 && !hostGame.frozen(t));
+        const auto raceStart=hostGame.menu.selected;
+        // An older installation can leave the released race start without
+        // a receipt. A solo host must still be able to switch to Chiliad.
+        assert(DeleteFileW((testSlot+L".grstamp").c_str()));
+        host.show(TitleMenu::Room);
+        title(TitleMenu::Edit);
+        host.editor.draft={2,1,0,Challenges};
+        host.editor.setGoal(challenge::ChiliadCustom);
+        host.editor.draft.order=Segment::playlist({2});
+        host.edited=true;
+        title(TitleMenu::Publish);
+        assert(host.page==TitleMenu::Room && host.solo() && host.activate(0)==TitleMenu::Solo);
+        assert(hostGame.menu.selected.customChiliad() && saves::matchesSlot(testSlot.c_str(),hostGame.menu.selected));
+        const auto backup=testSlot+L".cdeb5d5eb19eb0cc.grbak";
+        assert(saves::matchesSlot(backup.c_str(),raceStart));
+        assert(DeleteFileW(backup.c_str()));
         assert(DeleteFileW(testSlot.c_str()) && DeleteFileW((testSlot+L".grstamp").c_str()));
+        // An unrelated save stays protected and the host can reopen setup
+        // directly instead of waiting for a peer that doesn't exist.
+        assert(fs::copy_file(input/L"02 Solo.b",testSlot));
+        title(TitleMenu::Edit);
+        host.edited=true;
+        title(TitleMenu::Publish);
+        assert(host.page==TitleMenu::Setup && host.editor.result==saves::Result::Protected);
+        host.back();
+        title();
+        assert(!host.solo() && strstr(host.prompt(),"Slot 8 protected"));
+        assert(!strcmp(host.label(0),"Review segment") && host.activate(0)==TitleMenu::Edit);
+        assert(DeleteFileW(testSlot.c_str()));
         testSlot=previousSlot;
+        puts("Solo race to Chiliad without a receipt, backup and unrelated slot protection passed");
         puts("Solo Little Loop waits for the native grid and a countdown cheat blocks manual finish");
     }
     for (Segment newRoute:{Segment{1,1},Segment{1,2},Segment{1,3,0,Taxi}})
