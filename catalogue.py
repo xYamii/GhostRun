@@ -33,17 +33,30 @@ def replay_catalogue():
     return entries
 
 
+def school_catalogue():
+    path = HERE / "games/gta-sa/Schools.inc"
+    rows = [json.loads("[" + line[1:-2] + "]")
+            for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("{")]
+    if len(rows) != 4 or any(row[1] not in CHECKPOINTS for row in rows):
+        raise ValueError("Invalid school catalogue")
+    return rows
+
+
 def verify_pack(data, *, side=False):
     """Verify the GRPACK1 index and each save and replay independently."""
     expected = SIDE if side else CHECKPOINTS
     entries = [json.loads("[" + line[1:-2] + "]")
                for line in catalogue_file(side).read_text(encoding="utf-8").splitlines()
                if line.startswith("{")]
+    if [row[1] for row in entries] != list(expected):
+        raise ValueError("Invalid checkpoint order")
+    if not side:
+        entries.extend(school_catalogue())
     replays = replay_catalogue()
     header = struct.Struct("<8sI32s")
     record = struct.Struct("<40sII32s")
     offset = header.size + len(entries) * record.size
-    if len(entries) != len(expected) or len(data) < offset:
+    if len(data) < offset:
         raise ValueError("Invalid NMG catalogue or truncated pack")
     magic, count, checksum = header.unpack_from(data)
     if (magic != b"GRPACK1\0" or count != len(entries) or
@@ -51,10 +64,10 @@ def verify_pack(data, *, side=False):
         raise ValueError("Invalid NMG pack index")
     for i, (alt, number, title, path, digest) in enumerate(entries):
         label, native, reference, checksum = record.unpack_from(data, header.size + i * record.size)
-        name = f"{number} {title}".encode("ascii")[:39]
+        name = (f"{number} {title}" if i < len(expected) else title).encode("ascii")[:39]
         end = offset + SAVE + native
         replay = replays[number]
-        if (alt or number != expected[i] or label.rstrip(b"\0") != name or reference or not native or
+        if (alt or label.rstrip(b"\0") != name or reference or not native or
                 hashlib.sha256(data[offset:end]).digest() != checksum or
                 hashlib.sha256(data[offset:offset + SAVE]).hexdigest() != digest or
                 hashlib.sha256(data[offset + SAVE:end]).hexdigest() != replay[1]):
@@ -81,6 +94,8 @@ def catalogue(side=False):
         rel = path.relative_to(ROOT)
         if len(rel.parts) != 2:
             raise ValueError(f"Unknown route: {rel}")
+        if rel.parts[0] in ("Schools", "RaceStarts"):
+            continue
         number, name = path.stem.split(" ", 1)
         key = int(number)
         group = SIDE_FOLDERS.get(rel.parts[0])
@@ -94,6 +109,10 @@ def catalogue(side=False):
             raise ValueError(f"Duplicate or invalid checkpoint: {rel}")
         entries[key] = (name.removesuffix("(press F)"), rel.as_posix(), hashlib.sha256(data).hexdigest())
 
+    if not side:
+        for _, _, _, rel, digest in school_catalogue():
+            if hashlib.sha256((ROOT / rel).read_bytes()).hexdigest() != digest:
+                raise ValueError(f"School save mismatch for {rel}")
     expected = set(SIDE if side else CHECKPOINTS)
     if entries.keys() != expected:
         raise ValueError(f"Unexpected or missing checkpoints: {expected ^ entries.keys()}")
@@ -167,4 +186,4 @@ if __name__ == "__main__":
         output.write_text(generated, encoding="utf-8")
     elif output.read_text(encoding="utf-8") != generated:
         raise SystemExit("NMG saves differ from the pinned catalogue")
-    print(f"Verified {len(SIDE if args.side else CHECKPOINTS)} NMG checkpoints and their F3 replays.")
+    print("Verified 13 side missions." if args.side else "Verified 85 story saves and 4 school starts.")

@@ -117,23 +117,17 @@ class PackTests(unittest.TestCase):
         target.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
         self.tool("--check", target, ok=False)
 
-    @unittest.skipUnless((HERE / "build/V1.grpack").is_file(), "Build the V1 catalogue first")
     def test_practice_starts(self):
-        from tools.satrace.practice_pack import build_pack, checkpoint, race_start
+        from tools.satrace.practice_pack import build_pack, verify_practice
 
-        source = checkpoint((HERE / "build/V1.grpack").read_bytes())
-        build_pack(source, self.pack)
-        data = self.pack.read_bytes()
-        self.assertEqual(struct.unpack_from("<I", data, 8)[0], 4)
+        data = (HERE / "build/RaceStarts.grpack").read_bytes()
+        verify_practice(data)
         offset = 44 + 4 * 80
-        self.assertEqual(race_start(data), data[offset:offset + SAVE])
-        with self.assertRaises(ValueError):
-            race_start(data[:offset] + source + data[offset + SAVE:])
         starts = [
-            ("Air races", (328.10, 2527.58, 16.79), (125, 0)),
-            ("Chiliad Challenge", (-2311.73, -1648.22, 484.59), (125, 1000)),
-            ("BMX Challenge", (1949.09, -1377.72, 18.75), (175, 1000)),
-            ("NRG-500 Challenge", (-1693.53, 80.72, 3.75), (1000, 0)),
+            ("Street and Air Races", (327.50, 2527.34, 16.78), (125, 0)),
+            ("Chiliad Challenge", (-2312.14, -1652.63, 483.70), (125, 1000)),
+            ("BMX Challenge", (1945.98, -1376.15, 26.60), (175, 1000)),
+            ("NRG-500 Challenge", (-1692.94, 74.15, 11.50), (1000, 0)),
         ]
         for i, (name, position, skills) in enumerate(starts):
             with self.subTest(name=name):
@@ -141,11 +135,24 @@ class PackTests(unittest.TestCase):
                 self.assertEqual((label.rstrip(b"\0"), native, reference), (name.encode(), 0, 0))
                 entry = data[offset + i * SAVE:offset + (i + 1) * SAVE]
                 self.assertEqual(sum(entry[:-4]), int.from_bytes(entry[-4:], "little"))
-                for actual, expected in zip(struct.unpack_from("<3f", entry, 55115), position):
+                (self.folder / f"{name}.b").write_bytes(entry)
+                players = entry.index(b"BLOCK", 322) + 5
+                for actual, expected in zip(struct.unpack_from("<3f", entry, players + 20), position):
                     self.assertAlmostEqual(actual, expected, delta=0.01)
-                self.assertEqual(struct.unpack_from("<2i", entry, 124631), skills)
+                self.assertEqual(struct.unpack_from("<2i", entry, 124653 + 764), skills)
                 self.assertEqual(struct.unpack_from("<i", entry, 326 + 4 * 1398)[0], int(i == 0))
                 self.assertEqual(struct.unpack_from("<2i", entry, 326 + 4 * 2795), (0, 0))
+        build_pack(self.folder, self.pack)
+        self.tool("--check", self.pack)
+        self.assertEqual(self.pack.read_bytes(), data)
+        for i in range(4):
+            damaged = bytearray(data)
+            damaged[offset + i * SAVE + 10] ^= 1
+            with self.assertRaises(ValueError):
+                verify_practice(damaged)
+        (self.folder / "BMX Challenge.b").write_bytes(save(1))
+        with self.assertRaises(ValueError):
+            build_pack(self.folder, self.folder / "wrong.grpack")
 
     @unittest.skipUnless((HERE / "build/V1.grpack").is_file(), "Build the V1 catalogue first")
     def test_v1_replay_mapping(self):
@@ -153,7 +160,8 @@ class PackTests(unittest.TestCase):
         target = self.pack.with_name("V1.grpack")
         target.write_bytes(data)
         self.tool("--check", target)
-        start = 44 + 80 * 85
+        self.assertEqual(struct.unpack_from("<I", data, 8)[0], 89)
+        start = 44 + 80 * 89
         offset = start
         ranges = [(7, "1 Big Smoke"), (8, "2 OG Loc"), (28, "3 Life's a Beach"),
                   (35, "4 Badlands"), (86, "5 Farewell my Love")]
@@ -169,6 +177,12 @@ class PackTests(unittest.TestCase):
             name = next(name for end, name in ranges if number <= end)
             replay = data[offset + SAVE:offset + SAVE + native]
             self.assertEqual(hashlib.sha256(replay).hexdigest(), digests[name], number)
+            offset += SAVE + native
+        for i, title in enumerate(("Driving School", "Bike School", "Boat School", "Flight School"), 85):
+            label, native, reference = struct.unpack_from("<40sII", data, 44 + 80 * i)
+            self.assertEqual((label.rstrip(b"\0"), native, reference), (title.encode(), len(REP), 0))
+            replay = data[offset + SAVE:offset + SAVE + native]
+            self.assertEqual(hashlib.sha256(replay).hexdigest(), digests["5 Farewell my Love"])
             offset += SAVE + native
         self.assertEqual(offset, len(data))
         # A structurally valid pack with a different F3 replay is not V1.

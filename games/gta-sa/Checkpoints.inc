@@ -56,7 +56,7 @@
 {false, 56, "Highjack", "4 Desert/56 Highjack.b", "4cb5f9b205c9748cf9ffe997a77fb2b30b4424cb867914d9df52365001784d35"},
 {false, 57, "Interdiction", "4 Desert/57 Interdiction.b", "70236cb5919a581f9230ed7f5782db8499ad100a75ea3aa8c98f1e3e5ddf6719"},
 {false, 58, "Learning to Fly", "4 Desert/58 Learning to Fly.b", "679668e3d98bafc7bcae30f142a216273b560959e2cedb50fb33a97358134d59"},
-{false, 59, "N.O.E.", "4 Desert/59 N.O.E..b", "e5b667fc54662134115be7ca5d4aa01fa38bf5dc6e8b0c2ad7afbee925e1b12f"},
+{false, 59, "N.O.E.", "4 Desert/59 N.O.E..b", "cf41c7d6539ee6e85391b0d261cfade1808c392179d172e0c36f7d5c0fce1262"},
 {false, 60, "Stowaway", "4 Desert/60 Stowaway.b", "6e87b42c90a71088e0d0da4d0a030f65e089981fd098a3a578d34e19725da93a"},
 {false, 61, "Fender Ketchup", "5 Las Venturas/61 Fender Ketchup.b", "4308d1fc4d1067341552b20a5f26a7eb5b72ef0dfd5cc7790e4348b6b73add5a"},
 {false, 62, "Explosive Situation", "5 Las Venturas/62 Explosive Situation.b", "e4184d246aaecb481b4ee620edd55d75f1ce0019b1e0f35e2811f281355e2740"},

@@ -95,13 +95,14 @@ void collect(const fs::path& folder,std::vector<Source>& entries,bool root)
 // IDs. Use the same inclusive ranges as the in-game reader.
 void collectBuiltin(const fs::path& folder,std::vector<Source>& entries,int first)
 {
-    for (const auto& cp:checkpoints)
+    for (int i=0;i<packCount(first);++i)
     {
-        if (packFirst(cp.number)!=first) continue;
+        const auto& cp=packEntry(first,i);
         Source input;
         input.save=folder/cp.path;
         if (!fs::is_regular_file(input.save)) error(L"Missing NMG save",input.save);
-        input.name=std::to_wstring(cp.number)+L" "+fs::path(cp.name).wstring();
+        input.name=fs::path(cp.name).wstring();
+        if (i<packMissionCount(first)) input.name=std::to_wstring(cp.number)+L" "+input.name;
         if (const auto* rep=v1Replay(cp.number))
         {
             input.native=folder/rep->path;
@@ -231,7 +232,7 @@ int wmain(int argc,wchar_t** argv)
         if (interactive)
         {
             std::wstring summary=side ? L"Zero, Cesar and Heist: 13 saves with Farewell My Love.":
-                v1 ? L"NMG V1: 85 saves. F3 replay ranges:\n" :
+                v1 ? L"NMG V1: 85 story saves and 4 school starts. F3 replay ranges:\n" :
                 L"Check the files to include ("+std::to_wstring(entries.size())+L" saves)\n";
             if (first)
             {

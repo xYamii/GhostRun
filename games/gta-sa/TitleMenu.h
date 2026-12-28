@@ -57,7 +57,7 @@ struct TitleMenu
     int row{};
     bool connected{},host{},busy{};
     bool ready{},canReady{},hostOnly{},canStart{},racing{},running{};
-    bool soloSlot{},preparing{};
+    bool soloSlot{},preparing{},shareRequired{};
     bool restartable() const { return host && racing && soloSlot; }
     bool startRow() const { return host && !solo() && (hostOnly || (soloSlot && players>1)); }
     bool solo() const { return host && !hostOnly && players==1 && canReady && !preparing && !racing && !busy; }
@@ -144,6 +144,7 @@ struct TitleMenu
         case RaceAction:
             if (solo()) return "Start solo   F10";
             if (host && (preparing || racing)) return restartable() ? "Reset race" : "Stop race";
+            if (host && shareRequired) return "Review segment";
             if (startRow()) return canStart ? "Start race   F10" : "Waiting for runners";
             return ready ? "Unready" : canReady ? "Ready" : "Waiting for sync";
         }
@@ -556,6 +557,7 @@ struct TitleMenu
             case RaceAction:
                 if (solo()) return Solo;
                 if (host && (preparing || racing)) return restartable() ? Reset : Stop;
+                if (host && shareRequired) return Edit;
                 if (startRow()) return canStart ? Start : None;
                 return canReady ? ToggleReady : None;
             }
