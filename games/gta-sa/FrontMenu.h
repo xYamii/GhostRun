@@ -133,7 +133,8 @@ struct Page
                 const auto f=t.setupItem(i);
                 if (t.page==T::Setup && f==7) r.mark=Mark::Play;
                 else if ((t.page==T::Setup && (f==8 || (f==3 && t.editor.tournament()) ||
-                    (f==4 && t.editor.draft.customChiliad()))) || (t.page==T::Advanced && f!=6))
+                    (f==4 && t.editor.draft.customChiliad()))) || (t.page==T::Advanced && f!=6) ||
+                    (t.page==T::ConditionsPage && i==T::moreRow))
                     r.mark=Mark::Next;
                 else if (t.page==T::OrderPage && i>=2)
                 {

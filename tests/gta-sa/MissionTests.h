@@ -8,15 +8,15 @@ inline void testMissions()
     Segment plan{2,5,0,0};
     Route route(plan);
     assert(route.count==4 && route.autoFinish);
-    assert(Route({2,86,0,0}).count==89);
-    assert(Route({1,86}).count==90 && !Route({1,87}).count);
+    assert(Route({2,86,0,0}).count==91);
+    assert(Route({1,86}).count==92 && !Route({1,87}).count);
     Segment intro{1,1};
     assert(intro.newGame() && intro.valid() && !strcmp(Route(intro).steps[0]->pass,"INTRO_1"));
     assert(strandOf(1)->global==448 && strandOf(1)->value==1);
     intro.source=1;
     assert(!intro.valid());
     assert(Route({23,23,0,0}).count==1);
-    assert(Route({84,86,0,0}).count==1);
+    assert(Route({84,86,0,0}).count==3);
     assert(Route({28,29,0,0}).count==3 && Route({40,41,0,0}).count==3);
     assert(Route({66,67,0,0}).count==3 && Route({41,41,0,0}).steps[0]->checkpoint==48);
     assert(!Route({2,87,0,0}).count && !Route({2,5,1,0}).count);
@@ -30,9 +30,24 @@ inline void testMissions()
     {
         const Route one({n,n});
         assert(one.count==1 && one.autoFinish && canonical(n)>=canonical(n-1));
-        assert(saveForSplit(one.steps[0]->checkpoint)==(n==85 || n==86 ? 84 : n));
+        assert(saveForSplit(one.steps[0]->checkpoint)==n);
     }
     MissionTracker t;
+    for (BYTE start=84;start<=86;++start)
+    {
+        const Segment finale{start,86};
+        const Route r(finale);
+        t.begin(start,finale,r);
+        Observation obs{};
+        obs.strandsRead=true;
+        for (int part=start;part<=87;++part)
+        {
+            obs.strands.fill(part-82);
+            t.ingest(r,obs,part*100);
+            assert(t.current().completed==part-start);
+        }
+        assert(t.current().split==8700);
+    }
     Segment ordered{2,5,0,Story};
     ordered.order={3,{2,5,3}};
     Route custom(ordered);

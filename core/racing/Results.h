@@ -42,6 +42,7 @@ public:
     unsigned lineCount{};
     char title[48]{};
     bool results{}, shown{};
+    DWORD secondsLeft{};
 
     static bool finished(const Board& b,const typename Board::Row& row)
     {
@@ -49,7 +50,20 @@ public:
             (b.route.autoFinish || row.progress.manual);
     }
     bool bannerVisible(DWORD now) const { return banner && now-bannerAt<bannerMs; }
-    void toggle() { if (results) shown=!shown; }
+    void toggle()
+    {
+        if (results) { shown=!shown; manualDisplay=true; secondsLeft=0; }
+    }
+    // Opt in from the game HUD. Start on the first visible frame so a
+    // fade or a menu at the finish cannot consume the whole interval.
+    void autoHide(DWORD now,DWORD duration)
+    {
+        if (!results || !shown || manualDisplay) return;
+        if (!displayStarted) { displayedAt=now; displayStarted=true; }
+        const DWORD elapsed=now-displayedAt;
+        if (elapsed>=duration) shown=false;
+        else secondsLeft=(duration-elapsed+999)/1000;
+    }
 
     void begin(DWORD id)
     {
@@ -160,7 +174,8 @@ public:
         results=true;
     }
 private:
-    DWORD epoch{};
+    DWORD epoch{},displayedAt{};
+    bool displayStarted{},manualDisplay{};
     unsigned seen{};
     Progress outcomes[8]{};
     RunnerNames roster{};

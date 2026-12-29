@@ -161,11 +161,10 @@ The following steps cover the built-in checkpoints and personal slots.
 
 ## Quick start
 
-1. Use the same **Protocol 32** build on every PC. Close GTA, extract the
-   ZIP and follow `INSTALL.txt`. You need an ASI loader. The full ZIP includes
+1. Use the same **Protocol 36** build on every PC. Close GTA, extract the
+   ZIP and follow `INSTALL.txt`. You need an ASI loader. The release ZIP includes
    `V1.grpack` with 85 story starts and four school saves, `SideMissions.grpack` with 13 optional missions and
-   `RaceStarts.grpack` with four practice starts. The smaller
-   `-no-pack` ZIP works for guests, personal saves and custom packs.
+   `RaceStarts.grpack` with seven practice starts.
 2. Start GTA, set your nickname in **GhostRun > Player settings** and load a save.
    Open **Esc > GhostRun** in gameplay. Try **Demo room** on a fresh install, or have
    one player choose **Create lobby**. Guests choose **Browse lobbies**.
@@ -237,7 +236,10 @@ the runner leaves. A runner can appear offline after two seconds without
 updates. GhostRun waits up to 30 seconds from their last update before
 counting a lost connection as DNF. Withdrawing from the run takes effect
 immediately. Mission tracking continues during full camera fades.
-F6 closes the table. Use **Show results** until the next GO or a new connection.
+The table closes after 10 seconds or when you press F6. **Show results**
+opens it again until you close it, start another run or reconnect.
+GhostRun keeps the room connection alive while GTA is in the background
+as long as the game continues to process Windows messages.
 
 If GTA accepts a built-in cheat code after the segment loads and before
 you finish, you get a DNF. Other runners keep racing. Reloading the save
@@ -246,6 +248,9 @@ leg. Cheat counts already in the save and codes entered in free roam
 do not count against a new run. All players need the updated ASI.
 
 ## Ghosts and rooms
+
+When a runner controls an RC vehicle, their ghost and radar marker follow
+the RC model. They switch back to CJ when remote control ends.
 
 With no GhostRunLAN.ini beside the ASI, Esc > GhostRun > Private rooms > Demo room starts a private
 one-PC test on 127.0.0.1. Walk or drive and
@@ -322,9 +327,9 @@ shows CONNECTING... and Esc > GhostRun > Cancel connecting stops a slow lookup.
 **Reconnect to last room** uses the room you last created or joined.
 
 Packets older or newer than 10 s are refused, so all PCs need roughly
-correct Windows clocks. When a room member's packets are genuine but
-their clock differs, both sides show "CLOCKS DIFFER BY N S: SYNC WINDOWS
-TIME" instead of a silent "NO ANSWER". LAN rooms pick the address of the
+correct Windows clocks. If a guest cannot connect or a runner disappears,
+check the time on both PCs. A rejected packet no longer triggers a popup
+or blocks readiness for the whole room. LAN rooms pick the address of the
 adapter with a default gateway, so VirtualBox/VPN host-only adapters are
 skipped; set `[Host] Address=` to override. The host's firewall must
 allow inbound UDP on the LAN port; Internet rooms need no inbound rule.
@@ -345,7 +350,7 @@ roster, shown on the standings, status line and ghost tags. A name a
 player sets in GhostRunSA.ini takes priority. Without either, players
 show as P1 to P8.
 
-1. Install the same **protocol 32** GhostRunSA.asi on every PC. Older
+1. Install the same **protocol 36** GhostRunSA.asi on every PC. Older
    builds will not appear in the room. Existing room INIs still work.
    The generator prints a fresh folder inside rooms. Keep the host
    folder private. Copy its GhostRunLAN.ini beside the host ASI.
@@ -502,7 +507,7 @@ leaves that file in place. Sharing a new start selects its replay afresh.
    **Stop race** or leaving the room releases the hold. Offline practice
    and races without a selected checkpoint allow movement before countdown.
    Enter mission markers normally. Every main checkpoint ends on an
-   automatic split; F6 > Finish now is only needed for a repeat tournament win.
+   automatic split. **F6 > Finish now** is available for race goals.
 
 If the fade never clears within 15 seconds or the grid loses visible
 gameplay for three seconds, the plugin releases controls and clears
@@ -552,8 +557,8 @@ GhostRunPack.exe --check "My route.grpack"
 
 ### RaceStarts practice pack
 
-Copy the updated `RaceStarts.grpack` from the full ZIP next to `GhostRunSA.asi`.
-Starting from V1, choose a race or challenge in **Segment setup**. The **Save**
+Copy the updated `RaceStarts.grpack` from the release ZIP next to `GhostRunSA.asi`.
+Starting from V1, choose a race, challenge, courier route or Trucking. The **Save**
 row follows the goal. Choose **Share pack entry** or **Share segment**.
 Only the host needs the pack. Personal slots and custom packs keep their
 own starting positions. To browse packs manually, press Left from V1.
@@ -562,7 +567,15 @@ own starting positions. To browse packs manually, press Left from V1.
   street or air race under **Races and schools** and start the run.
   GhostRun moves CJ to the venue and selects the course. The shared
   countdown waits for every runner to reach the starting grid. **Any race
-  win** leaves the course choice to you.
+  win** starts at the Los Santos marker and leaves the course choice to you.
+- **LS Courier**, **SF Courier** and **LV Courier** each select their own
+  save. CJ keeps the saved position near the shop vehicle at GO. Choose
+  1 to 4 runs under **Goal**. Each return to the selected shop counts.
+- **Stadium** and **Trucking** share the unlocked race save.
+  GhostRun moves CJ to the event marker at GO.
+  For 8-Track and Dirt Track, it raises driving or motorcycle skill
+  to 20% if needed. The LV stadium weekday selects Dirt Track or Kickstart.
+  These adjustments apply in memory to this practice start only.
 - **Chiliad Challenge** starts near the summit bike with full
   cycling skill and no downhill wins.
 - **BMX Challenge** starts beside the Glen Park skate park BMX with
@@ -661,7 +674,6 @@ route from a new game. Loading a save manually withdraws you from the run.
 | 69/70 Unique Stunts | Complete 69 jumps and discover all 70, in either order |
 | Taxi | 50 paid fares |
 | Vigilante, Firefighter, Paramedic | Complete level 12 of the selected activity |
-| LS Courier | Complete all four runs at Roboi's Food Mart in Los Santos |
 
 A shorter collectibles goal counts any mix of the four sets. Shorter
 Unique Stunts goals count successful landings alone, including a custom
@@ -671,9 +683,6 @@ On the full route, at 69 completed jumps the HUD shows **Find last jump** if one
 undiscovered. Discovering it finishes the route even if the landing fails.
 If you discovered all 70 first, your 69th successful landing finishes the run.
 
-LS Courier counts completed returns to the shop. SF and LV Courier need
-their own unlocked saves and are outside this release.
-
 ### Save-based activities
 
 Choose **Save** and **Goal**. On the built-in Save row, hold **Shift** and
@@ -682,14 +691,15 @@ switch between built-in saves, custom packs and personal slots.
 
 | Route | Goal | What counts |
 | --- | --- | --- |
+| LS, SF or LV Courier | 1 to 4 runs | Completed returns to the selected shop only |
 | Trucking | 1–8 deliveries | Successful deliveries since GO |
 | Challenges | BMX Challenge | Collect 19 rings in a single attempt at the Glen Park skate park |
 | Challenges | NRG-500 Challenge | Collect 18 rings in a single attempt at the Easter Basin dry dock |
-| Challenges | Chiliad (1 win) | Win the next downhill race in the save |
-| Challenges | Chiliad (3 wins) | Win each of the three downhill courses once |
+| Challenges | Chiliad single course | Win Scotch Bonnet, Birdseye Winder or Cobra Run |
+| Challenges | Chiliad (3 wins) | Win Scotch Bonnet, Birdseye Winder and Cobra Run in order |
 | Challenges | Chiliad (custom) | Win the host's selection of one to three courses in order |
 | Races and schools | Any race win | Any new tournament win with a changed race pass key |
-| Races and schools | One event | That event's first win or pass during the race |
+| Races and schools | One event | Cross the finish line or pass the selected event |
 
 With the built-in **Save** selected, choose **Races and schools** and set
 **Goal** to a school. The Save row shows the school name. The host needs
@@ -718,17 +728,30 @@ result or press Enter to browse, then Enter again to select. You can also
 cycle through goals with Left and Right on the **Goal** row.
 
 The list includes **Any race win**, 16 street races, six air races,
-8-Track, Dirt Track, Kickstart, Blood Bowl and all four schools. A named
-race or stadium event finishes on its first win.
-If the save already records a win, use **F6 > Finish now** when you win
-again. Standings mark this as a manual finish.
+8-Track, Dirt Track, Kickstart, Blood Bowl and all four schools.
+Named street and air races, 8-Track and Dirt Track count a finish in
+any position. Kickstart and Blood Bowl require a win. **Any race win**
+still requires a new tournament win.
+
+After a crash or a failed attempt, load the same **slot 8** from the GTA
+pause menu. On the RaceStarts save, GhostRun takes CJ back to the marker
+and selects the same street or air race. Stadium events return to their
+entry marker. A race list resumes at the current leg. The session clock
+keeps running and previous finishes stay on the board. You can also get
+out of the vehicle after a failure to retry without loading.
+
+With **Any race win**, GhostRun remembers the last tournament course
+it saw you start during the run. In offline practice, select a named
+race to have it start automatically when you load slot 8.
+For an event already won in a personal save, **F6 > Finish now** is
+available as a manual fallback.
 
 Activity detection is experimental on the target US game and still needs
 in-game testing.
 
 ### Bike challenges
 
-Use the same protocol 32 build on all PCs. In **Segment setup**, choose
+Use the same protocol 36 build on all PCs. In **Segment setup**, choose
 **Route > Challenges** and set **Goal**. Challenges require a save. Use
 the [RaceStarts practice pack](#racestarts-practice-pack) or pick a save
 near the bike with the area unlocked, then share the segment.
@@ -751,12 +774,29 @@ highlighted course. **Move earlier** and **Move later** change the order.
 Changing **Course** to one already listed swaps their positions. Choose
 **Done**, then **Share save**. Guests can review the host's order.
 
-Get on the summit bike for each attempt. GhostRun selects the next course
+Get on the summit bike for each attempt. With the Chiliad practice save,
+dismount after a failure or between courses to return to the summit.
+GhostRun selects the next course
 as the mission starts. A loss leaves the same course next. The clock runs
 continuously between races. The course selector changes in the running
 game, so use a practice save if you want to keep normal story progression.
 
 ## Automatic splits and standings
+
+The fraction beside a name counts completed route steps. A separate column
+appears when the game reports progress within the current attempt.
+
+- **CP** counts checkpoints passed in Chiliad and native road, air and
+  stadium races. On circuits the total covers every lap.
+- **Points** shows progress toward beating the Kickstart record. **Sec**
+  compares the Blood Bowl clock in whole seconds to the time to beat.
+- **Drops** counts deliveries in the current LS, SF or LV Courier run.
+  Return to the shop after the last drop to earn the run split.
+- **Saved**, **Fires** and **Targets** count patients delivered, fires
+  extinguished and targets cleared on the current service level.
+
+A dash means no current reading for that runner. These counters reset on
+a new attempt and have no effect on split times, ranking or finish rules.
 
 During a timed segment P1 through P8 are ranked by completed route
 missions, then cumulative time at the latest split. The clock stops
@@ -775,7 +815,8 @@ thread before advancing on a changed pass key. Cleanup without a pass
 leaves the runner on the same step. Local splits are sampled during
 gameplay, so frame rate and LAN delays can affect precision.
 
-The three End of the Line starts share the last mission pass.
+End of the Line parts 1, 2 and 3 have separate splits. Select 084 to 086 for
+all three, or set both endpoints to the same part to time just that part.
 Some steps, including the Jizzy cutscene and Fish in a Barrel, have
 no separate NMG save. They still count when a range spans them.
 
@@ -808,7 +849,8 @@ Health ranges from 1 to 100, capped at CJ's maximum. Armour ranges from
 0 to 100. Shift changes these in steps of ten. Left from Original selects
 the maximum.
 
-Game time and weather are never changed. They come from the save, and
+The hour and weather come from the save. Only the LV stadium practice
+start adjusts the weekday to select the event.
 GTA's own weather pattern follows from there, the same on every PC that
 loads the same save.
 
@@ -818,16 +860,23 @@ leave the built-in save packs unchanged.
 
 ### Starting weapons
 
-Under **Starting conditions**, select **Preset** and use Left/Right for a preset. Choices include
-Pistol and Micro Uzi, Shotgun and AK-47, MP5 and M4, Silenced and sniper,
-and All five slots. Original keeps the checkpoint inventory. Each preset
-replaces the draft choices for all five rows. Edit any row to customize it.
+Open **More settings**, then **Starting conditions** or **Loadout**.
+Use Left/Right on **Preset** to choose a set. **Original** keeps the
+checkpoint inventory. **Five firearms** keeps the previous five-gun set.
+**All 12 slots** fills every editable slot. Changing the preset resets
+all 12 choices, including those on the second page.
+
+The first page covers handguns, shotguns, SMGs and assault rifles.
+Open **More weapons** for rifles, heavy weapons, explosives, tools,
+melee weapons, special equipment, brass knuckles and gifts.
+Satchel charges automatically include the detonator in its own slot.
 
 - Left/Right cycles the weapons in that slot. Original leaves that slot
   and its ammunition untouched. Other slots and equipment stay unchanged.
 - On a chosen weapon, hold Shift with Left/Right to adjust ammo by ten.
   Ctrl changes ammo by one and Ctrl + Shift by a hundred. The range is 1 to 999 total rounds,
   including the loaded magazine. Changing weapons selects a default count.
+  Melee weapons, equipment, brass knuckles and gifts have no ammo setting.
 - Apply the segment to confirm the list. Changing any item or ammo count requires
   every guest to confirm the new setup.
 
@@ -865,8 +914,8 @@ Guests can lag by network and frame delay. The clock keeps running through
 failures, replay skips and pauses. A separate timer tracks active ghost takes.
 Late joiners see WATCH. The countdown freezes local simulation for ready
 participants until GO. F9 cancels during the countdown. Escape after GO
-still counts against race time, including on guests. A paused or stalled
-game may temporarily disappear from other players' screens.
+still counts against race time, including on guests. If Windows suspends the game entirely,
+its ghost may disappear until it resumes.
 
 ## Local recording
 
@@ -924,10 +973,13 @@ If the limits are reached, remaining uncached poses use outlines.
 ## Build and test
 
 Run from the repository root in an x86 Native Tools Command Prompt for VS 2022.
-Put all three packs from the matching full ZIP in `build/`. To rebuild them
+Put all three packs from the matching release ZIP in `build/`. To rebuild them
 from local saves, keep the numbered NMG saves and Replays folder in
 `games/gta-sa/nmg save/`. Put the four school saves in its `Schools/`
-folder and the four practice saves in `RaceStarts/`. Use the names in
+folder and the four race and challenge saves in `RaceStarts/`. Keep
+`LS Courier.b`, `SF Courier.b` and `LV Courier.b` directly in
+`games/gta-sa/nmg save/`. The practice pack builder also accepts all
+seven files in one directory via `--saves`. Use the names in
 `Schools.inc` and `RaceStarts.inc` with the `.b` extension.
 
 ```bat
@@ -954,7 +1006,7 @@ in DxWnd after changing the game integration.
 Run `python package.py` after building the plugin and preparing all three
 packs in `build/`. It verifies their contents against the catalogues and
 writes `dist/GhostRunSA-p<protocol>-<hash>` plus a ZIP. The supplied saves
-are packaged unchanged. Use `--no-pack` to omit the packs. Both ZIPs include
+are packaged unchanged. Distribute this one ZIP. It also includes
 the ASI, GhostRunPack.exe, SHA256SUMS.txt, example INIs, README.md,
 RELEASE_NOTES.md and INSTALL.txt.
 Close GTA and back up your previous files before copying the update by hand.
@@ -963,7 +1015,9 @@ To restore the previous build, close GTA and copy those backups back.
 The Release build also builds GhostRunPack.exe. GridTests runs it to
 test sharing between two local clients. `test_pack.py` checks pairing,
 bad inputs and damaged packs. `test_package.py` uses both Release binaries
-and the built-in packs to verify the contents and checksums of both ZIP variants.
+and the built-in packs to verify the release ZIP and its checksums.
+The optional `--no-pack` flag is available for local testing without the
+built-in saves.
 
 Run `python catalogue.py` for V1 and `python catalogue.py --side` for the
 Zero, Cesar and Heist folders in `games/gta-sa/nmg save`. Use `--saves PATH`

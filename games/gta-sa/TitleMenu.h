@@ -31,7 +31,7 @@ inline bool titleMouseColumn(int x,int width)
 
 struct TitleMenu
 {
-    enum Page { Closed, Home, Private, Join, Room, Players, Directory, Profile, Setup, Advanced, Picker, ConditionsPage, OrderPage };
+    enum Page { Closed, Home, Private, Join, Room, Players, Directory, Profile, Setup, Advanced, Picker, ConditionsPage, MoreWeapons, OrderPage };
     enum Action { None, Create, Paste, Connect, Copy, Leave, ToggleReady, Edit, Publish, Retry,
                   ToggleRole, Start, Reset, Stop, Solo };
     LobbyBrowser browser;
@@ -52,6 +52,11 @@ struct TitleMenu
     bool dirty{},edited{},retry{},hasReference{};
     std::vector<std::wstring> references;
     int reference{};
+    // Eight native rows plus Back. Health, armour, preset and a link
+    // leave four editable slots on the first page.
+    static constexpr int firstSlots=4, moreRow=3+firstSlots;
+    static_assert(std::size(loadoutSlots)-firstSlots<=8);
+    int loadoutIndex(int i) const { return page==MoreWeapons ? firstSlots+i : i-3; }
     char setupRows[9][72]{},progress[80]{};
     Page page=Closed;
     int row{};
@@ -175,6 +180,7 @@ struct TitleMenu
         else if (page==Picker) { show(Setup); row=picker.returnRow(); }
         else if (page==Advanced) { show(Setup); row=groupBreak(); }
         else if (page==OrderPage && editor.raceList()) { show(Setup); row=editor.tournament() ? 2 : 3; }
+        else if (page==MoreWeapons) { show(ConditionsPage); row=moreRow; }
         else if (page==ConditionsPage || page==OrderPage)
         {
             const int previous=page==OrderPage || editor.draft.activity ? 0 : 1;
@@ -214,6 +220,7 @@ struct TitleMenu
             int(editor.draft.customChiliad());
         if (page==Advanced) return 2+int(!editor.draft.activity)+int(allowGhost);
         if (page==Picker) return picker.rows();
+        if (page==MoreWeapons) return int(std::size(loadoutSlots))-firstSlots+1;
         if (page==ConditionsPage || page==OrderPage) return 9;
         return 3;
     }
@@ -236,6 +243,7 @@ struct TitleMenu
         if (page==Picker) return picker.raceGoals ? "Races and schools" : picker.field==2 ? "Start mission" : "Finish mission";
         if (page==Advanced) return "More settings";
         if (page==ConditionsPage) return "Loadout";
+        if (page==MoreWeapons) return "More weapons";
         if (page==OrderPage) return editor.draft.customChiliad() ? "Chiliad courses" :
             editor.tournament() ? "Race list" : editor.draft.splitLabel();
         return page==Players ? "Players" : page==Room ? "Lobby" : "GhostRun";
@@ -271,7 +279,15 @@ struct TitleMenu
                 art.dictionary,art.texture);
             return hint;
         }
+        if (page==ConditionsPage && row==moreRow) return "Rifles, heavy weapons, explosives, tools, melee, equipment, hand and gifts.";
         if (!host) return "The host chooses the segment and starting conditions.";
+        if ((page==ConditionsPage || page==MoreWeapons) && row<rows()-1)
+        {
+            const int index=loadoutIndex(row);
+            if (index>=0) return loadoutSlots[index].ammo ?
+                "Ammo with left / right and Ctrl (1), Shift (10) or both (100)." :
+                "Left / right changes the item. Original keeps the save's item.";
+        }
         if (page!=Setup) return "Use left and right to change a value. Hold Shift for larger steps.";
         if (row==rows()-1) return "Return to the lobby.";
         const int field=setupItem(row);
@@ -372,6 +388,7 @@ struct TitleMenu
         const unsigned flags=(fast ? SegmentMenu::Fast : 0)|(ctrl ? SegmentMenu::Ctrl : 0);
         if (page==Setup && i==8) { show(Advanced); return; }
         if (page==Advanced && i==5) { show(ConditionsPage); return; }
+        if (page==ConditionsPage && i==moreRow) { show(MoreWeapons); return; }
         if (page==Advanced && i==4 && editor.hasOrder()) { editor.step=0; show(OrderPage); return; }
         if (page==Setup && ((i==3 && editor.tournament()) || (i==4 && editor.draft.customChiliad())))
         {
@@ -397,9 +414,9 @@ struct TitleMenu
             if (i==5) editor.updateOrder(SegmentMenu::Remove,0,0);
             if (i==6) editor.updateOrder(SegmentMenu::Ctrl|SegmentMenu::Remove,0,0);
         }
-        else if ((page==Setup && i<4) || page==ConditionsPage)
+        else if ((page==Setup && i<4) || page==ConditionsPage || page==MoreWeapons)
         {
-            editor.field=page==ConditionsPage ? i+6 : i ? i-1 : SegmentMenu::sourceField;
+            editor.field=page==Setup ? (i ? i-1 : SegmentMenu::sourceField) : 9+loadoutIndex(i);
             if (editor.skipped(editor.field)) return;
             editor.visible=true;
             editor.update(flags|(direction>0 ? SegmentMenu::Right : SegmentMenu::Left),0,false,{});
@@ -415,18 +432,27 @@ struct TitleMenu
     {
         const auto& d=editor.draft;
         auto& line=setupRows;
-        if (page==ConditionsPage)
+        if (page==ConditionsPage || page==MoreWeapons)
         {
             const auto& c=d.settings;
-            if (c.health) sprintf_s(line[0],"Health   %d",c.health); else strcpy_s(line[0],"Health   Original");
-            if (c.armour) sprintf_s(line[1],"Armour   %d",c.armour-1); else strcpy_s(line[1],"Armour   Original");
-            const int preset=presetIndex(c.items);
-            sprintf_s(line[2],"Preset   %s",preset<0 ? "Custom" : presets[preset].name);
-            for (int i=0;i<5;++i)
+            if (page==ConditionsPage)
             {
+                if (c.health) sprintf_s(line[0],"Health   %d",c.health); else strcpy_s(line[0],"Health   Original");
+                if (c.armour) sprintf_s(line[1],"Armour   %d",c.armour-1); else strcpy_s(line[1],"Armour   Original");
+                const int preset=presetIndex(c.items);
+                sprintf_s(line[2],"Preset   %s",preset<0 ? "Custom" : presets[preset].name);
+                strcpy_s(line[moreRow],"More weapons");
+            }
+            const int end=page==ConditionsPage ? moreRow : rows()-1;
+            for (int r=page==ConditionsPage ? 3 : 0;r<end;++r)
+            {
+                const int i=loadoutIndex(r);
+                auto& text=line[r];
                 const auto item=c.items[i];
-                if (const auto* w=weaponFor(i,item.type)) sprintf_s(line[3+i],"%s   %d",w->name,item.ammo);
-                else sprintf_s(line[3+i],"Weapon %d   Original",i+1);
+                const auto* w=weaponFor(i,item.type);
+                const auto& slot=loadoutSlots[i];
+                if (w && slot.ammo) sprintf_s(text,"%s   %s  %d",slot.name,w->name,item.ammo);
+                else sprintf_s(text,"%s   %s",slot.name,w ? w->name : "Original");
             }
         }
         else if (page==OrderPage && editor.raceList())

@@ -33,8 +33,9 @@ int main()
     restoreIfPresent(&desc, &packet, copy);
     assert(desc == 42);
     BYTE ped[0x590]{}, car[0x40]{}, matrix[0x40]{};
-    uintptr_t player = 0;
-    const auto slot = uintptr_t(&player);
+    uintptr_t info[0xB0/sizeof(uintptr_t)+1]{};
+    auto& player=info[0];
+    const auto slot = uintptr_t(info);
     Sample s{};
     assert(!sample(slot, s));
     player = uintptr_t(ped);
@@ -52,6 +53,25 @@ int main()
     const Position pos{1, 2, 3};
     memcpy(matrix + 0x30, &pos, sizeof(pos));
     assert(sample(slot, s) && s.riding && s.model == 411 && s.position.z == 3);
+    // Remote vehicles override CJ only while a valid RC is controlled.
+    ped[0x46D]=0;
+    info[0xB0/sizeof(uintptr_t)]=vehicle;
+    car[0x36]=2;
+    assert(sample(slot,s) && !s.riding);
+    const float one=1.f;
+    for (unsigned offset : {0,20,40}) memcpy(matrix+offset,&one,sizeof(one));
+    for (WORD rc : {WORD(441),WORD(464),WORD(465),WORD(501),WORD(564),WORD(594)})
+    {
+        memcpy(car+0x22,&rc,sizeof(rc));
+        uintptr_t live{};
+        assert(sample(slot,s,&live) && live==vehicle && s.riding && s.model==rc && s.position.z==3);
+        assert(lan::validPose(lan::encode(s)));
+    }
+    info[0xB0/sizeof(uintptr_t)]=0;
+    assert(sample(slot,s) && !s.riding);
+    memcpy(car+0x22,&model,sizeof(model));
+    ped[0x46D]=1;
+    assert(sample(slot,s) && s.riding && s.model==411);
     static Replay replay;
     {
         BYTE ai[24]{}, parent[12]{}, task[0x50]{};

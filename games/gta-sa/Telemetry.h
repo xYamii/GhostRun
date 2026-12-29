@@ -49,6 +49,26 @@ inline bool readPose(uintptr_t entity, Sample& s)
     return true;
 }
 
+// CPlayerInfo::m_pRemoteVehicle is separate from the car occupied by CJ.
+// Keep the regular player pose as fallback while the RC entity goes away.
+inline uintptr_t remoteVehicle(uintptr_t playerSlot,Sample& player)
+{
+    uintptr_t vehicle{},check{};
+    BYTE type{};
+    Sample rc=player;
+    if (!readAt(playerSlot,0xB0,vehicle) || !vehicle || !readAt(vehicle,0x36,type) || (type&7)!=2 ||
+        !readAt(vehicle,0x2F,rc.area) || rc.area>18 || !readPose(vehicle,rc) ||
+        !readAt(playerSlot,0xB0,check) || check!=vehicle) return 0;
+    switch (rc.model)
+    {
+    case 441: case 464: case 465: case 501: case 564: case 594:
+        rc.riding=true;
+        player=rc;
+        return vehicle;
+    default: return 0;
+    }
+}
+
 inline bool sample(uintptr_t playerSlot, Sample& out, uintptr_t* liveEntity = nullptr)
 {
     uintptr_t ped{}, entity{}, check{};
@@ -59,10 +79,14 @@ inline bool sample(uintptr_t playerSlot, Sample& out, uintptr_t* liveEntity = nu
         !readAt(ped, 0x2F, s.area))
         return false;
     s.riding = (flags & 1) != 0;
-    entity = ped;
-    if (s.riding && !readAt(ped, 0x58C, entity))
-        return false;
-    if (!readPose(entity,s) || !readAt(playerSlot, 0, check) || check!=ped)
+    entity=remoteVehicle(playerSlot,s);
+    if (!entity)
+    {
+        entity=ped;
+        if (s.riding && !readAt(ped,0x58C,entity)) return false;
+        if (!readPose(entity,s)) return false;
+    }
+    if (!readAt(playerSlot, 0, check) || check!=ped)
         return false;
     out = s;
     if (liveEntity)

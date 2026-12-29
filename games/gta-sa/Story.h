@@ -122,7 +122,9 @@ inline constexpr Mission missions[] = {
     {102, "MANSON5", "MAN_5", "Cut Throat Business"},
     {104, "RIOT1", "RIOT_1", "Riot"},
     {105, "RIOT2", "RIOT_2", "Los Desperados"},
-    {107, "FINALEC", "RIOT_4", "End Of The Line"},
+    {107, "FINALEA", "", "End of the Line Part 1",629,Step::Counter,3},
+    {108, "FINALEB", "", "End of the Line Part 2",629,Step::Counter,4},
+    {109, "FINALEC", "RIOT_4", "End of the Line Part 3"},
     {110, "ZERO1", "ZERO_1", "Air Raid"},
     {111, "ZERO2", "ZERO_2", "Supply Lines"},
     {112, "ZERO4", "ZERO_4", "New Model Army"},
@@ -140,7 +142,7 @@ inline constexpr Mission missions[] = {
 constexpr unsigned missionCount=unsigned(std::size(missions));
 constexpr unsigned missionLimit=missions[missionCount-1].checkpoint+1;
 // The packet fits the longer of the two packs, including intermediate splits.
-constexpr unsigned maxStorySplits=90;
+constexpr unsigned maxStorySplits=92;
 
 // Strand counters: the main.scm global a step's pass raises and the value
 // it reaches, as the SA LiveSplit autosplitter splits on them (global
@@ -150,7 +152,7 @@ constexpr unsigned maxStorySplits=90;
 // Learning to Fly uses its own flag $87 ($MISSION_LEARNING_TO_FLY_PASSED):
 // a Verdant Meadows dupe raises the Toreno counter past it, but the school
 // still has to be flown. Wu Zi Mu and Farewell keep key-only detection;
-// event steps, End of the Line and King in Exile's flag are separate.
+// event steps and King in Exile's flag are separate.
 struct Strand
 {
     BYTE checkpoint;
@@ -241,6 +243,7 @@ inline constexpr Strand strands[]={
     {102,626,4},
     {104,629,1},
     {105,629,2},
+    {107,629,3},{108,629,4},{109,629,5},
     {110,542,1},{111,542,2},{112,542,3},
     {113,544,1},{114,544,2},{115,544,3},{116,544,4},
     {117,600,1},{118,600,2},{119,600,3},{120,600,4},{121,600,5},{122,600,6}
@@ -253,7 +256,7 @@ inline const Strand* strandOf(int checkpoint)
 }
 
 // NMG save numbers and story split IDs are separate. Events between saves
-// still count in a range. All three finale saves use the same pass key.
+// still count in a range. G629 advances once per finale part.
 inline constexpr BYTE checkpointSplits[]={
     0,1,
     2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,24,25,26,27,28, // Los Santos
@@ -261,7 +264,7 @@ inline constexpr BYTE checkpointSplits[]={
     42,43,44,45,48,49,50,51,52,53,55,56,58,60,61,63,64,65,               // San Fierro
     67,68,69,71,72,73,                                                    // Desert
     75,76,77,78,79,80,82,84,86,88,89,90,92,94,                           // Las Venturas
-    95,97,98,99,100,101,102,104,105,107,107,107,                         // Return to Los Santos
+    95,97,98,99,100,101,102,104,105,107,108,109,                         // Return to Los Santos
     110,111,112,113,114,115,116,117,118,119,120,121,122                   // Zero, Cesar, Heist
 };
 inline constexpr int canonical(int number)

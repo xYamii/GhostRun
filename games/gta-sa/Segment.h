@@ -20,26 +20,23 @@
 namespace ghost
 {
 // Zero keeps the current game value. Armour uses a one-based encoding so
-// zero armour can be selected explicitly. Game time and weather are never
-// changed: the save sets them and the game's own pattern follows. The four
-// retired bytes (once clock, weather and weather sync) must stay zero.
+// zero armour can be selected explicitly. Game time and weather are not
+// selected through these fields. The LV stadium sets its own weekday.
+// Protocol 35 reuses the four old weather/clock bytes for the loadout.
 struct Conditions
 {
-    BYTE retired[4]{};
     BYTE health{}, armour{};
     WORD reserved{};
     Loadout items{};
 
     bool valid() const
     {
-        return !retired[0] && !retired[1] && !retired[2] && !retired[3] && health<=100 &&
-            armour<=101 && !reserved && validLoadout(items);
+        return health<=100 && armour<=101 && !reserved && validLoadout(items);
     }
     bool custom() const { return health || armour || items!=Loadout{}; }
     bool operator==(const Conditions& b) const
     {
-        return !memcmp(retired,b.retired,sizeof(retired)) &&
-            health==b.health && armour==b.armour && reserved==b.reserved && items==b.items;
+        return health==b.health && armour==b.armour && reserved==b.reserved && items==b.items;
     }
     // Menu fields 3 to 5 (clock, weather, weather sync) are retired.
     static bool hidden(int field) { return field>=3 && field<=5; }
@@ -73,19 +70,21 @@ struct Conditions
 };
 static_assert(sizeof(Conditions)==28);
 
-enum Activity : BYTE { Story, Taxi, Vigilante, Firefighter, Trucking, Courier, RaceWin,
+enum Activity : BYTE { Story, Taxi, Vigilante, Firefighter, Trucking, Courier, CourierSF, CourierLV, RaceWin,
     Paramedic, AllTags, AllSnapshots, AllHorseshoes, AllOysters, AllCollectibles, UniqueStunts,
     Challenges, Tournament };
 
-// The save chooses the starting location and the next downhill course.
+// Each downhill goal selects its own course or sequence.
 // Segment::last selects a challenge. Mission::target is its ring or win count.
 namespace challenge
 {
-enum Id : BYTE { BMX=1, NRG, Chiliad, ChiliadSeries, ChiliadCustom };
+enum Id : BYTE { BMX=1, NRG, Chiliad, Birdseye, Cobra, ChiliadSeries, ChiliadCustom };
 inline constexpr Mission events[]={
     {1,"STUNT","","BMX Challenge",2795,Step::Script,19},
     {1,"STUNT","","NRG-500 Challenge",2796,Step::Script,18},
-    {1,"MTBIKER","","Chiliad (1 win)",1799,Step::Counter,1},
+    {1,"MTBIKER","","Chiliad - Scotch Bonnet",1799,Step::Counter,1},
+    {1,"MTBIKER","","Chiliad - Birdseye Winder",1799,Step::Counter,1},
+    {1,"MTBIKER","","Chiliad - Cobra Run",1799,Step::Counter,1},
     {1,"MTBIKER","","Chiliad (3 wins)",1799,Step::Counter,3},
     {1,"MTBIKER","","Chiliad (custom)",1799,Step::Counter,3}
 };
@@ -125,7 +124,7 @@ inline const char* hint(BYTE goal)
 // autosplitter splits on them. Races are $RACES_WON[i] ($2300+i, CPRACE
 // sets it and the pass key only on a first win); 8-Track and Dirt Track
 // are race indices 25 and 26. Lowrider and the Badlands races are story.
-// A repeat win changes nothing in memory: use Finish now in F6.
+// CPRACE finishes also count by crossing, even on a repeat or lower place.
 inline constexpr Mission raceEvents[]={
     {1,"CPRACE","","Little Loop",2301,Step::Counter},
     {1,"CPRACE","","Backroad Wanderer",2302,Step::Counter},
@@ -235,7 +234,8 @@ struct Goal
 inline constexpr Goal goals[]={
     {"Story","",0},{"Taxi","fares",50},{"Vigilante","levels",12},
     {"Firefighter","levels",12},{"Trucking","deliveries",8},
-    {"LS Courier","runs",4},{"Races and schools","win",BYTE(1+eventCount)},
+    {"LS Courier","runs",4},{"SF Courier","runs",4},{"LV Courier","runs",4},
+    {"Races and schools","win",BYTE(1+eventCount)},
     {"Paramedic","levels",12},{"All tags","tags",100},{"All snapshots","snapshots",50},
     {"All horseshoes","horseshoes",50},{"All oysters","oysters",50},
     {"All collectibles","collectibles",250},{"69/70 Unique Stunts","jumps",70},
@@ -250,9 +250,10 @@ inline bool tournamentsEnabled=false;
 
 inline constexpr char stuntGoal[]="69 completed, 70 found";
 
+inline constexpr bool courier(BYTE id) { return id>=Courier && id<=CourierLV; }
 inline constexpr bool startsNewGame(BYTE activity)
 {
-    return activity && activity<std::size(goals) && activity!=Trucking && activity!=RaceWin &&
+    return activity && activity<std::size(goals) && activity!=Trucking && !courier(activity) && activity!=RaceWin &&
         activity!=Challenges && activity!=Tournament;
 }
 
@@ -269,12 +270,12 @@ inline constexpr const V1Replay* v1Replay(int number)
 // Only this marker and the selected save's hash travel in a Segment.
 // Pack filenames and entry numbers are local to the person choosing them.
 constexpr BYTE packSource=255;
-enum class Practice { None, Race, Chiliad, BMX, NRG };
+enum class Practice { None, Race, Chiliad, BMX, NRG, CourierLS, CourierSF, CourierLV };
 struct PracticeSave { const char* name; const char* sha256; };
 inline constexpr PracticeSave practiceSaves[]={
 #include "RaceStarts.inc"
 };
-static_assert(std::size(practiceSaves)==size_t(Practice::NRG));
+static_assert(std::size(practiceSaves)==size_t(Practice::CourierLV));
 // These entries have no attachments. The slot and pack entry digests match.
 inline Practice practiceSave(const SaveHash& hash)
 {
@@ -288,7 +289,7 @@ struct Segment
 {
     BYTE first{}, last{}, satchel{}, activity{};
     Conditions settings{};
-    BYTE source{}, reserved[2]{};
+    BYTE source{};
     SaveHash hash{};
     StoryOrder order{};
     // Checkpoint 1 is reserved for a native New Game. No file or loadout.
@@ -313,6 +314,14 @@ struct Segment
         return cp ? cp->sha256 : nullptr;
     }
     bool ringChallenge() const { return activity==Challenges && (last==challenge::BMX || last==challenge::NRG); }
+    bool downhill() const { return activity==Challenges && last>=challenge::Chiliad; }
+    BYTE downhillCourse(unsigned step) const
+    {
+        if (!downhill()) return 0;
+        if (customChiliad()) return step<order.count ? order.ids[step] : 0;
+        if (last==challenge::ChiliadSeries) return step<challenge::courseCount ? BYTE(step+1) : 0;
+        return step ? 0 : BYTE(last-challenge::Chiliad+1);
+    }
     bool customChiliad() const { return activity==Challenges && last==challenge::ChiliadCustom; }
     template<size_t N>
     void chiliadLabel(char (&text)[N]) const
@@ -388,7 +397,7 @@ struct Segment
         return order.count ? order : StoryOrder::range(first,last);
     }
     // Both peers can identify the shared practice save without a local
-    // pack. Named goals borrow one native grid but keep their win condition.
+    // pack. Named goals use the native grid and finish line.
     int namedCourse() const
     {
         return activity==RaceWin && source==packSource && practiceSave(hash)==Practice::Race ? raceGoalCourse(last) : -1;
@@ -446,7 +455,7 @@ struct Segment
             std::find(order.ids.begin(),order.ids.end(),1)!=order.ids.end()))) return false;
         if (!settings.valid() || (!first && (settings.custom() || source)) ||
             activity>=std::size(goals) || satchel || (source>7 && source!=packSource) ||
-            reserved[0] || reserved[1] || (!source && hash!=SaveHash{})) return false;
+            (!source && hash!=SaveHash{})) return false;
         if (bigSmoke()) return !source && !settings.custom() && !order.count && last && last<firstSide;
         if (startsNewGame(activity)) return newGame() && !source &&
             !settings.custom() && last && last<=goals[activity].maximum;
@@ -754,6 +763,12 @@ struct SegmentMenu
     const char* packLabel() const
     {
         const auto* item=packed();
+        if (!guest && item && item->practice==Practice::Race)
+        {
+            if (draft.activity==Trucking) return "RaceStarts / Trucking";
+            if (draft.activity==RaceWin && draft.last>1 && raceGoalCourse(draft.last)<0 && !draft.school())
+                return "RaceStarts / Stadium";
+        }
         return guest ? "Host pack" : item ? item->label :
             practiceStart()!=Practice::None ? "Check RaceStarts.grpack" : "Pack missing or changed";
     }
@@ -762,8 +777,11 @@ struct SegmentMenu
         if (draft.activity==Challenges)
             return draft.last==challenge::BMX ? Practice::BMX :
                 draft.last==challenge::NRG ? Practice::NRG : Practice::Chiliad;
-        if (draft.activity==Tournament) return Practice::Race;
-        if (draft.activity==RaceWin && (draft.last==1 || raceGoalCourse(draft.last)>=0)) return Practice::Race;
+        if (draft.activity==Courier) return Practice::CourierLS;
+        if (draft.activity==CourierSF) return Practice::CourierSF;
+        if (draft.activity==CourierLV) return Practice::CourierLV;
+        if (draft.activity==Tournament || draft.activity==Trucking ||
+            (draft.activity==RaceWin && !draft.school())) return Practice::Race;
         return Practice::None;
     }
     void choosePractice()
@@ -791,7 +809,7 @@ struct SegmentMenu
     int field=1;
     static constexpr int sourceField=9+int(Loadout{}.size()), orderField=sourceField+1, fields=orderField+1;
     // Rows top to bottom. Up and Down follow this order.
-    static constexpr int layout[]={sourceField,0,1,2,orderField,6,7,8,9,10,11,12,13};
+    static constexpr int layout[]={sourceField,0,1,2,orderField,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20};
     int downloaded=-1;
     enum Key : unsigned { Menu=64, Up=128, Down=256, Left=512, Right=1024, Apply=2048, Fast=4096, Ctrl=8192,
         Insert=16384, Order=32768, Remove=65536 };
@@ -1093,6 +1111,7 @@ struct SegmentMenu
             }
             draft.activity=id;
             if (id==Tournament) draft.order=Segment::playlist({1});
+            if (courier(id)) draft.last=goals[id].maximum;
             choosePractice();
         }
         else

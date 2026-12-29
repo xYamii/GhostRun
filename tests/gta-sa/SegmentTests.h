@@ -301,9 +301,12 @@ inline void testCourseLauncher()
     // Accepted with our course: done, the grid arms on the countdown.
     in.state=2;
     act=launcher.step(in);
-    assert(launcher.current()==L::Accepted && act.select<0 && !act.failed);
+    assert(launcher.current()==L::Accepted && act.select<0 && !act.failed && !launcher.started(in));
+    in.cprace=false;
+    assert(!launcher.step(in).failed && launcher.current()==L::Waiting);
+    in.cprace=true;
     in.state=8;
-    assert(!launcher.step(in).failed);
+    assert(!launcher.step(in).failed && launcher.started(in));
     // Armed: Live stops asking.
     in.course=-1;
     launcher.step(in);
@@ -332,6 +335,15 @@ inline void testCourseLauncher()
         failed=a.failed;
     }
     assert(places==L::maxPlacements && failed);
+    stuck.resetForRetry();
+    still.gate=0; // First visible frame before fade, marker globals not ready.
+    assert(!stuck.step(still).failed);
+    still.world=false;
+    assert(!stuck.step(still).place);
+    still.world=true;
+    assert(!stuck.step(still).failed);
+    still.gate=1;
+    assert(stuck.step(still).place);
 
     // A runner who walked in is taken over; a wrong race fails.
     L walked;
@@ -441,8 +453,8 @@ inline void testPracticeStarts()
         assert(files.data.size()==saves::size);
         if (plan.activity==RaceWin)
         {
-            assert(plan.legs()==unsigned(plan.last!=1) && plan.leg(1)==-1);
-            if (plan.last!=1)
+            assert(plan.legs()==unsigned(raceGoalCourse(plan.last)>=0) && plan.leg(1)==-1);
+            if (raceGoalCourse(plan.last)>=0)
             {
                 const auto* course=tournament::course(plan.leg(0));
                 assert(course && course->legacy==plan.last-2);
@@ -459,7 +471,35 @@ inline void testPracticeStarts()
             memcpy(&value,files.data.data()+326+4*n,sizeof(value));
             return value;
         };
-        if (wanted==Practice::Race) assert(global(1398)==1 && !global(409));
+        if (wanted==Practice::Race)
+        {
+            assert(global(1398)==1 && !global(409));
+            const auto start=tournament::practiceStart(plan);
+            int marker=0;
+            if (plan.activity==Trucking) marker=2373;
+            if (plan.activity==RaceWin && plan.last>=24)
+            {
+                marker=plan.last==24 ? 1748 : plan.last==27 ? 1745 : 1742;
+                assert(start.weekday==(plan.last==25 ? 2 : plan.last==26 ? 3 : 0));
+                assert(start.skill==(plan.last==24 ? 160 : plan.last==25 ? 229 : 0));
+            }
+            if (marker)
+            {
+                tournament::Marker pos{};
+                memcpy(&pos,files.data.data()+326+4*marker,sizeof(pos));
+                assert(start.available() && std::abs(pos.x-start.where.x)<3 &&
+                    std::abs(pos.y-start.where.y)<3 && std::abs(pos.z-start.where.z)<1.1f);
+                plan.source=1;
+                assert(!tournament::practiceStart(plan).available());
+            }
+        }
+        if (courier(plan.activity))
+        {
+            assert(practiceSave(plan.hash)==wanted && strstr(m.packLabel(),goals[plan.activity].name));
+            assert(!global(1992) && !global(1993) && !global(1994));
+            assert(!tournament::practiceStart(plan).available());
+            assert(!tournament::practiceStart(plan,true).available());
+        }
         if (wanted==Practice::Chiliad) assert(global(1799)==1 && !global(1398));
     };
     tournamentsEnabled=true;
@@ -480,7 +520,17 @@ inline void testPracticeStarts()
     m.update(M::Right,0,false,{});
     assert(!m.draft.activity && !m.draft.source && m.choice==-1);
     tournamentsEnabled=false;
-    for (int i=0;i<7;++i) m.update(M::Right,0,false,{});
+    for (int i=0;i<=RaceWin;++i)
+    {
+        m.update(M::Right,0,false,{});
+        if (courier(m.draft.activity) || m.draft.activity==Trucking)
+        {
+            assert(!m.draft.newGame() && (!courier(m.draft.activity) || m.draft.last==4));
+            const auto city=m.draft.activity;
+            check(city==Courier ? Practice::CourierLS : city==CourierSF ? Practice::CourierSF :
+                city==CourierLV ? Practice::CourierLV : Practice::Race);
+        }
+    }
     assert(m.draft.activity==RaceWin);
     check(Practice::Race);
     for (int goal=2;goal<=23;++goal)
@@ -488,8 +538,12 @@ inline void testPracticeStarts()
         m.setGoal(goal);
         check(Practice::Race);
     }
-    m.setGoal(24);
-    assert(!m.draft.source && !m.packed() && raceGoalCourse(24)==-1);
+    for (int goal=24;goal<=27;++goal)
+    {
+        m.setGoal(goal);
+        check(Practice::Race);
+        assert(raceGoalCourse(m.draft.last)==-1);
+    }
     m.setGoal(2);
     m.setGoal(29);
     assert(m.draft.schoolStart() && !m.draft.source);
@@ -504,7 +558,7 @@ inline void testPracticeStarts()
     m.draft.source=0;
     m.setGoal(2);
     assert(m.draft.source==packSource && !m.packed() && strstr(m.packLabel(),"RaceStarts"));
-    puts("Tournament, street, air and challenge save selection passed");
+    puts("Tournament, street, air, challenge and three courier save selections passed");
 }
 
 inline void testSegments()

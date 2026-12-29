@@ -9,7 +9,7 @@
 namespace ghost::lan
 {
 constexpr int maxBones=42;
-constexpr BYTE protocol=32;
+constexpr BYTE protocol=36;
 
 // FNV-1a identifies accidental setup differences. The local SHA-256 checks
 // still authenticate each checkpoint against the compiled catalogue.
@@ -116,7 +116,9 @@ enum class RunSignal : BYTE { None, Stop, NeedsLoad, Failed, Retrying };
 struct State
 {
     Pose actor, target;
-    BYTE entering, count, holding;
+    // 42 bones fit in six bits. Keep the datagram size unchanged.
+    BYTE entering:1, holding:1, count:6;
+    SubProgress sub;
     Presence presence;
     Bone bones[maxBones];
     Control control;
@@ -128,7 +130,7 @@ struct State
     RunSignal signal;
     RunnerName name;    // sender's chosen name, NUL padded; empty for none
 };
-static_assert(sizeof(Header)==16 && sizeof(Pose)==52 && sizeof(State)==1356);
+static_assert(maxBones<64 && sizeof(Header)==16 && sizeof(Pose)==52 && sizeof(State)==1356);
 
 // Race tournaments: the one-based leg rides in the first reserved progress
 // byte. The host sends the leg it is preparing or racing; a runner echoes
@@ -170,6 +172,8 @@ inline bool valid(const State& s)
     auto progress=s.progress;
     const BYTE leg=wireLeg(s);
     const BYTE test=wireTest(s);
+    if (s.sub.done>s.sub.total || (s.sub.total && (test || !progress.active || !c.epoch ||
+        !c.ready || s.presence!=Presence::World || s.signal==RunSignal::Retrying))) return false;
     if (test)
     {
         if (leg || !c.epoch || !progress.active || test>SchoolStart::maxTests) return false;
@@ -194,8 +198,7 @@ inline bool valid(const State& s)
             (!c.runners || organizer) && (!c.ready || s.presence==Presence::Title) &&
             !memcmp(&s.actor,&empty,sizeof(Pose)) && !memcmp(&s.target,&empty,sizeof(Pose));
     }
-    if (!validPose(s.actor) || s.holding>1 || s.entering>1 ||
-        s.count>maxBones || (s.actor.vehicle && (s.count || s.entering)))
+    if (!validPose(s.actor) || s.count>maxBones || (s.actor.vehicle && (s.count || s.entering)))
         return false;
     if (s.entering && (!validPose(s.target) || !s.target.vehicle || s.actor.area!=s.target.area ||
         !bounded(s.actor.position+s.target.position*-1,80)))

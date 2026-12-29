@@ -110,6 +110,27 @@ class Live : private RoomFiles
     const char* copyStatus{};
     DWORD copyAt{};
     StartGrid grid;
+    tournament::PracticeStart placement{};
+    int retryCourse=-1;
+    bool practiceRace() const
+    {
+        return (menu.selected.activity==RaceWin || menu.selected.activity==Tournament) &&
+            menu.selected.source==packSource && practiceSave(menu.selected.hash)==Practice::Race;
+    }
+    unsigned legIndex() const { return inSeries() ? series.leg-1u : 0u; }
+    void queuePractice(bool retry)
+    {
+        placement=tournament::practiceStart(menu.selected,retry);
+        retryCourse=retry && tournament::autoLaunch ? menu.selected.leg(legIndex()) : -1;
+        if (retry && tournament::autoLaunch && practiceRace() && menu.selected.activity==RaceWin && !raceEvent(menu.selected.last))
+            retryCourse=tracker.lastCourse();
+        if (retryCourse>=0)
+        {
+            placement={};
+            courseLauncher.resetForRetry();
+            preparing=nullptr;
+        }
+    }
     SplitLog splits;
     RunnerNames names{};
     bool loadingWeapons{};
@@ -125,16 +146,6 @@ class Live : private RoomFiles
     RunnerName me{};
     DWORD joinStarted{};
     mutable char downloadLine[48]{};
-    // A room member's packets are genuine but their Windows clock differs
-    // by more than 10 s, so they are refused. Name the fix.
-    void clockWarning(DWORD now,char* line)
-    {
-        const int off=net.clockSkew(now);
-        char text[64];
-        sprintf_s(text,"CLOCKS DIFFER BY %d S: SYNC WINDOWS TIME",off<0 ? -off : off);
-        if (line) strcpy_s(line,80,text);
-        else say(now,text);
-    }
     template<class Clipboard>
     bool rooms(HMODULE self,DWORD now,bool create,const std::string* pasted=nullptr)
     {
@@ -188,6 +199,8 @@ class Live : private RoomFiles
     void toggle(HMODULE self,std::shared_ptr<ConfigJob> listed={})
     {
         lobbyName[0]=0;
+        placement={};
+        retryCourse=-1;
         retryRound=0;
         editingSetup=hostOnly=mayLaunch=finishPending=advancePending=pauseVote=false;
         launch={};
@@ -468,9 +481,12 @@ class Live : private RoomFiles
         standings.names=shown;
         standings.local=net.slot;
         standings.early=tracker.passedEarly();
-        if (route.school)
-            for (int i=0;i<capacity;++i)
+        for (int i=0;i<capacity;++i)
+        {
+            standings.sub[i]=i==net.slot ? tracker.currentSub() : net.tracks[i].current.sub;
+            if (route.school)
                 standings.schoolTest[i]=i==net.slot ? tracker.currentTest() : net.tracks[i].schoolTest;
+        }
         const bool hadResults=feed.results;
         updateBoard(standings,splits,feed,now,control,net,lobby.participants(),local,
             participating && !gate.failed,menu.selected.ringChallenge(),loadTimeout);
@@ -721,6 +737,8 @@ class Live : private RoomFiles
     void releaseStart()
     {
         retryRound=0;
+        placement={};
+        retryCourse=-1;
         cheatDnf=false;
         startingCheats=-1;
         grid={};
@@ -965,7 +983,7 @@ class Live : private RoomFiles
         if (host && launch.mask) launch.epoch=control.epoch;
         if (lobby.active()) launch={};
         // Keep the native countdown synchronized through GO, then score
-        // a single named goal as a normal race win, without a list referee.
+        // a single named goal at the finish line, without a list referee.
         if (lobby.inRace() && series.active() && !listSelected()) series={};
         return control;
     }
@@ -988,10 +1006,10 @@ public:
     void prepareChiliad() const
     {
         const auto& plan=menu.selected;
-        if (!plan.customChiliad() || !net.online() || hostOnly || !lobby.inRace() ||
+        if (!plan.downhill() || cheatDnf || !net.online() || hostOnly || !lobby.inRace() ||
             !lobby.isReady() || !gate.applied() || retryRound || !(lobby.participants() & (1<<net.slot))) return;
         const auto done=tracker.current().completed;
-        if (done<plan.order.count) selectChiliadCourse(plan.order.ids[done]);
+        if (const auto next=plan.downhillCourse(done)) selectChiliadCourse(next);
     }
     bool loadRequested() const { return launch.pending && !launch.failed; }
     bool takeLoadRequest(bool fromTitle=false)
@@ -1128,7 +1146,6 @@ public:
                 copyCode<Clipboard>(self,now);
                 strcpy_s(t.status,notice);
             }
-            else if (net.clockSkew(now)) strcpy_s(t.status,"Clocks differ. Sync Windows time.");
             else if (net.relayQuiet(now)) strcpy_s(t.status,"Relay not answering");
             else if (!host && !net.tracks[0].active(now) && now-t.requestedAt>=300)
                 strcpy_s(t.status,"Waiting for host...");
@@ -1195,7 +1212,7 @@ public:
             const bool synced=host || (leader.active(now) && clock.epoch && clock.phase==Phase::Lobby &&
                 clock.segment==menu.selected && clock.setup==setupId(menu.selected));
             const bool eligible=synced && !editingSetup && !dropped && (!menu.selected.first ||
-                (menu.confirmed && (hostOnly || menu.selected.newGame() || files.installed))) && !net.clockSkew(now);
+                (menu.confirmed && (hostOnly || menu.selected.newGame() || files.installed)));
             State idle{};
             idle.presence=hostOnly ? Presence::Organizer : Presence::Title;
             idle.holding=1;
@@ -1216,6 +1233,8 @@ public:
             t.canReady=!hostOnly && eligible && !t.racing && !t.preparing;
             if (t.preparing) strcpy_s(t.progress,"Loading segment. Waiting for all runners.");
             t.ready=idle.control.ready!=0;
+            outgoing=idle;
+            haveState=true;
             net.sendState(now,idle,idle.control.phase==Phase::Returning || (host && (command&(CmdStart|CmdReset|CmdStop))));
             RunnerNames roster=names;
             for (int i=0;i<capacity;++i)
@@ -1228,7 +1247,7 @@ public:
             if (hostOnly)
             {
                 standings={};
-                if (t.running) updateStandings(now,idle.control,roster,Route(menu.selected,inSeries() ? series.leg-1u : 0u));
+                if (t.running) updateStandings(now,idle.control,roster,Route(menu.selected,legIndex()));
             }
             listPlayers(now,t,roster,idle);
             t.soloSlot=menu.confirmed && menu.selected.first;
@@ -1268,6 +1287,28 @@ public:
         if (hostOnly || !inSeries() || !launch.mask || !grid.held() || armedLeg==series.leg) return -1;
         return series.plan.leg(series.leg-1);
     }
+    // Retries run on the original clock and never arm another shared grid.
+    bool canPractice() const
+    {
+        if (!net.online()) return menu.confirmed && practiceRace() && !grid.pending();
+        return lobby.inRace() && lobby.isReady() && gate.applied() && !cheatDnf;
+    }
+    int courseToLaunch() const
+    {
+        if (retryCourse<0) return courseToPrepare();
+        return canPractice() ? retryCourse : -1;
+    }
+    void retryAccepted() { retryCourse=-1; }
+    tournament::PracticeStart pendingPlacement() const
+    {
+        // Wait for GO so an automatic stadium fade cannot stall grid setup.
+        return canPractice() ? placement : tournament::PracticeStart{};
+    }
+    void placementDone(DWORD now,bool success)
+    {
+        placement={};
+        if (!success) say(now,"Cannot move CJ. Reload the practice save.");
+    }
     // True once after a race list ends complete: the plugin opens the lobby.
     bool takeLobbyRequest() { const bool r=lobbyRequested; lobbyRequested=false; return r; }
     // lead: game ms from now to the native GO, at most the 3 s countdown.
@@ -1278,9 +1319,16 @@ public:
     DWORD nativeLead{};
     // The automatic launch's status for the race label (null when the
     // runner goes to the marker by hand), and its failure.
+    tournament::CourseLauncher courseLauncher;
     const char* preparing{};
     void courseFailed(DWORD now,const char* why)
     {
+        if (retryCourse>=0)
+        {
+            retryCourse=-1;
+            say(now,why);
+            return;
+        }
         if (courseToPrepare()<0) return;
         char message[48]{};
         sprintf_s(message,"%.30s. Free roam.",why);
@@ -1316,6 +1364,10 @@ public:
     const RaceListReferee& raceList() const { return referee; }
     void restarting(DWORD now=GetTickCount())
     {
+        placement={};
+        retryCourse=-1;
+        courseLauncher={};
+        preparing=nullptr;
         if (launch.dispatched && launch.plan.newGame()) launch.freshWorld=true;
         retryRound=!menu.selected.newGame() && net.online() && !hostOnly && lobby.inRace() && lobby.isReady() &&
             gate.applied() && canLoad() ? lobby.round() : 0;
@@ -1324,6 +1376,7 @@ public:
             // The game does no networking while reading the save.
             State retry=outgoing;
             retry.signal=RunSignal::Retrying;
+            retry.sub={};
             retry.holding=1;
             if (!net.slot) retry.control.elapsed=lobby.elapsedAt(now);
             try { net.sendState(now,retry,true); }
@@ -1376,7 +1429,7 @@ public:
     bool expectsLoad() const
     {
         return !menu.selected.newGame() && loadHook && !hostOnly && (!lobby.active() || retryRound) && menu.confirmed && menu.selected.first &&
-            (net.online() || menu.selected.settings.custom());
+            (net.online() || menu.selected.settings.custom() || practiceRace());
     }
     void loaded(DWORD now,bool matched)
     {
@@ -1386,6 +1439,7 @@ public:
             {
                 sampleCheats(true); // Reload the baseline, retain any DNF.
                 tracker.retry(DWORD(lobby.elapsedAt(now)));
+                if (!cheatDnf && tracker.current().completed<Route(menu.selected,legIndex()).count) queuePractice(true);
             }
             else
             {
@@ -1406,6 +1460,7 @@ public:
         if (matched)
         {
             sampleCheats(true);
+            if (net.online()) queuePractice(false);
             grid.begin(now,menu.selected);
         }
         else
@@ -1416,17 +1471,29 @@ public:
     }
     bool needsApproval() const { return menu.selected.settings.custom() && !menu.confirmed; }
 
+    // Driven by the game thread's message pump even when GTA stops
+    // rendering on Alt-Tab. Never sample game memory or synthesize input.
+    void backgroundFrame(DWORD now) noexcept
+    {
+        if (!net.online()) return;
+        try
+        {
+            net.poll(now);
+            if (!haveState || !net.due(now)) return;
+            State idle=outgoing;
+            if (!net.slot && lobby.inRace()) idle.control.elapsed=lobby.elapsedAt(now);
+            idle.holding=1;
+            net.sendState(now,idle);
+            mirror.frame(now,idle);
+        }
+        catch (...) { /* Retry on the next timer or world frame. */ }
+    }
+
     // Escape can suppress Render2dStuff. Keep the last live pose and split,
     // but advance the host clock even when GTA's simulation is paused.
     void pausedFrame(DWORD now)
     {
-        if (!net.online() || !haveState || !lobby.inRace()) return;
-        net.poll(now);
-        if (!net.due(now)) return;
-        if (!net.slot) outgoing.control.elapsed=lobby.elapsedAt(now);
-        outgoing.holding=1;
-        net.sendState(now,outgoing);
-        mirror.frame(now,outgoing);
+        if (lobby.inRace()) backgroundFrame(now);
     }
 
     const char* raceLabel() const
@@ -1445,6 +1512,12 @@ public:
                 course ? course->name : "",drive ? "   " : "",where);
             return downloadLine;
         }
+        if (retryCourse>=0 && preparing && courseLauncher.current()!=tournament::CourseLauncher::Waiting)
+        {
+            sprintf_s(downloadLine,"Retry   %.18s   %.13s",tournament::course(retryCourse)->name,preparing);
+            return downloadLine;
+        }
+        if (pendingPlacement().available() || retryCourse>=0) return "Return to start. Exit your vehicle.";
         if (launch.mask) return "Loading segment. Waiting for all runners.";
         if (grid.pending() && loadingWeapons) return "Loading starting weapons";
         if (!net.online()) return nullptr;
@@ -1521,7 +1594,7 @@ public:
         c.canStart=!c.preparing && (lobby.startable() || mayLaunch);
         if (c.running && c.ready && !gate.failed && !cheatDnf && menu.selected.first)
         {
-            const Route route(menu.selected,inSeries() ? series.leg-1u : 0u);
+            const Route route(menu.selected,legIndex());
             const auto p=tracker.current();
             c.finishable=!p.manual && route.canFinish(p.completed);
         }
@@ -1628,18 +1701,12 @@ public:
                 // Room code guest: nothing is sent until the host gives a seat.
                 overlay.names={};
                 if (!joinStarted) joinStarted=now;
-                if (net.clockSkew(now))
-                {
-                    clockWarning(now,status);
-                    return;
-                }
                 strcpy_s(status,net.relayQuiet(now) ? "RELAY NOT ANSWERING" :
                     now-joinStarted<10000 ? "JOINING ROOM..." : "NO ANSWER. IS THE HOST ONLINE?");
                 return;
             }
             joinStarted=0;
             if (pressed & CmdRole) toggleRole();
-            if (net.online() && net.clockSkew(now)) clockWarning(now,nullptr);
             // Each player's own name wins over a room roster; duplicates get (n).
             RunnerNames shown=names;
             if (net.online())
@@ -1768,6 +1835,7 @@ public:
                 if (arrived)
                 {
                     grid={};
+                    if (practiceRace()) queuePractice(true);
                     notice=applyConditions<Calls>(menu.selected.settings) ?
                         "Practice settings applied" : "Practice settings failed. Reload slot 8.";
                     noticeAt=now;
@@ -1787,7 +1855,7 @@ public:
                 (pauseVote || (screen==Screen::GhostRun && (pressed&CmdReady))) &&
                 (!menu.selected.first || canLoad());
             const bool eligible=!editingSetup && !dropped && !menu.mismatch && !needsApproval() &&
-                (hostOnly ? (!menu.selected.first || menu.confirmed) && !net.clockSkew(now) :
+                (hostOnly ? (!menu.selected.first || menu.confirmed) :
                  hooksReady && (pausedGuest || (!native && (!menu.selected.first || grid.held() || (net.slot>0 && canLoad())))));
             const bool counting=lobby.active() && !lobby.inRace();
             const bool manual=(pressed&CmdFinish)!=0;
@@ -1804,7 +1872,7 @@ public:
             }
             if (!paused && (control.ready || lobby.active())) notice=nullptr;
             if (lobby.inRace()) grid={};
-            const Route route(menu.selected,inSeries() ? series.leg-1u : 0u);
+            const Route route(menu.selected,legIndex());
             const auto elapsed=lobby.elapsedAt(now);
             const BYTE mask=lobby.participants();
             const bool participating=control.ready && (mask & (1<<net.slot));
@@ -1819,6 +1887,11 @@ public:
             auto local=tracker.tick(now,control.epoch,menu.selected,route,elapsed,
                 participating && !gate.failed && !cheatDnf,native && screen!=Screen::Fade,manual);
             if (scoring && cheatDnf) local.dnf=1;
+            if (scoring && !cheatDnf && local.completed<route.count &&
+                (((menu.selected.activity==RaceWin || menu.selected.activity==Tournament) && local.failures>prior.failures) ||
+                 (menu.selected.downhill() && (local.completed>prior.completed || local.failures>prior.failures))))
+                queuePractice(true);
+            if (local.dnf || (scoring && local.completed>=route.count)) { placement={}; retryCourse=-1; }
             updateStandings(now,control,shown,route,local,participating);
             if (net.due(now) || transition || finishPending)
             {
@@ -1837,6 +1910,7 @@ public:
                         outgoing.control.request=net.transfer.request();
                     if (gate.failed) outgoing.control.ready=0;
                     outgoing.progress=local;
+                    outgoing.sub=presence==Presence::World && outgoing.control.ready ? tracker.currentSub() : SubProgress{};
                     if (route.school) setWireTest(outgoing,tracker.currentTest());
                     outgoing.name=me;
                     outgoing.holding=BYTE(native || presence!=Presence::World);
@@ -1894,7 +1968,7 @@ public:
             hostOnly=false;
             haveState=false;
             failed=true;
-            gate={}; grid={}; launch={};
+            gate={}; grid={}; launch={}; placement={}; retryCourse=-1;
             lobby={};
             strcpy_s(status,"LAN STOPPED");
         }

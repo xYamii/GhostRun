@@ -64,7 +64,7 @@ Slot=1
 
 def install_text(release, proto, asi_hash, with_pack):
     pack_line = ("Copy V1.grpack, SideMissions.grpack and RaceStarts.grpack beside the ASI.\n"
-                 "   Replace the previous V1 and practice packs to get the corrected starts."
+                 "   Replace the previous RaceStarts.grpack to get all three courier saves."
                  if with_pack else
                  "This ZIP omits all save packs. Guests receive the selected save from the host.")
     return f"""GhostRunSA {release}  p{proto}-{asi_hash[:8]}
@@ -106,15 +106,22 @@ Only join trusted rooms. Published files download automatically.
 For a New Game activity choose Segment setup > Route, adjust Goal with
 Left / Right (Shift for 10), then select Share route.
 For a save-based segment, select a save and route, then Share save.
-From V1, street and air races, tournaments and Challenges automatically
+From V1, races, stadiums, Trucking, couriers and Challenges automatically
 select the matching practice save. Choose Share pack entry.
 Named street and air races launch at the selected venue. The countdown
-waits for all runners to reach the starting grid.
+waits for all runners to reach the starting grid. Any finish position
+counts for a named race, 8-Track or Dirt Track. To retry after a crash,
+load the same slot 8. The clock keeps running. You can also exit the
+vehicle after a failure to return to the marker.
+LS, SF and LV Courier each use a dedicated save near the shop.
+Select 1 to 4 completed runs. CJ keeps the saved position at GO.
+End of the Line parts 1, 2 and 3 have separate splits.
+The final table closes after 10 seconds. Choose Show results to reopen it.
 For Challenges, choose BMX, NRG-500 or Chiliad under Goal. Get on the
 bike after GO. Travel and retries count toward the time.
 For Chiliad (custom), open Courses to reorder races or select Race only this.
 Personal slots include your current replay.rep if present.
-Use the matching full ZIP for the corrected story, school and race starts.
+Use the release ZIP for the corrected story, school, race and courier starts.
 In Segment setup, move to Route and press Right once from Story to
 choose DLC Missions. Select Start 87-89 for Zero, 90-93 for Cesar or
 94-99 for Heist. The built-in Save row reads DLC +REP.
@@ -191,7 +198,7 @@ If GhostRun is missing from the pause menu, F6 opens the full menu.
 Pausing before GO withdraws your vote. Resume and press F9 again.
 After GO the race clock keeps running through pauses.
 In setup, use Left / Right to change a value and Shift for larger steps.
-Taxi, Vigilante, Firefighter, Paramedic, LS Courier, collectible sets
+Taxi, Vigilante, Firefighter, Paramedic, collectible sets
 and 69/70 Unique Stunts use New Game. Start and Reset leave slot 8 and
 replay.rep alone. The opening cutscene counts from GO, including skips.
 All collectibles covers 100 tags and 50 each of snapshots, horseshoes

@@ -256,9 +256,24 @@ static void testFrontMenu()
     t.picker.finishEdit(true);
     t.activate(e.row);
     assert(t.page==TitleMenu::Setup);
+    t.editor={}; // The picker above may have selected a New Game without a loadout.
     t.show(TitleMenu::ConditionsPage);
     t.describeSetup();
     check(Page(t));
+    assert(Page(t).rows[7].mark==Mark::Next);
+    t.activate(7);
+    t.describeSetup();
+    assert(t.page==TitleMenu::MoreWeapons && t.rows()==9);
+    check(Page(t));
+    for (int i=0;i<8;++i)
+    {
+        t.adjust(i,1,false);
+        assert(t.editor.draft.settings.items[i+4].type);
+    }
+    t.describeSetup();
+    assert(strstr(t.label(1),"Rocket launcher") && strstr(t.label(6),"Brass knuckles") && strstr(t.label(7),"Gift"));
+    t.back();
+    assert(t.page==TitleMenu::ConditionsPage && t.row==7);
     PauseMenu p;
     MenuContext c;
     SegmentMenu s;
@@ -987,7 +1002,7 @@ int main()
     offset+=bottom;
     spans=ink=0;
     menu.draft={57,93,0,0};
-    menu.draft.settings={{},100,51,0};
+    menu.draft.settings={100,51,0};
     menu.draft.settings.items=presets[5].items;
     menu.draft.settings.items[2].ammo=125;
     menu.field=11;
@@ -1318,6 +1333,14 @@ int main()
         hud.drawMenu(menu,screen);
         save("order-compact.bmp");
         hud.spots=nullptr;
+        SegmentMenu loadout;
+        loadout.draft.settings.items=presets[6].items;
+        loadout.field=9;
+        hud.drawMenu(loadout,screen);
+        save("loadout-1.bmp");
+        loadout.field=20;
+        hud.drawMenu(loadout,screen);
+        save("loadout-2.bmp");
         Board school;
         school.route=Route(Segment{58,31,0,RaceWin});
         school.add(0,{76540,9,1},false);
@@ -1335,6 +1358,18 @@ int main()
         hud.details=false;
         hud.drawPanel(replay,47297,s,"MESH","P1   HOST   3 ONLINE","RACE  01:34.821",screen,&school);
         save("school-standings.bmp");
+        Board hill;
+        hill.route=Route(Segment{42,challenge::ChiliadSeries,0,Challenges});
+        hill.names=school.names;
+        hill.add(0,{0,0,1},false);
+        hill.add(1,{0,0,1},false);
+        hill.add(2,{},true);
+        hill.sub[0]={2,19};
+        hill.sub[1]={5,19};
+        hill.sub[2]={8,19};
+        assert(!hill.progressFor(hill.rows[2]).total);
+        hud.drawPanel(replay,47297,s,"MESH","P1   HOST   3 ONLINE","RACE  01:34.821",screen,&hill);
+        save("chiliad-standings.bmp");
         Board race;
         race.route=Route(Segment{2,5,0,0});
         race.local=1;

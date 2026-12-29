@@ -35,20 +35,37 @@ struct WeaponSlot
 {
     DWORD type,state,clip,total;
 };
-inline bool readWeapon(uintptr_t ped,size_t index,WeaponSlot& out)
+inline bool readWeapon(uintptr_t ped,WORD slot,WeaponSlot& out)
 {
-    return index<Loadout{}.size() && readAt(ped,0x5A0+(index+2)*0x1C,out);
+    return slot<13 && readAt(ped,0x5A0+slot*0x1C,out);
 }
 
-inline WeaponChoice equippedWeapon()
+inline EquippedWeapon equippedWeapon()
 {
     uintptr_t ped{};
     BYTE slot{};
     WeaponSlot item{};
-    if (!readAt(0xB7CD98,0,ped) || !readAt(ped,0x718,slot) || slot<2 ||
-        !readWeapon(ped,slot-2,item) || item.type>34 || item.total>65535 ||
-        !weaponFor(slot-2,WORD(item.type))) return {};
+    if (!readAt(0xB7CD98,0,ped) || !readAt(ped,0x718,slot) ||
+        !readWeapon(ped,slot,item) || item.type>65535 || item.total>65535 ||
+        !weaponInSlot(slot,WORD(item.type))) return {};
     return {WORD(item.type),WORD(item.total)};
+}
+
+// Satchels use a second model and a dedicated detonator slot. Derive
+// both locally so they are always checked and loaded together.
+inline constexpr Weapon detonator{40,364,12,1,"Detonator"};
+template<class Visit>
+inline bool visitGrants(const Loadout& items,Visit visit)
+{
+    for (size_t i=0;i<items.size();++i)
+    {
+        const auto item=items[i];
+        if (!item.type) continue;
+        const auto* w=weaponFor(i,item.type);
+        if (!w || !visit(*w,item.ammo)) return false;
+        if (w->type==39 && !visit(detonator,detonator.rounds)) return false;
+    }
+    return true;
 }
 
 enum class WeaponStatus { Ready, Loading, Unavailable };
@@ -60,30 +77,29 @@ inline WeaponStatus checkWeapons(uintptr_t ped,const Loadout& items,bool preload
 {
     if (items==Loadout{}) return WeaponStatus::Ready;
     if (!validLoadout(items) || !Calls::available()) return WeaponStatus::Unavailable;
-    WORD missing[5]{};
+    WORD missing[std::size(loadoutSlots)+1]{};
+    size_t count=0;
     bool loading=false;
-    for (size_t i=0;i<items.size();++i)
-    {
-        if (!items[i].type) continue;
-        const auto& w=*weaponFor(i,items[i].type);
+    const bool valid=visitGrants(items,[&](const Weapon& w,WORD) {
         // CWeaponInfo for standard skill and the player's existing CWeapon.
         struct Info { int model,secondary,slot; } info{};
         WeaponSlot current{};
         uintptr_t model{};
         BYTE state{};
         if (!readAt(0xC8AAB8,0x70*w.type+0xC,info) ||
-            info.model!=w.model || info.secondary!=-1 || info.slot!=w.slot ||
+            info.model!=w.model || info.secondary!=(w.type==39 ? int(detonator.model) : -1) || info.slot!=w.slot ||
             !readAt(0xA9B0C8,4*w.model,model) || model<0x10000 ||
-            !readWeapon(ped,i,current) || current.type>34 ||
-            (current.type && !weaponFor(i,WORD(current.type))) ||
+            !readWeapon(ped,w.slot,current) || current.type>65535 ||
+            (current.type && current.type!=w.type && !weaponInSlot(w.slot,WORD(current.type))) ||
             !readAt(0x8E4CD0,20*w.model,state) || state>4)
-            return WeaponStatus::Unavailable;
+            return false;
         if (state!=1) loading=true;
-        if (state==0) missing[i]=w.model;
-    }
+        if (state==0) missing[count++]=w.model;
+        return true;
+    });
+    if (!valid) return WeaponStatus::Unavailable;
     if (preload)
-        for (auto model:missing)
-            if (model) Calls::request(model);
+        for (size_t i=0;i<count;++i) Calls::request(missing[i]);
     return loading ? WeaponStatus::Loading : WeaponStatus::Ready;
 }
 
@@ -91,18 +107,14 @@ template<class Calls=WeaponCalls>
 inline bool applyWeapons(uintptr_t ped,const Loadout& items)
 {
     if (checkWeapons<Calls>(ped,items,false)!=WeaponStatus::Ready) return false;
-    for (size_t i=0;i<items.size();++i)
-    {
-        const auto item=items[i];
-        if (!item.type) continue;
-        if (Calls::give(ped,item.type,item.ammo)!=int(i+2)) return false;
+    return visitGrants(items,[&](const Weapon& w,WORD ammo) {
+        if (Calls::give(ped,w.type,ammo)!=w.slot) return false;
         // GiveWeapon can add ammo already in this slot. SetAmmo clamps
         // the loaded clip as well as replacing the total.
-        Calls::setAmmo(ped,item.type,item.ammo);
+        Calls::setAmmo(ped,w.type,ammo);
         WeaponSlot actual{};
-        if (!readWeapon(ped,i,actual) || actual.type!=item.type ||
-            actual.total!=item.ammo || actual.clip>actual.total) return false;
-    }
-    return true;
+        return readWeapon(ped,w.slot,actual) && actual.type==w.type &&
+            actual.total==ammo && actual.clip<=actual.total;
+    });
 }
 }

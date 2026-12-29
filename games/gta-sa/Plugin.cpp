@@ -72,6 +72,7 @@ void drawPlayback(DWORD now, const ghost::Sample& viewer, bool showHud)
     const bool visible = replay.pose(now,viewer.area,pose,&target);
     const ghost::MenuView view{&ui,&uiContext,&lanGame.menu,&lanGame.feed,&hotspots,&pointer,
         afterFadeHook && lanGame.menu.selected.newGame() ? -1 : lanGame.countdown(now),lanGame.listProgress()};
+    if (!ui.open()) lanGame.feed.autoHide(now,10000);
     const bool shown=view.countdown>=0 || ui.open() || (lanGame.feed.results && lanGame.feed.shown);
     if ((!showHud && !visible && !shown) || !ghost::readAt(0xC97C28,0,device) || !device)
         return;
@@ -169,17 +170,26 @@ void __cdecl processGame()
     }
 }
 
-// Development flags, read once outside DllMain before any setup menu can
-// show the routes they gate.
+// SetTimer with a null window runs on the installing game thread. The
+// pinned plugin stays loaded for the lifetime of the message loop.
+UINT_PTR networkTimer{};
+void CALLBACK backgroundNetwork(HWND,UINT,UINT_PTR,DWORD)
+{
+    DWORD pid{};
+    GetWindowThreadProcessId(GetForegroundWindow(),&pid);
+    if (pid!=GetCurrentProcessId()) lanGame.backgroundFrame(GetTickCount());
+}
+// Read the development flags before the first setup menu opens.
 void readFlags()
 {
+    if (!networkTimer) networkTimer=SetTimer(nullptr,0,100,backgroundNetwork);
     static bool done{};
     if (!done) { done=true; ghost::lan::Live::developmentFlags(moduleHandle); }
 }
 
 // Race list automatic launch (RaceLaunch.h), after CPad::UpdatePads in
 // CGame::Process and before the scripts read the pad this frame.
-ghost::tournament::CourseLauncher courseLauncher;
+auto& courseLauncher=lanGame.courseLauncher;
 constexpr uintptr_t updatePads=0x541DD0, loadScene=0x40EB70, pedTeleport=0x5E4110;
 
 void logLaunch(const ghost::tournament::CourseLauncher::Input& in,const char* failed)
@@ -217,11 +227,27 @@ bool placePlayer(const ghost::tournament::Marker& where)
     return true;
 }
 
+void practiceFrame(DWORD now)
+{
+    const auto start=lanGame.pendingPlacement();
+    if (!start.available()) return;
+    BYTE menu{},paused{},replayMode{};
+    int busy{};
+    float fade{};
+    ghost::Sample player{};
+    if (!ghost::readAt(0xBA67A4,0,menu) || menu || !ghost::readAt(0xB7CB49,0,paused) || paused ||
+        !ghost::readAt(0xA43088,0,replayMode) || replayMode || !ghost::readAt(0xB6FC24,0,fade) || fade!=0 ||
+        !ghost::readAt(0xA49960,4*409,busy) || busy || !ghost::sample(0xB7CD98,player) ||
+        player.area || player.riding || player.health<=0) return;
+    lanGame.placementDone(now,applyPracticeStart(start,placePlayer));
+}
+
 void raceLaunchFrame()
 {
     using Launcher=ghost::tournament::CourseLauncher;
     const DWORD now=GetTickCount();
-    Launcher::Input in{ghost::tournament::autoLaunch ? lanGame.courseToPrepare() : -1,now};
+    practiceFrame(now);
+    Launcher::Input in{ghost::tournament::autoLaunch ? lanGame.courseToLaunch() : -1,now};
     if (in.course<0 && !courseLauncher.active())
     {
         lanGame.preparing=nullptr;
@@ -229,11 +255,12 @@ void raceLaunchFrame()
     }
     if (in.course>=0)
     {
-        BYTE menu{},paused{};
+        BYTE menu{},paused{},replayMode{};
         float fade{};
         ghost::Sample player{};
+        if (!ghost::readAt(0xA43088,0,replayMode) || replayMode) return;
         in.world=ghost::readAt(0xBA67A4,0,menu) && !menu && ghost::readAt(0xB7CB49,0,paused) && !paused &&
-            ghost::readAt(0xB6FC24,0,fade) && fade==0.f && ghost::sample(0xB7CD98,player);
+            ghost::readAt(0xB6FC24,0,fade) && fade==0.f && ghost::sample(0xB7CD98,player) && player.health>0;
         in.onFoot=in.world && !player.riding;
         in.area=player.area;
         ghost::Observation thread{};
@@ -257,6 +284,7 @@ void raceLaunchFrame()
     if (courseLauncher.stageChanged() || act.failed) logLaunch(in,act.failed);
     lanGame.preparing=courseLauncher.status();
     if (act.failed) lanGame.courseFailed(now,act.failed);
+    else if (courseLauncher.started(in)) lanGame.retryAccepted();
 }
 void __cdecl padsFrame()
 {
@@ -366,6 +394,7 @@ void __cdecl drawFrame()
     if (pid != GetCurrentProcessId())
     {
         previous = ~0u;
+        lanGame.backgroundFrame(GetTickCount());
         return;
     }
     auto down=[](int key) { return GetAsyncKeyState(key)<0; };

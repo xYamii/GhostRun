@@ -1,3 +1,45 @@
+# GhostRunSA 0.0.16-alfa | Race retries, live progress and courier starts
+
+**Protocol 36 | GTA San Andreas 1.0 US | Win32**
+
+Install the same `GhostRunSA.asi` on every PC. When updating from
+0.0.15-alfa, replace `RaceStarts.grpack` for the new courier starts.
+The ZIP includes all three save packs. You can keep your existing
+`V1.grpack`, `SideMissions.grpack` and INI files.
+
+## Races and challenges
+
+- After a crash or failure, **load the same slot 8** to retry the selected
+  street or air race from RaceStarts. The clock keeps running and earlier
+  finishes stay on the board. Race lists resume at the current leg.
+  You can also exit the vehicle after a failure to retry.
+- Offline practice launches the selected street or air race on load.
+  During a run, **Any race win** remembers the last course you started.
+- Any finish position counts in named street and air races, 8-Track
+  and Dirt Track. Kickstart and Blood Bowl still require a win.
+- Stadium events and Trucking start at their markers. The Las Venturas
+  stadium uses the weekday for the selected event.
+- Chiliad offers each course individually, an ordered three-win series
+  and a custom list. Dismount to return to the summit between attempts.
+
+## Starts and live progress
+
+- LS, SF and LV Courier each have a dedicated save near the shop.
+  Choose one to four runs and compare deliveries on the current run.
+- Compare checkpoints across all laps in road and air races, Chiliad,
+  8-Track and Dirt Track. Kickstart shows points and Blood Bowl shows
+  time. Paramedic, Firefighter and Vigilante show progress within a level.
+- End of the Line records a separate split for each of its three parts.
+- **More weapons** opens the second equipment page. Customize each slot
+  or choose **All 12 slots**. Satchel charges include a detonator.
+
+## Multiplayer
+
+- Alt+Tab keeps the player on the roster. RC ghosts follow the remote model.
+- Results close after ten seconds. Choose **Show results** to reopen them.
+- Removed the clock difference warning. Packets outside the ten-second
+  window are still ignored. A late packet no longer blocks room readiness.
+
 # GhostRunSA 0.0.15-alfa | Corrected saves and solo starts
 
 **Protocol 32 | GTA San Andreas 1.0 US | Win32**

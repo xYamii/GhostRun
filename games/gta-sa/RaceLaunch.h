@@ -1,5 +1,5 @@
 #pragma once
-#include "Tournaments.h"
+#include "Missions.h"
 #include <windows.h>
 
 // Automatic launch of one tournament course on this PC: place the player on
@@ -17,6 +17,56 @@ inline bool autoLaunch=true;
 inline constexpr Marker markers[4]{
     {1766.134f,-1704.228f,12.473f},{-1922.922f,282.715f,40.039f},
     {1636.916f,912.948f,9.689f},{1701.690f,1649.193f,9.630f}};
+
+// Positions are taken from the marker and bike globals in RaceStarts.
+// Only apply them to the known pack entries, never a personal slot.
+struct PracticeStart
+{
+    Marker where{};
+    int skill{};
+    BYTE weekday{};
+    bool available() const { return where.z!=0; }
+};
+inline PracticeStart practiceStart(const Segment& plan,bool retry=false)
+{
+    if (plan.source!=packSource) return {};
+    const auto save=practiceSave(plan.hash);
+    if (save==Practice::Chiliad && plan.downhill() && retry)
+        return {{-2312.14f,-1652.63f,483.70f}};
+    if (save!=Practice::Race) return {};
+    // G2373 is the trucking marker. Courier saves already start by their shops.
+    switch (plan.activity)
+    {
+    case Trucking: return {{-77.646f,-1136.401f,1.078f}};
+    case RaceWin: break;
+    default: return {};
+    }
+    const auto* event=raceEvent(plan.last);
+    if (!event) return {{markers[LosSantos].x,markers[LosSantos].y,markers[LosSantos].z+1.f}};
+    // HOTR, KICKS and BLOODR use G1742..1750. KICKS checks weekday
+    // 0, 2 or 4 for Dirt Track. Both skill checks require >199.
+    switch (event->flag)
+    {
+    case 2325: return {{2695.624f,-1704.688f,11.844f},160};
+    case 2326: return {{1099.551f,1601.497f,12.555f},229,2};
+    case 90:   return {{1099.551f,1601.497f,12.555f},0,3};
+    case 1941: return {{-2120.042f,-444.284f,35.531f}};
+    default: return {};
+    }
+}
+
+template<class Place>
+bool applyPracticeStart(const PracticeStart& start,Place place)
+{
+    if (!start.available()) return false;
+    int level{};
+    if (start.skill && !activityStat(start.skill,level)) return false;
+    if (!place(start.where)) return false;
+    if (start.weekday) *reinterpret_cast<volatile BYTE*>(0xB7014E)=start.weekday;
+    if (start.skill && level<200)
+        *reinterpret_cast<volatile int*>(0xB79000+4*(start.skill-120))=200;
+    return true;
+}
 
 class CourseLauncher
 {
@@ -48,6 +98,13 @@ public:
     static constexpr DWORD placeWait=5000, settle=300, pressFor=150, pressEvery=500;
     static constexpr unsigned maxPlacements=3, maxPresses=6;
 
+    // A reload can request the very same course before an idle pad frame.
+    // Discard the old script, button timing and trigger attempts together.
+    void resetForRetry()
+    {
+        *this={};
+        settling=true;
+    }
     Action step(const Input& in)
     {
         Action out{};
@@ -55,7 +112,17 @@ public:
         if (in.course<0 || !course(in.course)) { set(Idle,in.now); target=-1; return out; }
         const auto& c=*course(in.course);
         if (in.course!=target) { target=in.course; placements=0; set(Waiting,in.now); }
+        if (settling)
+        {
+            // GTA may expose the player for a frame before the load fade.
+            settling=!clearFrame || !in.world;
+            clearFrame=in.world;
+            if (settling) return out;
+        }
         const bool ours=in.cprace && in.group==c.venue;
+        // The script may already have passed the menu between pad polls.
+        if ((stage==Waiting || stage==Placed) && ours && in.selected==in.course &&
+            in.state>=2 && in.state<=native::Crossing) return accepted(out,in);
         switch (stage)
         {
         case Idle: case Failed: break;
@@ -80,10 +147,12 @@ public:
             break;
         case Menu:
             if (!in.cprace) set(Waiting,in.now);
+            else if (!ours) return fail(out,"Wrong race marker opened");
             else if (in.state>=2) return accepted(out,in);
             break;
         case Accepted:
             if (!in.cprace) { set(Waiting,in.now); break; }
+            if (ours && in.state==1) { set(Menu,in.now); break; }
             if (in.state>=2 && (in.selected!=in.course || in.group!=c.venue))
                 return fail(out,"Wrong race started");
             break;
@@ -102,6 +171,14 @@ public:
             }
         }
         return out;
+    }
+    // Accepting the menu alone does not guarantee a race. Keep driving
+    // the retry until the native countdown or the race itself is visible.
+    bool started(const Input& in) const
+    {
+        const auto* c=course(target);
+        return stage==Accepted && c && in.cprace && in.group==c->venue && in.selected==target &&
+            in.state>=native::Countdown && in.state<=native::Crossing;
     }
     Stage current() const { return stage; }
     bool active() const { return stage!=Idle; }
@@ -147,7 +224,7 @@ private:
     }
 
     Stage stage=Idle;
-    bool changed{};
+    bool changed{},settling{},clearFrame{};
     int target=-1;
     unsigned placements{};
     DWORD since{};

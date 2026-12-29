@@ -1,4 +1,4 @@
-"""Pack the four corrected RaceStarts saves without modifying their contents."""
+"""Pack the RaceStarts saves without modifying their contents."""
 import argparse
 import hashlib
 import json
@@ -12,8 +12,8 @@ def starts():
     path = HERE / "games/gta-sa/RaceStarts.inc"
     entries = [json.loads("[" + line[1:-2] + "]")
                for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("{")]
-    if len(entries) != 4:
-        raise ValueError("Expected four practice starts")
+    if len(entries) != 7:
+        raise ValueError("Expected seven practice starts")
     return entries
 
 
@@ -39,7 +39,12 @@ def verify_practice(data):
 
 def build_pack(folder, target):
     entries = starts()
-    data = pack_index(entries) + b"".join((folder / f"{name}.b").read_bytes() for name, _ in entries)
+    # Support the NMG tree and flat folders of exported practice saves.
+    def source(name):
+        path = folder / f"{name}.b"
+        return path if path.is_file() else folder / "RaceStarts" / path.name
+
+    data = pack_index(entries) + b"".join(source(name).read_bytes() for name, _ in entries)
     verify_practice(data)
     target.parent.mkdir(exist_ok=True, parents=True)
     with target.open("xb") as output:
@@ -48,8 +53,8 @@ def build_pack(folder, target):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--saves", type=Path, default=ROOT / "RaceStarts")
+    parser.add_argument("--saves", type=Path, default=ROOT)
     parser.add_argument("--output", type=Path, default=HERE / "dist/RaceStarts.grpack")
     args = parser.parse_args()
     build_pack(args.saves, args.output)
-    print(f"Verified four practice saves in {args.output}")
+    print(f"Verified {len(starts())} practice saves in {args.output}")

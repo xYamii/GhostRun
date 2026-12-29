@@ -236,7 +236,13 @@ public:
                 normal.draw(left+w-24-normal.width(gap),y,gap,line.gap ? amber : muted,rect);
             }
         }
+        char countdown[64]{};
         const char* close="F6   Close        F6 > Show results";
+        if (feed.secondsLeft)
+        {
+            sprintf_s(countdown,"Closes in %lu s       F6   Close",feed.secondsLeft);
+            close=countdown;
+        }
         normal.draw(center-normal.width(close)/2,top+h-18,close,muted,rect);
     }
 

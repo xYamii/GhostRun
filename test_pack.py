@@ -122,13 +122,16 @@ class PackTests(unittest.TestCase):
 
         data = (HERE / "build/RaceStarts.grpack").read_bytes()
         verify_practice(data)
-        offset = 44 + 4 * 80
         starts = [
             ("Street and Air Races", (327.50, 2527.34, 16.78), (125, 0)),
             ("Chiliad Challenge", (-2312.14, -1652.63, 483.70), (125, 1000)),
             ("BMX Challenge", (1945.98, -1376.15, 26.60), (175, 1000)),
             ("NRG-500 Challenge", (-1692.94, 74.15, 11.50), (1000, 0)),
+            ("LS Courier", (1359.53, -1750.69, 13.38), None),
+            ("SF Courier", (-2593.52, 69.74, 4.34), None),
+            ("LV Courier", (1891.02, 2087.51, 11.06), None),
         ]
+        offset = 44 + len(starts) * 80
         for i, (name, position, skills) in enumerate(starts):
             with self.subTest(name=name):
                 label, native, reference = struct.unpack_from("<40sII", data, 44 + 80 * i)
@@ -139,13 +142,16 @@ class PackTests(unittest.TestCase):
                 players = entry.index(b"BLOCK", 322) + 5
                 for actual, expected in zip(struct.unpack_from("<3f", entry, players + 20), position):
                     self.assertAlmostEqual(actual, expected, delta=0.01)
-                self.assertEqual(struct.unpack_from("<2i", entry, 124653 + 764), skills)
+                if skills is not None:
+                    self.assertEqual(struct.unpack_from("<2i", entry, 124653 + 764), skills)
+                else:
+                    self.assertEqual(struct.unpack_from("<3i", entry, 326 + 4 * 1992), (0, 0, 0))
                 self.assertEqual(struct.unpack_from("<i", entry, 326 + 4 * 1398)[0], int(i == 0))
                 self.assertEqual(struct.unpack_from("<2i", entry, 326 + 4 * 2795), (0, 0))
         build_pack(self.folder, self.pack)
         self.tool("--check", self.pack)
         self.assertEqual(self.pack.read_bytes(), data)
-        for i in range(4):
+        for i in range(len(starts)):
             damaged = bytearray(data)
             damaged[offset + i * SAVE + 10] ^= 1
             with self.assertRaises(ValueError):

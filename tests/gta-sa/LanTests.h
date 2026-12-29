@@ -343,9 +343,9 @@ inline void testRoomRace(ghost::lan::Session (&peers)[ghost::lan::capacity])
     StartGate gates[capacity];
     int applied[capacity]{};
     DWORD started[capacity]{};
-    Segment plan{2,4,0,0,{{},31,51}};
+    Segment plan{2,4,0,0,{31,51}};
     plan.order={3,{2,3,4}};
-    plan.settings.items=presets[5].items;
+    plan.settings.items=presets[6].items;
     Route route(plan);
     assert(route.count==3);
     auto advance=[&](int i,DWORD tick) {
@@ -885,7 +885,7 @@ inline void testLan()
     bad=sample;
     bad.control.segment=other;
     assert(valid(bad));
-    for (WeaponChoice invalid : {WeaponChoice{0,1},{22,0},{22,1000},{31,10},{65535,65535}})
+    for (WeaponChoice invalid : {WeaponChoice{0,1},{22,0},{22,1000},{31,10},{63,1023}})
     {
         bad.control.segment.settings.items[0]=invalid;
         assert(!valid(bad));
@@ -909,6 +909,17 @@ inline void testLan()
     assert(!valid(bad));
     bad=sample;
     bad.progress.completed=255;
+    assert(!valid(bad));
+    bad=sample;
+    bad.control.ready=1;
+    bad.control.epoch=42;
+    bad.sub={2,19};
+    assert(!valid(bad));
+    bad.progress.active=1;
+    assert(valid(bad));
+    bad.sub={20,19};
+    assert(!valid(bad));
+    bad.sub={1,0};
     assert(!valid(bad));
     bad=sample;
     bad.count=43;

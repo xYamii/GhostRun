@@ -10,7 +10,8 @@ namespace ghost
 inline constexpr Mission activities[]={
     {},{121,"TAXIODD","","Taxi fares"},{124,"COPCAR","","Vigilante levels"},
     {123,"FIRETRU","","Firefighter levels"},{117,"TRUCK","","Truck deliveries"},
-    {131,"BCOUR","","LS Courier"},{13,"CPRACE","","Tournament win"},
+    {131,"BCOUR","","LS Courier"},{131,"BCOUR","","SF Courier"},{131,"BCOUR","","LV Courier"},
+    {13,"CPRACE","","Tournament win"},
     {122,"AMBULAN","","Paramedic levels"},{0,"","","Tags"},{0,"","","Snapshots"},
     {0,"","","Horseshoes"},{0,"","","Oysters"},{0,"","","Collectibles"},{0,"","","Unique stunts"},
     {1,"","","Challenges"},{13,"CPRACE","","Race tournament"}
@@ -57,10 +58,10 @@ struct Route
         if (segment.activity)
         {
             activity=segment.activity;
-            if (segment.customChiliad())
+            if (segment.downhill())
             {
-                count=segment.order.count;
-                for (unsigned i=0;i<count;++i) steps[i]=challenge::course(segment.order.ids[i]);
+                count=segment.customChiliad() ? segment.order.count : challenge::event(segment.last)->target;
+                for (unsigned i=0;i<count;++i) steps[i]=challenge::course(segment.downhillCourse(i));
                 autoFinish=true;
                 return;
             }
@@ -80,6 +81,17 @@ struct Route
     }
 };
 
+// A display-only counter for this attempt. A zero total means unavailable.
+struct SubProgress
+{
+    BYTE done{},total{};
+    static SubProgress checked(int done,int total)
+    {
+        if (total<1 || total>255 || done<0 || done>total) return {};
+        return {BYTE(done),BYTE(total)};
+    }
+};
+
 struct Observation
 {
     char pass[9]{};
@@ -92,9 +104,11 @@ struct Observation
     // Tournament legs: native race time in ms, from L206 (game time at GO)
     // to now, while racing or finished. -1 otherwise.
     int raceMs=-1;
+    int raceState=-1;
     int rings=-1;
     DWORD scriptIP{};
     BYTE unlockedTest{},selectedTest{};
+    SubProgress sub{};
 };
 
 // Reads each route step's strand counter. Steps without one read -1.
@@ -134,6 +148,7 @@ inline bool collectible(BYTE id,int& count)
 // level can start long before success, and the script can exit between polls.
 inline bool observeGoal(BYTE activity,Observation& out)
 {
+    out.sub={};
     if (!activity || activity==RaceWin || activity==Tournament) return true;
     if (activity==Taxi || activity==Trucking)
         return activityStat(activity==Taxi ? 150 : 161,out.value);
@@ -159,13 +174,15 @@ inline bool observeGoal(BYTE activity,Observation& out)
     }
     if (activity>=AllTags) return collectible(activity,out.value);
 
-    unsigned flag{},stat{};
+    unsigned flag{},stat{},shopId{},counter{};
     switch (activity)
     {
     case Vigilante: flag=1488; stat=157; break;
     case Paramedic: flag=1487; stat=158; break;
     case Firefighter: flag=1489; stat=159; break;
-    case Courier: flag=1992; break; // LS only. The three cities share BCOUR locals.
+    case Courier:   flag=1992; shopId=1; counter=761; break;
+    case CourierSF: flag=1994; shopId=2; counter=760; break;
+    case CourierLV: flag=1993; shopId=3; counter=762; break;
     default: return false;
     }
     int passed{};
@@ -176,20 +193,44 @@ inline bool observeGoal(BYTE activity,Observation& out)
         int level{};
         if (!activityStat(stat,level)) return false;
         out.value=(std::min)(level,11);
+        // Current level, independent of the highest-level stat used to split.
+        int done{},total{};
+        if (out.active && activity==Paramedic && readAt(0xA48960,4*37,total) &&
+            total<=12 && readAt(0xA48960,4*46,done))
+            out.sub=SubProgress::checked(done,total);
+        if (out.active && activity==Firefighter && readAt(0xA48960,4*88,total) &&
+            total<=12 && readAt(0xA48960,4*89,done))
+            out.sub=SubProgress::checked(done,total);
+        if (out.active && activity==Vigilante && readAt(0xA49960,4*8227,total) &&
+            total>=1 && total<=12 && readAt(0xA49960,4*8223,done) && done>=0)
+        {
+            // COPCAR counts all targets this attempt, one on the first
+            // level, two on the next, etc. L51 advances between waves.
+            int wave{};
+            if (readAt(0xA48960,4*51,wave) && wave==total-1)
+                out.sub=SubProgress::checked(done-total*(total-1)/2,total);
+        }
     }
     else
     {
         // BCOUR local 872 identifies the shop (1 = LS). Only read the
         // completed returns while BCOUR owns the mission locals. The
-        // fourth run still needs the LS completion flag above.
+        // fourth run still needs the city completion flag above.
         out.value=0;
         if (out.active)
         {
-            int shop{},returns{};
+            unsigned shop{};
+            int returns{};
             if (!readAt(0xA48960,4*872,shop)) return false;
-            if (shop!=1) return true;
-            if (!readAt(0xA48960,4*761,returns) || returns<0 || returns>4) return false;
+            if (shop!=shopId) return true;
+            if (!readAt(0xA48960,4*counter,returns) || returns<0 || returns>4) return false;
             out.value=(std::min)(returns,3);
+            // Delivery phase, then the trip back to the shop. Returning
+            // advances the main split and starts a fresh set of drops.
+            int phase{},done{},total{};
+            if (returns<4 && readAt(0xA48960,4*746,phase) && (phase==9 || phase==10 || phase==20) &&
+                readAt(0xA48960,4*756,total) && total==3+returns && readAt(0xA48960,4*757,done))
+                out.sub=SubProgress::checked(done,total);
         }
     }
     return true;
@@ -289,7 +330,19 @@ inline bool observeChallenge(BYTE goal,bool wasActive,Observation& out)
 {
     const auto* event=challenge::event(goal);
     if (!event || !observe(*event,out)) return false;
-    if (goal>=challenge::Chiliad) return out.value>=1 && out.value<=3;
+    if (goal>=challenge::Chiliad)
+    {
+        if (out.value<1 || out.value>3) return false;
+        // MTBIKER stores CJ's grid slot in L757 when it sets up the
+        // bikes. L745[] is indexed by slot, not by race position.
+        int phase{},racers{},slot{},done{},total{};
+        if (out.active && readAt(0xA48960,4*756,phase) && (phase==7 || phase==8) &&
+            readAt(0xA48960,4*92,racers) && racers>=1 && racers<=6 &&
+            readAt(0xA48960,4*757,slot) && slot>=0 && slot<racers &&
+            readAt(0xA48960,4*700,total) && readAt(0xA48960,4*(745+slot),done))
+            out.sub=SubProgress::checked(done,total);
+        return true;
+    }
     if (!out.active && (!wasActive || out.thread[0])) return true;
     int bike{},playing{},total{},rings{};
     if (!readAt(0xA49960,4*726,bike) || !readAt(0xA48960,4*58,playing) ||
@@ -314,6 +367,21 @@ constexpr unsigned tournamentMode=121, tournamentGroup=2209, tournamentCourse=35
 constexpr uintptr_t gameTimer=0xB7CB84;    // CTimer::m_snTimeInMilliseconds
 enum : int { Countdown=7, LastCount=10, Racing=11, Crossing=12, Finished=13, Results=14 };
 }
+// CPRACE shares the same arrays across road, air and stadium circuits.
+// L442 is the player slot. L257[] rolls over each lap, L273[] does not.
+inline SubProgress raceCheckpoints()
+{
+    int state{},racers{},slot{},perLap{},laps{},passed{},finishedLaps{};
+    if (!readAt(0xA48960,4*native::raceState,state) || (state!=native::Racing && state!=native::Crossing) ||
+        !readAt(0xA48960,4*256,racers) || racers<1 || racers>16 ||
+        !readAt(0xA48960,4*442,slot) || slot<0 || slot>=racers ||
+        !readAt(0xA48960,4*250,perLap) || perLap<1 || perLap>255 ||
+        !readAt(0xA48960,4*224,laps) || laps<1 || laps>255/perLap ||
+        !readAt(0xA48960,4*(257+slot),passed) || passed<0 || passed>perLap ||
+        !readAt(0xA48960,4*(273+slot),finishedLaps) || finishedLaps<0 || finishedLaps>=laps)
+        return {};
+    return SubProgress::checked(finishedLaps*perLap+passed,laps*perLap);
+}
 // value is L49 while CPRACE runs this course from the tournament menu,
 // else -1. active only counts an attempt at this course.
 inline bool observeTournament(int course,Observation& out)
@@ -336,6 +404,41 @@ inline bool observeTournament(int course,Observation& out)
         out.raceMs=clock-start;
     return true;
 }
+// Named race goals retain the first-win flag as a fallback if the
+// whole finish transition occurred between two observations.
+inline bool observeNamedRace(const Mission& event,Observation& out)
+{
+    if (!observe(event,out)) return false;
+    if (!out.active) return true;
+    // KICKSTA and BLOOD compare the live score or clock to a record.
+    // Reaching the display target alone never awards the race.
+    int score{},record{};
+    if (event.flag==90)
+    {
+        if (readAt(0xA49960,4*1804,record) && record>=0 && record<255 &&
+            readAt(0xA49960,4*8262,score) && score>=0 && score<=255)
+            out.sub=SubProgress::checked((std::min)(score,record+1),record+1);
+        return true;
+    }
+    if (event.flag==1941)
+    {
+        if (readAt(0xA49960,4*8248,record) && record>0 && record<=255000 && record%1000==0 &&
+            readAt(0xA49960,4*8247,score) && score>=0 && score<=record+15000)
+            out.sub=SubProgress::checked((std::min)(score,record)/1000,record/1000);
+        return true;
+    }
+    const int id=int(event.flag)-2300;
+    if (id<0 || id>26) return true;
+    int selected{},state{},mode{},group{};
+    const auto* course=tournament::course(id);
+    if (!readAt(0xA49960,4*native::tournamentCourse,selected) ||
+        !readAt(0xA49960,4*native::tournamentMode,mode) ||
+        !readAt(0xA48960,4*native::raceState,state) ||
+        (course && !readAt(0xA49960,4*native::tournamentGroup,group))) return false;
+    out.active=state>=2 && state<=native::Results && selected==id && (course ? mode==1 && group==course->venue : mode==0);
+    if (out.active) out.raceState=state;
+    return true;
+}
 inline int routeCourse(const Route& route)
 {
     return route.activity==Tournament && route.event ? int(route.event->flag)-2300 : -1;
@@ -346,6 +449,25 @@ using SplitLog=SplitHistory<maxProgress>;
 struct Board : Standings<Route,maxProgress>
 {
     BYTE schoolTest[8]{};
+    SubProgress sub[8]{};
+    const char* subHeading(const Row& row) const
+    {
+        const auto& p=row.progress;
+        if (row.offline || !p.active || p.completed>=route.count || !sub[row.slot&7].total) return nullptr;
+        if (courier(route.activity)) return "Drops";
+        if (route.activity==Paramedic) return "Saved";
+        if (route.activity==Firefighter) return "Fires";
+        if (route.activity==Vigilante) return "Targets";
+        const auto thread=route.steps[p.completed]->thread;
+        if (!strcmp(thread,"KICKSTA")) return "Points";
+        if (!strcmp(thread,"BLOOD")) return "Sec";
+        if (!strcmp(thread,"MTBIKER") || !strcmp(thread,"CPRACE")) return "CP";
+        return nullptr;
+    }
+    SubProgress progressFor(const Row& row) const
+    {
+        return subHeading(row) ? sub[row.slot&7] : SubProgress{};
+    }
     const char* task(const Row& row) const
     {
         if (row.progress.completed>=route.count) return "";
@@ -369,11 +491,14 @@ class MissionTracker
     int flagBefore{-1};
     char previous[9]{}, script[9]{};
     Progress side{};
+    SubProgress sub{};
     int initial{};
-    BYTE downhillWins{},schoolTest{},initialTest{};
+    BYTE schoolTest{},initialTest{};
+    bool downhillCleanup{};
     // A tournament finish needs a racing state seen in this attempt, so a
     // stale results screen or an earlier attempt never counts.
     bool raceSeen{};
+    int manualCourse=-1;
     // Strand counters at the first observation of this race.
     bool strandBase{};
     std::array<int,missionCount> strandStart{};
@@ -404,36 +529,28 @@ class MissionTracker
 
     void updateChallenge(const Route& route,const Observation& obs,DWORD elapsed)
     {
-        const auto goal=selected.last;
-        if (selected.customChiliad())
+        const bool ended=side.active && !obs.active;
+        bool won=false;
+        if (selected.downhill())
         {
-            // Only a previously observed attempt at the requested course
-            // can win. Selecting the course itself must never earn a split.
-            const int expected=selected.order.ids[side.completed];
-            const bool won=side.active && obs.value==expected%3+1;
+            // MTBIKER advances the selector before leaving. Its remaining
+            // cleanup frames do not start an attempt at the next course.
+            if (downhillCleanup)
+            {
+                downhillCleanup=obs.active;
+                return;
+            }
+            const int expected=selected.downhillCourse(side.completed);
+            won=side.active && obs.value==expected%3+1;
             if (won)
             {
                 ++side.completed;
                 side.split=elapsed;
+                downhillCleanup=obs.active;
             }
-            else if (side.active && !obs.active && side.failures<65535) ++side.failures;
+            else if (ended && side.failures<65535) ++side.failures;
             side.active=BYTE(!won && obs.active && obs.value==expected);
             return;
-        }
-        const bool ended=side.active && !obs.active;
-        bool won=false;
-        if (goal>=challenge::Chiliad)
-        {
-            // Mission 132 advances G1799 only on victory, including 3 -> 1
-            // on a completed save. Count each course once across reloads.
-            won=side.active && initial>=1 && initial<=3 && obs.value==initial%3+1;
-            if (won && !(downhillWins & (1u<<initial)))
-            {
-                downhillWins|=BYTE(1u<<initial);
-                ++side.completed;
-                side.split=elapsed;
-            }
-            initial=obs.value;
         }
         else
         {
@@ -448,6 +565,13 @@ class MissionTracker
         }
         if (ended && !won && side.failures<65535) ++side.failures;
         side.active=BYTE(obs.active && !won && side.completed<route.count);
+    }
+
+    bool crossedFinish(int state)
+    {
+        if (state==native::Racing || state==native::Crossing) raceSeen=true;
+        else if (state!=native::Finished && state!=native::Results) raceSeen=false;
+        return raceSeen && (state==native::Finished || state==native::Results);
     }
 
     void updateGoal(const Route& route,const Observation& obs,DWORD elapsed,bool changed)
@@ -472,7 +596,7 @@ class MissionTracker
                 value=obs.unlockedTest-1;
         }
         else if (activity==RaceWin && route.event)
-            value=initial==0 && obs.value>0 ? 1 : 0;
+            value=crossedFinish(obs.raceState) || (initial==0 && obs.value>0) ? 1 : 0;
         else if (activity==RaceWin)
             value=side.active && changed && raceWin(obs.pass) ? 1 : 0;
         // The player's own final-lap crossing (13), or results (14) if the
@@ -480,8 +604,7 @@ class MissionTracker
         // the first-win global, which a repeat or lower place leaves alone.
         else if (activity==Tournament)
         {
-            if (obs.value==native::Racing || obs.value==native::Crossing) raceSeen=true;
-            value=raceSeen && (obs.value==native::Finished || obs.value==native::Results) ? 1 : 0;
+            value=crossedFinish(obs.value) ? 1 : 0;
             // Score the native race time, so the countdown left after the
             // shared GO never counts. At results (13 missed between polls)
             // it is late by at most the ~190 ms that 13 lasts.
@@ -513,6 +636,7 @@ public:
         for (unsigned i=0;i<route.count;++i) ids[i]=route.steps[i]->checkpoint;
         if (route.count) race.start(ids,route.count,0);
     }
+    int lastCourse() const { return manualCourse; }
     void retry(DWORD elapsed)
     {
         // Leave the completed route and clock intact, but never compare a
@@ -523,7 +647,7 @@ public:
             const auto& step=*route.steps[race.passedCount()];
             if (!step.event()) race.leave(step.checkpoint,false,elapsed);
         }
-        baseline=strandBase=raceSeen=false;
+        baseline=strandBase=raceSeen=downhillCleanup=false;
         if (selected.ringChallenge() && side.completed<route.count)
         {
             if (side.active && side.failures<65535) ++side.failures;
@@ -531,11 +655,13 @@ public:
             side.split=0;
         }
         early=flagStep=side.active=schoolTest=0;
+        sub={};
         flagBefore=-1;
         previous[0]=script[0]=0;
     }
     void ingest(const Route& route,const Observation& obs,DWORD elapsed)
     {
+        sub=obs.active ? obs.sub : SubProgress{};
         if (side.manual || current().completed>=route.count) return;
         const bool changed=baseline && _stricmp(previous,obs.pass)!=0;
         memcpy(previous,obs.pass,sizeof(previous));
@@ -591,6 +717,7 @@ public:
         else if (obs.active)
             race.enter(id,elapsed);
     }
+    SubProgress currentSub() const { return current().active ? sub : SubProgress{}; }
     BYTE currentTest() const { return side.active ? schoolTest : 0; }
     BYTE passedEarly() const { return early; }
     void trace(char (&text)[48]) const
@@ -623,9 +750,29 @@ public:
             const bool read=route.activity==Challenges ? observeChallenge(plan.last,p.active!=0,obs) :
                 route.activity==Tournament ? observeTournament(routeCourse(route),obs) :
                 route.school ? observeSchool(route,obs) :
+                route.activity==RaceWin && route.event ? observeNamedRace(*route.event,obs) :
                 ((route.activity>=AllTags && route.activity<=UniqueStunts) || observe(*route.steps[p.completed],obs)) &&
                 observeGoal(route.activity,obs) && (route.activity || observeStrands(route,obs));
-            if (read) ingest(route,obs,DWORD(elapsed));
+            if (read)
+            {
+                if (obs.active && !_stricmp(obs.thread,"CPRACE"))
+                {
+                    obs.sub=raceCheckpoints();
+                    // "Any race win" has no course in its setup. Remember
+                    // the runner's actual choice, never the menu cursor.
+                    if (route.activity==RaceWin && !route.event)
+                    {
+                        int courseId{},mode{},group{},state{};
+                        if (readAt(0xA49960,4*native::tournamentCourse,courseId) &&
+                            readAt(0xA49960,4*native::tournamentMode,mode) && mode==1 &&
+                            readAt(0xA49960,4*native::tournamentGroup,group) &&
+                            readAt(0xA48960,4*native::raceState,state) && state>=2 && state<=native::Crossing)
+                            if (const auto* c=tournament::course(courseId); c && group==c->venue) manualCourse=courseId;
+                    }
+                }
+                ingest(route,obs,DWORD(elapsed));
+            }
+            else sub={};
         }
         const auto after=current();
         if (manual && !native && !after.manual && route.canFinish(after.completed))

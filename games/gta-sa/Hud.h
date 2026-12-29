@@ -162,11 +162,13 @@ public:
         // Rows in SegmentMenu::layout order, with a gap before the start
         // settings and before the loadout.
         int rows[SegmentMenu::fields]{};
+        // Six weapon rows per page keep the setup panel inside 640x480.
+        const bool second=menu.field>=15 && menu.field<SegmentMenu::sourceField;
         int next=48;
         for (int f:SegmentMenu::layout)
         {
-            if (menu.hidden(f)) continue;
-            if (f==6 || f==8) next+=f==6 ? 12 : 6;
+            if (menu.hidden(f) || (f>=9 && f<SegmentMenu::sourceField && (f>=15)!=second)) continue;
+            if (f==6 || f==8) next+=f==6 ? 9 : 3;
             rows[f]=next;
             next+=20;
         }
@@ -180,13 +182,12 @@ public:
         rect(x+14,y+rows[6]-17,w-28,1,0xFF2D4351);
         static constexpr const char* labels[]={
             "Route","Start","Finish","","","","Health","Armour",
-            "Loadout","Handgun","Shotgun","SMG","Assault rifle","Rifle","Save","Order"
+            "Loadout"
         };
-        static_assert(std::size(labels)==SegmentMenu::fields);
         for (int i:SegmentMenu::layout)
         {
-            if (menu.hidden(i)) continue;
             const int row=rows[i];
+            if (!row) continue;
             const bool focus=menu.field==i && !menu.skipped(i);
             if (focus) focusBar(row,mint);
             // A click selects a row (the Order row opens); the focused row
@@ -201,7 +202,8 @@ public:
             }
             auto rightOf=[&](const char* text,DWORD color) { label(row,text,color,edge-normal.width(text)); };
             const DWORD name=menu.skipped(i) ? 0xFF6E808C : focus ? mint : muted;
-            label(row,i==SegmentMenu::orderField && menu.raceList() ? "Races" :
+            label(row,i==SegmentMenu::orderField ? (menu.raceList() ? "Races" : "Order") :
+                i==SegmentMenu::sourceField ? "Save" : i>=9 ? loadoutSlots[i-9].name :
                 i==2 && menu.draft.activity ? "Goal" :
                 i==2 && menu.draft.order.count ? "Splits" : labels[i],name);
             if (i==SegmentMenu::orderField)
@@ -257,8 +259,9 @@ public:
                 char value[48]{};
                 menu.draft.settings.describe(i,value);
                 label(row,value,white,112);
-                if (i==8) rightOf("Ammo",muted);
-                if (i>=9 && menu.draft.settings.items[i-9].type)
+                if (i==8)
+                    button(x+edge-50,y+row,second ? "1-6" : "7-12",Hotspots::Field,second ? 9 : 15,0,rect);
+                if (i>=9 && loadoutSlots[i-9].ammo && menu.draft.settings.items[i-9].type)
                 {
                     char ammo[12]{};
                     sprintf_s(ammo,"%u",unsigned(menu.draft.settings.items[i-9].ammo));
@@ -325,8 +328,9 @@ public:
             edit && f==SegmentMenu::sourceField && menu.draft.activity && !menu.draft.source ?
                 "Shift + Left / Right to choose a checkpoint" :
             edit && f==SegmentMenu::sourceField ? "Left for custom packs. Right for slots 1 to 7." :
-            edit && f>=9 && f<=13 ? "Left / Right   Weapon     Shift + Left / Right   Ammo 10" :
-            edit && f==8 ? "Choose a preset or edit the five slots below." :
+            edit && f>=9 && f<SegmentMenu::sourceField ? (loadoutSlots[f-9].ammo ?
+                "Left / Right   Weapon     Shift + Left / Right   Ammo 10" : "Left / Right   Item") :
+            edit && f==8 ? "Choose a preset or edit the 12 slots below." :
             order ? order :
             menu.draft.activity==Challenges ? challenge::hint(menu.draft.last) :
             menu.draft.activity==RaceWin ? "First win splits. Repeat wins use Finish now in F6." :
@@ -355,7 +359,7 @@ public:
     template<class Rect>
     void drawPanel(const Replay& replay,DWORD now,const Sample& player,const char* render,
                const char* network,const char* race,Rect rect,const Board* board=nullptr,
-               WeaponChoice equipped={},const ListProgress* list=nullptr)
+               EquippedWeapon equipped={},const ListProgress* list=nullptr)
     {
         if (!normal.init(14) || !clock.init(17)) return;
         struct Row { const Font* font; const char* left; const char* right; DWORD color; };
@@ -397,7 +401,7 @@ public:
             for (const auto& w:weapons)
                 if (w.type==equipped.type)
                 {
-                    sprintf_s(rounds,"%u total",unsigned(equipped.ammo));
+                    if (w.slot>=2 && w.slot<=9) sprintf_s(rounds,"%u total",unsigned(equipped.ammo));
                     add(normal,w.name,rounds,muted);
                     break;
                 }
@@ -420,6 +424,7 @@ public:
             // Widen the runner column for names, keeping the panel on screen.
             char whos[8][32]{};
             int whoWidth=normal.width("Runner");
+            const char* heading=nullptr;
             const auto done=[&](unsigned i) {
                 return list && list->total ? unsigned(list->done[board->rows[i].slot&7]) :
                     unsigned(board->rows[i].progress.completed);
@@ -431,21 +436,25 @@ public:
                 runnerLabel(board->names,board->rows[i].slot,name);
                 sprintf_s(whos[i],"%s  %u/%u",name,done(i),total);
                 whoWidth=(std::max)(whoWidth,normal.width(whos[i]));
+                if (!heading) heading=board->subHeading(board->rows[i]);
             }
             const int extra=(std::min)(52,(std::max)(0,27+whoWidth+10-96));
             // Leave room for the test name even when the runner has a gap.
-            const int minWidth=board->route.school ? 440 : 318;
-            const int w=(std::max)(width,minWidth)+extra;
-            const int tx=96+extra;
+            const int minWidth=board->route.school ? 440 : heading ? 374 : 318;
+            const int sx=96+extra;
+            const int subWidth=heading ? (std::max)(normal.width(heading),normal.width("000/000"))+12 : 0;
+            const int w=(std::max)(width,minWidth)+extra+subWidth;
+            const int tx=sx+subWidth;
             for (unsigned i=0;i<board->count;++i)
             {
                 char name[16]{};
                 runnerLabel(board->names,board->rows[i].slot,name);
-                for (int n=int(strlen(name));n>1 && 27+normal.width(whos[i])>tx-10;--n)
+                for (int n=int(strlen(name));n>1 && 27+normal.width(whos[i])>sx-10;--n)
                     sprintf_s(whos[i],"%.*s..  %u/%u",n-1,name,done(i),total);
             }
             rect(16,top,w,28+20*board->count+(board->early ? 21 : 0),0xDB0D1621);
             normal.draw(27,top+12,"Runner",muted,rect);
+            if (heading) normal.draw(sx,top+12,heading,muted,rect);
             normal.draw(tx,top+12,board->route.school ? "Challenge" : board->route.activity ? "Activity" : "Mission",muted,rect);
             const bool listed=list && list->total;
             const char* splitHead=listed ? "Total" : "Last split";
@@ -500,6 +509,13 @@ public:
                     memcpy(task+strlen(task)-4,"...",4);
                 if (gap[0]) normal.draw(gapX,y,gap,0xFFFFBB91,rect);
                 normal.draw(27,y,who,ink,rect);
+                if (heading)
+                {
+                    const auto sub=board->progressFor(row);
+                    char value[8]="-";
+                    if (sub.total) sprintf_s(value,"%u/%u",unsigned(sub.done),unsigned(sub.total));
+                    normal.draw(sx,y,value,sub.total ? ink : muted,rect);
+                }
                 normal.draw(tx,y,task,ink,rect);
                 normal.draw(edge,y,split,ink,rect);
             }

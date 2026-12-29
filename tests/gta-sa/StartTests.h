@@ -12,7 +12,7 @@ inline void testStart()
     }
     Conditions loadout{};
     loadout.change(8,-1,false);
-    assert(loadout.custom() && loadout.items==presets[5].items);
+    assert(loadout.custom() && loadout.items==presets[6].items);
     loadout.change(8,1,false);
     assert(!loadout.custom());
     int total=0;
@@ -31,6 +31,14 @@ inline void testStart()
             loadout.change(row,1,true);
             loadout.change(row,1,false,true);
             loadout.change(row,1,true,true);
+            if (!loadoutSlots[row-9].ammo)
+            {
+                assert(item.ammo==1);
+                item.ammo=2;
+                assert(!loadout.valid());
+                item=initial;
+                continue;
+            }
             assert(item.ammo==initial.ammo+111 && presetIndex(loadout.items)==-1);
             for (int i=0;i<10;++i) loadout.change(row,1,true,true);
             assert(item.ammo==999);
@@ -46,20 +54,19 @@ inline void testStart()
     Segment plan{2,5,0,0};
     auto& c=plan.settings;
     assert(!c.custom());
-    // Clock, weather and weather sync (fields 3 to 5) are retired: they
-    // change nothing and any nonzero retired byte is invalid.
+    // The old clock and weather fields still do nothing.
     for (int f=3;f<=5;++f) c.change(f,1,true);
     assert(!c.custom());
     c.change(6,-1,false);
     c.change(7,1,false);
     assert(c.health==100 && c.armour==1 && c.custom());
     assert(plan.valid());
-    for (int i=0;i<4;++i)
-    {
-        Segment bad=plan;
-        bad.settings.retired[i]=1;
-        assert(!bad.valid());
-    }
+    Segment bad=plan;
+    bad.settings.reserved=1;
+    assert(!bad.valid());
+    bad=plan;
+    bad.settings.items.back()={22,1};
+    assert(!bad.valid());
 
     StartGrid grid;
     grid.begin(100,plan);

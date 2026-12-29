@@ -24,6 +24,12 @@ struct TestWeapons
     static int give(uintptr_t ped,int type,unsigned ammo)
     {
         ++grants;
+        if (type==detonator.type)
+        {
+            assert(status(detonator.model)==1);
+            slot(ped,12)={40,0,1,ammo};
+            return 12;
+        }
         for (auto& w:weapons)
             if (w.type==type)
             {
@@ -132,16 +138,39 @@ static void testChallenges()
             return tracker.tick(now,1,plan,route,now,true,false);
         };
         assert(!tick(2,false).completed && !tick(3,false).completed);
-        assert(tick(3,true).active && tick(3,false).failures==1);
-        assert(tick(3,true).active && tick(1,false).completed==1);
+        assert(!tick(3,true).active && !tick(1,false).completed);
+        locals[92]=6; locals[700]=19; locals[756]=7; locals[757]=4;
+        locals[745]=9; locals[749]=0;
+        assert(tick(1,true).active && tracker.currentSub().total==19 && !tracker.currentSub().done);
+        locals[756]=8; locals[749]=5;
+        assert(!tick(1,true).completed && tracker.currentSub().done==5);
+        locals[757]=6;
+        assert(tick(1,true).active && !tracker.currentSub().total);
+        locals[757]=4;
+        assert(tick(1,false).failures==1 && !tracker.currentSub().total);
+        locals[92]=locals[700]=locals[756]=locals[757]=locals[745]=locals[749]=0;
+        assert(tick(1,true).active && tick(2,true).completed==1);
         if (goal==challenge::ChiliadSeries)
         {
+            assert(!tick(2,true).active && tick(2,false).failures==1);
             tracker.retry(now);
-            assert(tick(3,true).active && tick(1,false).completed==1);
-            assert(tick(1,true).active && tick(2,false).completed==2);
-            assert(tick(2,true).active && tick(3,false).completed==3);
+            assert(!tick(1,true).active && tick(2,false).completed==1);
+            assert(tick(2,true).active && tick(3,false).completed==2);
+            assert(tick(3,true).active && tick(1,false).completed==3);
         }
         assert(tracker.current().completed==route.count && tracker.current().split==now);
+    }
+    for (BYTE goal : {challenge::Chiliad,challenge::Birdseye,challenge::Cobra})
+    {
+        Segment single{42,goal,0,Challenges};
+        const Route route(single);
+        const int expected=goal-challenge::Chiliad+1;
+        assert(route.count==1 && route.steps[0]==challenge::course(expected));
+        MissionTracker tracker;
+        tracker.begin(1,single,route);
+        tracker.ingest(route,{"",true,{},expected},50);
+        tracker.ingest(route,{"",false,{},expected%3+1},100);
+        assert(tracker.current().completed==1 && tracker.current().split==100);
     }
     // Stock MTBIKER only reads the course after its first two WAIT sites.
     constexpr BYTE branch[]={0x38,0,2,0x1C,0x1C,4,1};
@@ -282,18 +311,48 @@ static void testActivityReads()
     script[0xC4]=script[0xDC]=1;
     globals[1993]=globals[1994]=1;
     auto locals=reinterpret_cast<int*>(0xA48960);
+    obs.active=true;
+    locals[37]=locals[88]=globals[8227]=5;
+    locals[46]=locals[89]=2;
+    locals[51]=4;
+    globals[8223]=12;
+    for (auto id:{Paramedic,Firefighter,Vigilante})
+        assert(observeGoal(id,obs) && obs.sub.done==2 && obs.sub.total==5);
+    locals[37]=locals[88]=globals[8227]=locals[46]=locals[89]=locals[51]=globals[8223]=0;
+    locals[746]=9; locals[756]=6; locals[757]=2;
     locals[760]=locals[761]=locals[762]=3;
     for (int other:{2,3})
     {
         locals[872]=other;
-        assert(observe(activities[Courier],obs) && obs.active && observeGoal(Courier,obs) && !obs.value);
+        assert(observe(activities[Courier],obs) && obs.active && observeGoal(Courier,obs) && !obs.value && !obs.sub.total);
+    }
+    for (const BYTE city : {CourierSF,CourierLV})
+    {
+        const bool sf=city==CourierSF;
+        int& flag=globals[sf ? 1994 : 1993];
+        flag=0;
+        locals[760]=1;
+        locals[762]=2;
+        locals[872]=sf ? 3 : 2;
+        assert(observeGoal(city,obs) && !obs.value);
+        locals[872]=sf ? 2 : 3;
+        locals[756]=sf ? 4 : 5;
+        assert(observeGoal(city,obs) && obs.value==(sf ? 1 : 2));
+        assert(obs.sub.done==2 && obs.sub.total==locals[756]);
+        flag=1;
+        assert(observeGoal(city,obs) && obs.value==4);
     }
     locals[872]=1;
-    auto courier=Segment::fresh(Courier);
+    Segment courier{2,4,0,Courier};
     courier.last=2;
     MissionTracker deliveries;
     locals[761]=1;
+    locals[756]=4;
     assert(deliveries.tick(0,1,courier,Route(courier),0,true,false).completed==1);
+    assert(deliveries.currentSub().done==2 && deliveries.currentSub().total==4);
+    locals[746]=20; locals[757]=4;
+    assert(deliveries.tick(25,1,courier,Route(courier),25,true,false).completed==1 && deliveries.currentSub().done==4);
+    locals[746]=locals[756]=locals[757]=0;
     locals[761]=2;
     assert(deliveries.tick(50,1,courier,Route(courier),50,true,false).completed==2);
     locals[761]=4;
@@ -358,6 +417,37 @@ static void testActivityReads()
 
 // The room file loads on a worker thread. Cancelling drops the job.
 // Race tournaments (static evidence):
+static void testStadiumStarts()
+{
+    using namespace tournament;
+    Segment plan{2,24,0,RaceWin};
+    plan.source=packSource;
+    packs::Reader reader;
+    assert(reader.open(L"RaceStarts.grpack"));
+    plan.hash=reader.records[0].hash;
+    auto& day=*reinterpret_cast<BYTE*>(0xB7014E);
+    auto* stats=reinterpret_cast<int*>(0xB79000);
+    int& drive=stats[160-120];
+    int& bike=stats[229-120];
+    day=6;
+    drive=0;
+    bike=125;
+    auto place=[](Marker m){return m.x!=0;};
+    assert(applyPracticeStart(practiceStart(plan),place) && drive==200 && bike==125 && day==6);
+    plan.last=25;
+    assert(!applyPracticeStart(practiceStart(plan),[](Marker){return false;}));
+    assert(day==6 && bike==125);
+    assert(applyPracticeStart(practiceStart(plan),place) && day==2 && bike==200);
+    bike=650;
+    assert(applyPracticeStart(practiceStart(plan),place) && bike==650);
+    plan.last=26;
+    assert(applyPracticeStart(practiceStart(plan),place) && day==3);
+    plan.last=27;
+    assert(applyPracticeStart(practiceStart(plan),place) && day==3);
+    drive=bike=day=0;
+    puts("Stadium practice markers, weekday and minimum skills passed");
+}
+
 // CPRACE's L49 finish for the selected course only, once per attempt.
 static void testTournamentReads()
 {
@@ -382,6 +472,19 @@ static void testTournamentReads()
     assert(observeTournament(1,obs) && !obs.active);
     globals[121]=1;
 
+    MissionTracker any;
+    const Segment openRace{2,1,0,RaceWin};
+    globals[2209]=3;
+    globals[352]=24;
+    locals[49]=1;
+    any.tick(100,2,openRace,Route(openRace),0,true,false);
+    assert(any.lastCourse()<0);
+    locals[49]=11;
+    any.tick(150,2,openRace,Route(openRace),50,true,false);
+    any.retry(200);
+    assert(any.lastCourse()==24);
+    globals[2209]=0;
+    globals[352]=1;
     MissionTracker t;
     DWORD now=1000;
     auto tick=[&](int state,LONG elapsed,bool manual=false) {
@@ -392,7 +495,16 @@ static void testTournamentReads()
     // A results screen left over from before this attempt never counts.
     assert(!tick(14,0).completed);
     assert(!tick(7,10).completed && tick(7,20).active);
-    assert(!tick(11,100).completed);
+    locals[256]=6; locals[442]=3; locals[250]=11; locals[224]=1;
+    locals[257]=9; locals[260]=2;
+    assert(!tick(11,100).completed && t.currentSub().done==2 && t.currentSub().total==11);
+    locals[260]=12;
+    assert(tick(12,150).active && !t.currentSub().total);
+    locals[250]=8; locals[224]=12; locals[260]=1; locals[276]=2;
+    assert(tick(12,175).active && t.currentSub().done==17 && t.currentSub().total==96);
+    t.retry(180);
+    assert(!t.currentSub().total);
+    locals[256]=locals[442]=locals[250]=locals[224]=locals[257]=locals[260]=locals[276]=0;
     // Manual finish is never offered for a race list leg.
     assert(!tick(12,200,true).manual);
     // Repeat wins and lower places reach 13 the same way: no global needed.
@@ -429,6 +541,51 @@ static void testTournamentReads()
     wreck.retry(220);
     locals[49]=13;
     assert(!wreck.tick(now+=50,9,plan,road,240,true,false).completed);
+    for (BYTE goal : {BYTE(2),BYTE(24),BYTE(25)})
+    {
+        const Segment named{2,goal,0,RaceWin};
+        Route route(named);
+        MissionTracker tracker;
+        globals[121]=goal==2;
+        globals[352]=route.event->flag-2300;
+        auto observeState=[&](int state) {
+            locals[49]=state;
+            now+=50;
+            return tracker.tick(now,10,named,route,now,true,false);
+        };
+        assert(!observeState(14).completed);
+        locals[256]=12; locals[442]=11; locals[268]=3; locals[284]=0;
+        locals[250]=goal==2 ? 11 : goal==24 ? 8 : 14;
+        locals[224]=goal==2 ? 1 : goal==24 ? 12 : 6;
+        assert(observeState(11).active && tracker.currentSub().done==3);
+        assert(tracker.currentSub().total==(goal==2 ? 11 : goal==24 ? 96 : 84));
+        locals[256]=locals[442]=locals[268]=locals[250]=locals[224]=0;
+        script[0xC4]=0;
+        assert(observeState(12).failures==1);
+        script[0xC4]=1;
+        assert(!observeState(13).completed);
+        assert(observeState(12).active && observeState(14).completed==1);
+    }
+    for (BYTE goal : {BYTE(26),BYTE(27)})
+    {
+        const Segment named{2,goal,0,RaceWin};
+        Route route(named);
+        MissionTracker tracker;
+        strcpy_s(reinterpret_cast<char*>(script+8),8,route.event->thread);
+        const bool points=goal==26;
+        auto& record=globals[points ? 1804 : 8248];
+        auto& score=globals[points ? 8262 : 8247];
+        record=points ? 25 : 60000;
+        score=points ? 17 : 35750;
+        assert(tracker.tick(now+=50,10,named,route,100,true,false).active);
+        assert(tracker.currentSub().done==(points ? 17 : 35) && tracker.currentSub().total==(points ? 26 : 60));
+        score=points ? 28 : 62000;
+        assert(!tracker.tick(now+=50,10,named,route,200,true,false).completed);
+        assert(tracker.currentSub().done==tracker.currentSub().total);
+        score=record=0;
+    }
+    strcpy_s(reinterpret_cast<char*>(script+8),8,"CPRACE");
+    globals[121]=1;
     // Air course: the same state machine on its own course and venue.
     MissionTracker plane;
     globals[2209]=3; globals[352]=22;
@@ -628,6 +785,22 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         guest.activate(2);
         for (int n=0;n<1000 && (host.players!=2 || guest.players!=2);++n) pump();
         assert(host.players==2 && guest.players==2 && guest.connected && !guest.host);
+        // Run only the message-pump timer on one PC for longer than the
+        // normal two-second presence timeout, then swap foreground PCs.
+        for (int n=0;n<32;++n)
+        {
+            t+=100;
+            guestGame.backgroundFrame(t);
+            menuStep(hostGame,host);
+            assert(host.players==2);
+        }
+        for (int n=0;n<32;++n)
+        {
+            t+=100;
+            hostGame.backgroundFrame(t);
+            menuStep(guestGame,guest);
+            assert(guest.players==2);
+        }
         assert(previousCode==TestClipboard::contents && GetFileAttributesW(codeFile.c_str())==INVALID_FILE_ATTRIBUTES);
         // Keep the listed room alive while editing. Restore the shared test
         // directory's host defaults before the next room-code scenario.
@@ -1203,9 +1376,28 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
             runnerGame->prepareChiliad();
             assert(hill==expected);
         }
-        t+=50;
-        step(hostGame,t,0);
-        step(guestGame,t,0);
+        auto* hillVars=reinterpret_cast<int*>(0xA48960);
+        hillVars[92]=3; hillVars[700]=expected==3 ? 24 : 32;
+        hillVars[756]=8; hillVars[757]=2;
+        for (int n=0;n<6;++n)
+        {
+            t+=50;
+            hillVars[747]=2;
+            step(hostGame,t,0);
+            hillVars[747]=5;
+            step(guestGame,t,0);
+        }
+        for (auto* client:{&hostGame,&guestGame})
+        {
+            const auto& board=client->standings;
+            assert(board.count==2);
+            for (unsigned i=0;i<2;++i)
+            {
+                const auto sub=board.progressFor(board.rows[i]);
+                assert(sub.total==hillVars[700] && sub.done==(board.rows[i].slot ? 5 : 2));
+            }
+        }
+        hillVars[92]=hillVars[700]=hillVars[756]=hillVars[757]=hillVars[747]=0;
         memset(slot,0,0xE0);
         if (win) hill=expected%3+1;
         t+=50;
@@ -1433,7 +1625,7 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         // the development-only race list editor is disabled.
         assert(!tournamentsEnabled);
         hostGame.menu.field=0;
-        for (int i=0;i<7;++i) pauseHost(SegmentMenu::Right);
+        for (int i=0;i<=RaceWin;++i) pauseHost(SegmentMenu::Right);
         hostGame.menu.field=2;
         pauseHost(SegmentMenu::Right);
         assert(hostGame.menu.draft.activity==RaceWin && hostGame.menu.draft.last==2);
@@ -1493,15 +1685,35 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         globals[2301]=0;
         for (int i=0;i<66;++i) both();
         assert(hostGame.gate.applied() && guestGame.gate.applied() && !hostGame.feed.results);
-        globals[2301]=1;
+        raceScript[0xC4]=0;
+        both();
+        assert(hostGame.courseToLaunch()==1 && guestGame.courseToLaunch()==1);
+        assert(hostGame.courseToPrepare()==-1 && !hostGame.frozen(t));
+        guestGame.restarting(t+1);
+        assert(guestGame.expectsLoad());
+        guestGame.loaded(t+10,true);
+        both();
+        assert(guestGame.courseToLaunch()==1 && guestGame.gate.applied() && !guestGame.frozen(t));
+        raceScript[0xC4]=1;
+        for (auto* client : {&hostGame,&guestGame}) client->retryAccepted();
+        both();
+        state=13; // Lower place, no win flag.
         for (int i=0;i<10;++i) both();
         assert(hostGame.feed.results && guestGame.feed.results && !hostGame.takeLobbyRequest());
         memset(raceScript,0,0xE0);
         state=globals[121]=globals[352]=globals[2301]=0;
+        hostGame.feed.autoHide(t,10000);
+        hostGame.feed.autoHide(t+9999,10000);
+        assert(hostGame.feed.shown && hostGame.feed.secondsLeft==1);
+        hostGame.feed.autoHide(t+10000,10000);
+        assert(!hostGame.feed.shown && hostGame.feed.results);
+        hostGame.feed.toggle();
+        hostGame.feed.autoHide(t+30000,10000);
+        assert(hostGame.feed.shown && !hostGame.feed.secondsLeft);
         puts("Little Loop from Races and schools: both clients wait for the Los Santos grid and finish");
         pauseHost(SegmentMenu::Menu);
         hostGame.menu.field=0;
-        for (int i=0;i<7;++i) pauseHost(SegmentMenu::Left);
+        for (int i=0;i<=RaceWin;++i) pauseHost(SegmentMenu::Left);
         assert(!hostGame.menu.draft.activity && !hostGame.menu.draft.source);
         hostGame.menu.field=1;
         for (int number:{7,8,9,28,29,35,36,86,87,90,94,99})
@@ -1598,6 +1810,145 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     // Reproduce New Game on the title screen and F10 from the world. The
     // timer still runs, but GTA renders no world frames until after GO.
     auto beforeTaxi=hostGame.menu;
+    {
+        const auto previousSlot=testSlot;
+        testSlot=(scratch/L"AirRetry.b").wstring();
+        auto* script=reinterpret_cast<BYTE*>(0xA8B430);
+        auto* globals=reinterpret_cast<int*>(0xA49960);
+        auto& state=*reinterpret_cast<int*>(0xA48960+4*native::raceState);
+        auto advanceFrame=[&] { t+=50; step(hostGame,t,0); };
+        for (int id=19;id<=24;++id)
+        {
+            host.show(TitleMenu::Room);
+            title(TitleMenu::Edit);
+            host.editor.draft={2,1,0,RaceWin};
+            host.editor.setGoal(tournament::course(id)->legacy+2);
+            host.edited=true;
+            title(TitleMenu::Publish);
+            assert(host.solo() && hostGame.menu.selected.namedCourse()==id);
+            t+=50;
+            title(TitleMenu::Solo);
+            assert(hostGame.takeLoadRequest(true));
+            hostGame.restarting(t+1);
+            hostGame.loaded(t+10,true);
+            for (int i=0;i<5;++i) advanceFrame();
+            assert(hostGame.courseToPrepare()==id);
+            hostGame.courseArmed(1,3000);
+            strcpy_s(reinterpret_cast<char*>(script+8),8,"CPRACE");
+            script[0xC4]=script[0xDC]=1;
+            globals[121]=1;
+            globals[2209]=3;
+            globals[352]=id;
+            state=11;
+            for (int i=0;i<68;++i) advanceFrame();
+            assert(hostGame.gate.applied());
+            for (int attempt=0;attempt<2;++attempt)
+            {
+                // First load before the script exits, then fail and reload
+                // while the same marker is already being prepared.
+                if (attempt)
+                {
+                    script[0xC4]=0;
+                    advanceFrame();
+                    assert(hostGame.courseToLaunch()==id);
+                }
+                hostGame.restarting(t+1);
+                assert(hostGame.expectsLoad() && !hostGame.courseLauncher.active());
+                script[0xC4]=0;
+                hostGame.loaded(t+10,true);
+                advanceFrame();
+                assert(hostGame.courseToLaunch()==id && hostGame.gate.applied());
+                assert(hostGame.courseToPrepare()<0 && !hostGame.frozen(t) && !hostGame.feed.results);
+                tournament::CourseLauncher::Input in{id,t,true,true,0,1};
+                auto& launcher=hostGame.courseLauncher;
+                assert(!launcher.step(in).place);
+                in.now+=20;
+                const auto action=launcher.step(in);
+                assert(action.place && action.where.x==tournament::markers[tournament::Airport].x);
+                in.cprace=true;
+                in.state=1;
+                in.group=3;
+                assert(launcher.step(in).select==id);
+                in.selected=id;
+                in.state=8;
+                assert(!launcher.step(in).failed && launcher.started(in));
+                hostGame.retryAccepted();
+                script[0xC4]=1;
+                advanceFrame();
+            }
+            state=13;
+            for (int n=0;n<5;++n) advanceFrame();
+            assert(hostGame.feed.results && !hostGame.feed.lines[0].dnf);
+            memset(script,0,0xE0);
+            state=globals[121]=globals[2209]=globals[352]=0;
+        }
+        {
+            auto offline=std::make_unique<lan::Live>();
+            offline->hooksReady=offline->loadHook=true;
+            offline->menu.selected=hostGame.menu.selected;
+            offline->menu.confirmed=true;
+            offline->restarting(t);
+            assert(offline->expectsLoad());
+            offline->loaded(t+10,true);
+            step(*offline,t+50,0);
+            assert(offline->courseToLaunch()<0);
+            step(*offline,t+100,0);
+            assert(offline->courseToLaunch()==24 && !offline->frozen(t+100));
+            offline->restarting(t+110);
+            offline->loaded(t+120,false);
+            step(*offline,t+150,0);
+            step(*offline,t+200,0);
+            assert(offline->courseToLaunch()<0);
+        }
+        // The second leg of a list must never restart the first course.
+        host.show(TitleMenu::Room);
+        title(TitleMenu::Edit);
+        host.editor.draft=Segment::tournamentFrom(Segment{2,1},Segment::playlist({1,22}));
+        host.editor.choosePractice();
+        host.edited=true;
+        title(TitleMenu::Publish);
+        assert(host.solo() && hostGame.menu.selected.legs()==2);
+        t+=50;
+        title(TitleMenu::Solo);
+        for (BYTE leg=1;leg<=2;++leg)
+        {
+            assert(hostGame.takeLoadRequest(true));
+            hostGame.restarting(t+1);
+            hostGame.loaded(t+10,true);
+            for (int n=0;n<5;++n) advanceFrame();
+            const int course=leg==1 ? 1 : 22;
+            assert(hostGame.courseToPrepare()==course);
+            hostGame.courseArmed(leg,3000);
+            strcpy_s(reinterpret_cast<char*>(script+8),8,"CPRACE");
+            script[0xC4]=script[0xDC]=1;
+            globals[121]=1;
+            globals[2209]=leg==1 ? 0 : 3;
+            globals[352]=course;
+            state=11;
+            for (int i=0;i<68;++i) advanceFrame();
+            if (leg==2)
+            {
+                script[0xC4]=0;
+                advanceFrame();
+                assert(hostGame.courseToLaunch()==course);
+                hostGame.restarting(t+1);
+                hostGame.loaded(t+10,true);
+                advanceFrame();
+                assert(hostGame.currentLeg()==2 && hostGame.courseToLaunch()==course && !hostGame.frozen(t));
+                script[0xC4]=1;
+                hostGame.retryAccepted();
+                advanceFrame();
+            }
+            state=13;
+            for (int i=0;i<5;++i) advanceFrame();
+            memset(script,0,0xE0);
+            state=globals[121]=globals[2209]=globals[352]=0;
+        }
+        assert(hostGame.takeLobbyRequest());
+        assert(DeleteFileW(testSlot.c_str()) && DeleteFileW((testSlot+L".grstamp").c_str()));
+        testSlot=previousSlot;
+        puts("All six airport courses resume twice and finish on the original run");
+    }
     {
         const auto previousSlot=testSlot;
         testSlot=(scratch/L"LittleLoop.b").wstring();
@@ -1781,6 +2132,8 @@ static void testDoors()
 
 int main()
 {
+    _set_error_mode(_OUT_TO_STDERR);
+    setvbuf(stdout,nullptr,_IONBF,0);
     static_assert(sizeof(void*)==4);
     if (uintptr_t(storage)>=0x8E0000 || uintptr_t(storage)+sizeof(storage)<=0xCA0000)
     {
@@ -1790,6 +2143,7 @@ int main()
     testActivityReads();
     testSchools();
     testChallenges();
+    testStadiumStarts();
     testTournamentReads();
     testConfigJob();
     testDoors();
@@ -1814,7 +2168,7 @@ int main()
     viewer.right.x=viewer.forward.y=viewer.up.z=1;
     game.hooksReady=game.loadHook=true;
     game.menu.confirmed=true;
-    game.menu.selected={2,5,0,0,{{},31,51}};
+    game.menu.selected={2,5,0,0,{31,51}};
     // Time and weather belong to the save: the plugin never changes them.
     const auto weatherNow=[] { return *reinterpret_cast<short*>(0xC8131C); };
     *reinterpret_cast<short*>(0xC8131C)=4;
@@ -1831,7 +2185,7 @@ int main()
     {
         auto info=reinterpret_cast<int*>(0xC8AAB8+0x70*w.type+0xC);
         info[0]=w.model;
-        info[1]=-1;
+        info[1]=w.type==39 ? 364 : -1;
         info[2]=w.slot;
         *reinterpret_cast<uintptr_t*>(0xA9B0C8+4*w.model)=uintptr_t(storage);
     }
@@ -1938,4 +2292,32 @@ int main()
     assert(!strstr(game.raceLabel(),"Custom save cleared"));
     puts("Grid smoke passed");
     testRoomCodeInGame(viewer,ped);
+
+    // Check native slot mapping, including both ends of CJ's inventory.
+    *reinterpret_cast<uintptr_t*>(0xB7CD98)=ped;
+    for (int i=0;i<13;++i) TestWeapons::slot(ped,i)={};
+    for (const auto& w:weapons) TestWeapons::status(w.model)=1;
+    auto all=presets[6].items;
+    all[6]={39,15};
+    const int before=TestWeapons::grants;
+    assert(!applyWeapons<TestWeapons>(ped,all) && TestWeapons::grants==before);
+    auto info=reinterpret_cast<int*>(0xC8AAB8+0x70*40+0xC);
+    info[0]=364; info[1]=-1; info[2]=12;
+    *reinterpret_cast<uintptr_t*>(0xA9B0C8+4*364)=uintptr_t(storage);
+    TestWeapons::status(364)=0;
+    assert(checkWeapons<TestWeapons>(ped,all,true)==WeaponStatus::Loading && TestWeapons::status(364)==2);
+    TestWeapons::status(364)=1;
+    assert(applyWeapons<TestWeapons>(ped,all) && TestWeapons::grants==before+13);
+    for (size_t i=0;i<all.size();++i)
+    {
+        const auto& slot=TestWeapons::slot(ped,loadoutSlots[i].id);
+        assert(slot.type==all[i].type && slot.total==all[i].ammo);
+        actor[0x718]=BYTE(loadoutSlots[i].id);
+        assert(equippedWeapon().type==slot.type);
+    }
+    assert(TestWeapons::slot(ped,12).type==40);
+    actor[0x718]=7;
+    TestWeapons::slot(ped,7).total=5500;
+    assert(equippedWeapon().ammo==5500);
+    puts("All 12 starting slots, extra detonator and live ammo passed");
 }

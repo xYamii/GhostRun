@@ -1,4 +1,4 @@
-"""Verify the exact contents of both Windows release ZIPs."""
+"""Verify the Windows release ZIP and the optional local build without packs."""
 import hashlib
 import subprocess
 import tempfile
@@ -48,7 +48,7 @@ class PackageTests(unittest.TestCase):
                     practice = folder / "RaceStarts.grpack"
                     subprocess.run([folder / "GhostRunPack.exe", "--check", practice], check=True)
                     starts = practice.read_bytes()
-                    self.assertEqual(starts[:12], b"GRPACK1\0\x04\0\0\0")
+                    self.assertEqual(starts[:12], b"GRPACK1\0\x07\0\0\0")
                     package.verify_practice(starts)
                     self.assertEqual(starts, (package.HERE / "build/RaceStarts.grpack").read_bytes())
                     data = bytearray((folder / "V1.grpack").read_bytes())
@@ -56,6 +56,11 @@ class PackageTests(unittest.TestCase):
                     data[44 + 80 * 89 + package.SAVE + 8] ^= 1
                     with self.assertRaises(ValueError):
                         package.verify_pack(data)
+                notes = (folder / "RELEASE_NOTES.md").read_text(encoding="utf-8")
+                heading = f"# GhostRunSA {package.version()} |"
+                self.assertTrue(notes.startswith(heading))
+                self.assertEqual(notes.count(heading), 1)
+                self.assertTrue(notes.splitlines()[2].startswith(f"**Protocol {package.protocol()} |"))
                 guide = (folder / "INSTALL.txt").read_text(encoding="utf-8")
                 self.assertEqual("RaceStarts.grpack" in guide, with_pack)
                 self.assertEqual("SideMissions.grpack" in guide, with_pack)

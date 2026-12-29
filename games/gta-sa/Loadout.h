@@ -20,16 +20,40 @@ inline constexpr Weapon weapons[]={
     {28,352,4,150,"Micro Uzi"},    {29,353,4,150,"MP5"},
     {32,372,4,150,"Tec-9"},        {30,355,5,120,"AK-47"},
     {31,356,5,150,"M4"},           {33,357,6, 25,"Country rifle"},
-    {34,358,6, 20,"Sniper rifle"}
+    {34,358,6, 20,"Sniper rifle"},
+    {35,359,7, 10,"Rocket launcher"}, {36,360,7,10,"Heat-seeking RPG"},
+    {37,361,7,500,"Flamethrower"},    {38,362,7,500,"Minigun"},
+    {16,342,8, 10,"Grenades"},        {17,343,8,10,"Tear gas"},
+    {18,344,8, 10,"Molotovs"},        {39,363,8,10,"Satchel charges"},
+    {41,365,9,500,"Spray can"},       {42,366,9,500,"Extinguisher"},
+    {43,367,9, 36,"Camera"},
+    {2,333,1,1,"Golf club"}, {3,334,1,1,"Nightstick"}, {4,335,1,1,"Knife"},
+    {5,336,1,1,"Baseball bat"}, {6,337,1,1,"Shovel"}, {7,338,1,1,"Pool cue"},
+    {8,339,1,1,"Katana"}, {9,341,1,1,"Chainsaw"},
+    {44,368,11,1,"Night vision"}, {45,369,11,1,"Thermal goggles"}, {46,371,11,1,"Parachute"},
+    {1,331,0,1,"Brass knuckles"},
+    {10,321,10,1,"Purple dildo"}, {11,322,10,1,"White dildo"}, {12,323,10,1,"Vibrator"},
+    {13,324,10,1,"Silver vibrator"}, {14,325,10,1,"Flowers"}, {15,326,10,1,"Cane"}
+};
+
+// Keep the original five rows in place. Menu order differs from CPed slots.
+struct LoadoutSlot { WORD id; const char* name; bool ammo; };
+inline constexpr LoadoutSlot loadoutSlots[]={
+    {2,"Handgun",true},{3,"Shotgun",true},{4,"SMG",true},{5,"Assault rifle",true},
+    {6,"Rifle",true},{7,"Heavy",true},{8,"Thrown",true},{9,"Tools",true},
+    {1,"Melee",false},{11,"Equipment",false},{0,"Hand",false},{10,"Gift",false}
 };
 
 struct WeaponChoice
 {
-    WORD type{}, ammo{};
+    // Six bits for the weapon ID and ten for the starting ammo.
+    WORD type:6, ammo:10;
     bool operator==(WeaponChoice b) const { return type==b.type && ammo==b.ammo; }
 };
-using Loadout=std::array<WeaponChoice,5>;
-static_assert(sizeof(Loadout)==20);
+using Loadout=std::array<WeaponChoice,std::size(loadoutSlots)>;
+// Live ammo from a save or pickup can exceed the setup limit.
+struct EquippedWeapon { WORD type{},ammo{}; };
+static_assert(sizeof(Loadout)==24);
 struct Preset { const char* name; Loadout items; };
 inline constexpr Preset presets[]={
     {"Original",{}},
@@ -37,14 +61,20 @@ inline constexpr Preset presets[]={
     {"Shotgun and AK-47",{{{},{25,25},{},{30,120},{}}}},
     {"MP5 and M4",{{{},{},{29,150},{31,150},{}}}},
     {"Silenced and sniper",{{{23,51},{},{},{},{34,20}}}},
-    {"All five slots",{{{24,35},{27,35},{29,150},{31,150},{34,20}}}}
+    {"Five firearms",{{{24,35},{27,35},{29,150},{31,150},{34,20}}}},
+    {"All 12 slots",{{{24,35},{27,35},{29,150},{31,150},{34,20},
+                       {38,500},{16,10},{41,500},{8,1},{46,1},{1,1},{14,1}}}}
 };
 
-inline const Weapon* weaponFor(size_t index,WORD type)
+inline const Weapon* weaponInSlot(WORD slot,WORD type)
 {
     for (const auto& w:weapons)
-        if (w.slot==index+2 && w.type==type) return &w;
+        if (w.slot==slot && w.type==type) return &w;
     return nullptr;
+}
+inline const Weapon* weaponFor(size_t index,WORD type)
+{
+    return index<std::size(loadoutSlots) ? weaponInSlot(loadoutSlots[index].id,type) : nullptr;
 }
 
 inline bool validLoadout(const Loadout& items)
@@ -53,7 +83,8 @@ inline bool validLoadout(const Loadout& items)
     {
         const auto item=items[i];
         if (!item.type ? item.ammo!=0 :
-            !weaponFor(i,item.type) || !item.ammo || item.ammo>999) return false;
+            !weaponFor(i,item.type) || !item.ammo || item.ammo>999 ||
+            (!loadoutSlots[i].ammo && item.ammo!=1)) return false;
     }
     return true;
 }
@@ -79,7 +110,7 @@ inline void changeLoadout(Loadout& items,int row,int direction,bool shift,bool c
     auto& choice=items[index];
     if (shift || ctrl)
     {
-        if (!choice.type) return;
+        if (!choice.type || !loadoutSlots[index].ammo) return;
         const int ammo=choice.ammo+direction*(shift ? (ctrl ? 100 : 10) : 1);
         choice.ammo=WORD(ammo<1 ? 1 : ammo>999 ? 999 : ammo);
         return;
@@ -87,7 +118,7 @@ inline void changeLoadout(Loadout& items,int row,int direction,bool shift,bool c
     const Weapon* previous=nullptr;
     for (const auto& w:weapons)
     {
-        if (w.slot!=index+2) continue;
+        if (w.slot!=loadoutSlots[index].id) continue;
         if (direction>0 && (!previous ? !choice.type : previous->type==choice.type))
         {
             choice={w.type,w.rounds};
