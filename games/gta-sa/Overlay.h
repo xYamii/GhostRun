@@ -4,6 +4,7 @@
 #include "Models.h"
 #include "Hud.h"
 #include "Start.h"
+#include "games/gta-common/Markers.h"
 
 namespace ghost
 {
@@ -41,7 +42,7 @@ class Overlay
         for (auto vertex:{p,q,u,p,u,v}) triangles[count++]=vertex;
     }
 
-    void ghostWire(const Sample& s)
+    void ghostWire(const Sample& s,DWORD color)
     {
         using Project = bool (__cdecl*)(const Position&, Position*, float*, float*, bool, bool);
         auto project = reinterpret_cast<Project>(0x70CE30);
@@ -53,7 +54,7 @@ class Overlay
         auto edge = [&](Position a, Position b) {
             Position p{}, q{};
             if (point(a,p) && point(b,q))
-                line(p.x,p.y,q.x,q.y,2.5f,cyan);
+                line(p.x,p.y,q.x,q.y,2.5f,color);
         };
         if (!s.riding)
         {
@@ -84,7 +85,7 @@ class Overlay
     }
 
     unsigned buildSurface(const Models& models, const Sample& s, const Sample& player,
-                          const D3DMATRIX& projection)
+                          const D3DMATRIX& projection,const GhostOpacity& opacity,DWORD tint)
     {
         const Transform *a{}, *b{};
         const Mesh* mesh=models.resolve(s,a,b);
@@ -128,9 +129,12 @@ class Overlay
             if (!(length>0))
                 continue;
             const float light=.5f+.5f*dot(normal,{.36f,-.48f,.8f})/length;
-            const auto color=D3DCOLOR_ARGB(unsigned(145*fade),unsigned(18+88*light),
-                unsigned(90+160*light),unsigned(126+128*light));
-            p.color=q.color=r.color=color;
+            const float shade=.56f+.44f*light;
+            const auto color=tint ? D3DCOLOR_ARGB(unsigned(145*fade),unsigned(((tint>>16)&255)*shade),
+                unsigned(((tint>>8)&255)*shade),unsigned((tint&255)*shade)) :
+                D3DCOLOR_ARGB(unsigned(145*fade),unsigned(18+88*light),
+                    unsigned(90+160*light),unsigned(126+128*light));
+            p.color=q.color=r.color=opacity.scale(color);
             surface[n++]=p;
             surface[n++]=q;
             surface[n++]=r;
@@ -139,10 +143,51 @@ class Overlay
     }
 
 public:
+    static DWORD runnerColor(int seat)
+    {
+        return seat && seat>=-radar::capacity && seat<=radar::capacity ? radar::colors[std::abs(seat)-1] : 0;
+    }
     // Room roster for ghost tags. Empty names fall back to P1 through P8.
     RunnerNames names{};
+    GhostOpacity remoteOpacity;
+    HudStyle style;
     void toggleDetails() { panel.details=!panel.details; }
     bool detailsOn() const { return panel.details; }
+    void drawWheel(IDirect3DDevice9* dev,const GestureWheel& wheel)
+    {
+        D3DVIEWPORT9 port{};
+        if (FAILED(dev->GetViewport(&port)) || !port.Width || !port.Height) return;
+        const float k=(std::min)({port.Width/380.f,port.Height/430.f,2.f});
+        const float cx=port.X+port.Width*.5f,cy=port.Y+port.Height*.5f;
+        count=0;
+        panel.drawWheel(wheel,[&](int x,int y,int w,int h,DWORD color) {
+            const int l=int(cx+k*x),t=int(cy+k*y);
+            rect(l,t,int(cx+k*(x+w))-l,int(cy+k*(y+h))-t,color);
+        },[&](float x,float y,float a,float b,float u,float v,float r,float s,DWORD color) {
+            if (count+6>limit) return;
+            auto vertex=[&](float px,float py) { return Vertex{cx+k*px,cy+k*py,0,1,color}; };
+            const auto p=vertex(x,y),q=vertex(u,v);
+            for (auto point:{p,vertex(a,b),q,p,q,vertex(r,s)}) triangles[count++]=point;
+        });
+        submit(dev,0,false);
+    }
+    void drawEditor(IDirect3DDevice9* dev,const DisplayEditor& editor,const GhostLook& color)
+    {
+        D3DVIEWPORT9 port{};
+        if (FAILED(dev->GetViewport(&port)) || !port.Width || !port.Height) return;
+        const float k=(std::min)({port.Width/float(Hud::editorWidth+40),port.Height/float(Hud::editorHeight+40),
+            (std::max)(1.f,port.Height/900.f)});
+        // Stay on the other side of the screen from the HUD being adjusted.
+        const int corner=style.values[HudStyle::Corner];
+        const float left=port.X+(corner==1 || corner==2 ? 20 : port.Width-20-k*Hud::editorWidth);
+        const float top=port.Y+(port.Height-k*Hud::editorHeight)/2;
+        count=0;
+        panel.drawEditor(editor,style,remoteOpacity,color,[&](int x,int y,int w,int h,DWORD c) {
+            const int l=int(left+k*x),t=int(top+k*y);
+            rect(l,t,int(left+k*(x+w))-l,int(top+k*(y+h))-t,c);
+        });
+        submit(dev,0,false);
+    }
     void drawNewGame(IDirect3DDevice9* dev,const Segment& plan,int step)
     {
         D3DVIEWPORT9 port{};
@@ -166,9 +211,13 @@ public:
     void draw(IDirect3DDevice9* dev, const Replay& replay, DWORD now,
               const Sample& player, const Sample* ghost, bool hud, const Models& models,
               const char* network=nullptr, int runner=0, const char* race=nullptr,
-              const MenuView* view=nullptr, const Board* board=nullptr)
+              const MenuView* view=nullptr, const Board* board=nullptr,
+              DWORD tint=0, GhostOpacity ownOpacity={})
     {
         count = 0;
+        // A negative seat is a remote model drawn without a name tag.
+        const auto opacity=runner ? remoteOpacity : ownOpacity;
+        if (!opacity.percent) return;
         unsigned vertices=0;
         bool depth=false;
         if (ghost)
@@ -178,9 +227,9 @@ public:
                 projection._34==1.f && projection._43<0 && projection._33>=1.f;
             if (!depth)
                 projection={};
-            vertices=buildSurface(models,*ghost,player,projection);
+            vertices=buildSurface(models,*ghost,player,projection,opacity,tint);
             if (!vertices)
-                ghostWire(*ghost);
+                ghostWire(*ghost,opacity.scale(tint ? (tint&0xFFFFFF)|0xD5000000 : cyan));
         }
         auto fill=[this](int x,int y,int w,int h,DWORD c){ rect(x,y,w,h,c); };
         const auto* main=view ? view->main : nullptr;
@@ -193,14 +242,30 @@ public:
             view->spots->width=int(port.Width);
             view->spots->height=int(port.Height);
         }
-if (main && main->page==MainMenu::Setup && view->segment && view->segment->visible)
+        if (main && main->page==MainMenu::Setup && view->segment && view->segment->visible)
             panel.drawMenu(*view->segment,fill,main->grabbed);
         else if (main && main->page==MainMenu::Main && view->context)
             panel.drawMain(*main,*view->context,now,network,race,fill);
-        else if (hud)
+        else if (hud && port.Width>32 && port.Height>30)
+        {
+            const unsigned first=count;
+            int width=1,height=1;
+            auto panelFill=[&](int x,int y,int w,int h,DWORD c) {
+                width=(std::max)(width,x+w-16);
+                height=(std::max)(height,y+h-15);
+                rect(x,y,w,h,style.color(c));
+            };
             panel.drawPanel(replay,now,player,vertices ? (depth ? "MESH" : "FLAT") :
-                ghost ? "WIRE" : "",network,race,fill,board,
+                ghost ? "WIRE" : "",network,race,panelFill,board,
                 panel.details ? equippedWeapon() : EquippedWeapon{},view ? view->list : nullptr);
+            const auto layout=style.layout(float(port.Width),float(port.Height),float(width),float(height));
+            for (unsigned i=first;i<count;++i)
+            {
+                auto& v=triangles[i];
+                v.x=port.X+std::round(layout.x+(v.x-15.5f)*layout.scale)-.5f;
+                v.y=port.Y+std::round(layout.y+(v.y-14.5f)*layout.scale)-.5f;
+            }
+        }
         if (view && view->feed && !(main && main->open()))
             panel.drawFeed(*view->feed,now,int(port.Width),int(port.Height),hud,fill);
         if (view && view->countdown>=0 && !(main && main->open()))
@@ -219,7 +284,8 @@ if (main && main->page==MainMenu::Setup && view->segment && view->segment->visib
             {
                 char label[16]{};
                 runnerLabel(names,runner-1,label);
-                panel.tag(int(std::round(screen.x)),int(std::round(screen.y)),label,fill);
+                panel.tag(int(std::round(screen.x)),int(std::round(screen.y)),label,
+                    [&](int x,int y,int w,int h,DWORD c){ fill(x,y,w,h,opacity.scale(c)); },tint);
             }
         }
         submit(dev,vertices,depth);

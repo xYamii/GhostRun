@@ -30,7 +30,11 @@ struct PauseMenu
     Page page=Closed;
     int row{},count{},returnRow{};
     MainMenu actions;
-    enum Link { CreateLobby=MainMenu::itemCount, BrowseLobbies, ShowRoom, ShowPlayers, ShowOptions, ShowProfile };
+    enum Link { CreateLobby=MainMenu::itemCount, BrowseLobbies, ShowRoom, ShowPlayers, ShowOptions, ShowProfile, Opacity, Style };
+    GhostOpacity opacity;
+    HudStyle style;
+    GhostLook look;
+    bool displaySaveFailed{};
     int items[8]{};
     TitleMenu form;
     char lines[8][80]{},hint[96]{};
@@ -77,9 +81,9 @@ struct PauseMenu
             "F6 in game for recording and playback";
         if (page==Profile)
         {
-            count=2;
-            for (int i=0;i<count;++i) strcpy_s(lines[i],form.profile.label(i));
-            prompt=form.profile.hint(row);
+            count=form.profileRows();
+            for (int i=0;i<count;++i) strcpy_s(lines[i],form.profileLabel(i));
+            prompt=form.profileHint(row);
         }
         else if (page==Directory)
         {
@@ -152,7 +156,20 @@ struct PauseMenu
                 if (c.take) action(MainMenu::Export);
                 action(MainMenu::Hud);
                 action(MainMenu::Details);
-                prompt="Press F6 in game to record or play a ghost.";
+                char level[40]{};
+                sprintf_s(level,"Ghost opacity   %u%%",opacity.percent);
+                add(Opacity,level);
+                for (int i=0;i<HudStyle::Count;++i)
+                {
+                    if (i==HudStyle::Corner)
+                        sprintf_s(level,"%s   %s",HudStyle::labels[i],HudStyle::corners[style.values[i]]);
+                    else sprintf_s(level,"%s   %d%%",HudStyle::labels[i],style.values[i]);
+                    add(Style+i,level);
+                }
+                prompt=displaySaveFailed ? "Changed for this session. Cannot save GhostRunSA.ini." :
+                    row>=0 && row<count && items[row]==Opacity ? "Left / right changes other runners' opacity. Radar arrows stay visible." :
+                    row>=0 && row<count && items[row]>=Style ? "Left / right adjusts it. F6 in game shows changes live." :
+                    "Your own ghost is under Player settings.";
             }
             else if (page==Room)
             {
@@ -215,7 +232,7 @@ struct PauseMenu
                 }
                 add(ShowOptions,"Ghost and display");
                 add(ShowProfile,"Player settings");
-                if (row==count-1) prompt="Change your nickname and relay.";
+                if (row==count-1) prompt="Change your nickname, relay and ghost.";
             }
         }
         strcpy_s(hint,prompt);
@@ -251,7 +268,7 @@ struct PauseMenu
         if (page==Results || page==Players) return 0;
         if (page==Profile)
         {
-            if (!direction) form.profile.begin(i);
+            form.profileInput(i,direction);
             return 0;
         }
         if (page==Directory)
@@ -286,6 +303,8 @@ struct PauseMenu
             return 0;
         }
         const auto item=items[i];
+        if (item==Opacity) { opacity.change(direction); return 0; }
+        if (item>=Style && item<Style+HudStyle::Count) { style.change(item-Style,direction); return 0; }
         if (direction && item!=MainMenu::Role && item!=MainMenu::Hud && item!=MainMenu::Details) return 0;
         if (page==Home) returnRow=i;
         if (item==CreateLobby || item==BrowseLobbies)

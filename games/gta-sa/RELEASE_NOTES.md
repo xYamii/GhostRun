@@ -1,3 +1,51 @@
+# GhostRunSA 0.0.17-alfa | Trucking, ghost colours, HUD settings and gestures
+
+**Protocol 37 | GTA San Andreas 1.0 US | Win32**
+
+Update `GhostRunSA.asi` on every PC. The full ZIP includes all three save
+packs. You can keep the packs and INI files from 0.0.16-alfa.
+
+## Routes
+
+- Choose **Trucking** with the RaceStarts save. **First level** selects
+  level 1 through 8. **Goal** selects how many consecutive deliveries to
+  run. Exit the truck after each successful delivery to return to the
+  marker while another split remains. Reloading slot 8 resumes the current
+  level and keeps the clock running.
+- **All hotdogs** starts a New Game and ends when you have bought from all
+  14 chilli dog stands and 6 hotdog vans. Each vendor counts once.
+- **Unique Stunts** shows discoveries and landings separately. GhostRun
+  also reads the individual jump flags to catch a delayed stat update.
+  The full route still requires 69 landings and all 70 discoveries.
+- The BMX and NRG-500 practice starts reset the follow camera after loading
+  and clear mouse movement left over from the menu.
+
+## Controls and timing
+
+- **Esc > GhostRun > Ghost and display > Ghost opacity** adjusts other
+  runners and their name tags in 10% steps. At 0% the radar arrows remain.
+- In the same menu, adjust the size, opacity, background and corner of the
+  live clock and standings. The settings persist in `GhostRunSA.ini`.
+- **F6 > Adjust HUD and ghost** changes the HUD live during gameplay.
+- Appear to others as Big Smoke or one of 30 more characters. Choose
+  **My ghost** there or in **Player settings**, also from the lobby.
+- Pick your own ghost colour in the same places, with hue, saturation and brightness.
+  Other runners see it on your ghost, name tag and radar arrow. **Auto**
+  keeps the seat colour.
+- Each runner's ghost and name tag match their arrow on the radar and
+  full map. Arrows keep updating while the pause map is open.
+- On foot in free roam or after finishing, hold **F7** and select a gesture
+  with the mouse or Left / Right. Release F7 to play it. Backspace cancels.
+  Scroll or press Up / Down to switch between six pages: **Gestures**,
+  **Casual**, **Reactions**, **Memes**, **Finish** and **Party**. All 36
+  gestures use the game's own animations. Dances repeat until F7 or another
+  gesture. Each player chooses whether to see gestures marked NSFW.
+- The ZIPs no longer contain GhostRunPack.exe. It is a separate, optional
+  download for making your own packs, updated only when it changes.
+- **Stop race** keeps the menu open. Numeric goals wrap from the maximum
+  to 1 with Right and from 1 to the maximum with Left.
+- The clock, splits, gaps and results show hours starting at 1:00:00.000.
+
 # GhostRunSA 0.0.16-alfa | Race retries, live progress and courier starts
 
 **Protocol 36 | GTA San Andreas 1.0 US | Win32**

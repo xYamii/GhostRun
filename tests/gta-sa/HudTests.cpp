@@ -51,6 +51,44 @@ static void testPlayerSettings()
     assert(!strcmp(name.data(),"Fast Runner"));
     assert(WritePrivateProfileStringW(L"Player",L"RelayTransport",L"tcp",path));
     assert(WritePrivateProfileStringW(L"Host",L"Port",L"30001",path));
+    GhostOpacity opacity;
+    opacity.load(path);
+    assert(opacity.percent==100);
+    opacity.change(1);
+    assert(opacity.save(path));
+    GhostOpacity loaded;
+    loaded.load(path);
+    assert(!loaded.percent);
+    assert(WritePrivateProfileStringW(L"Display",L"GhostOpacity",L"101",path));
+    loaded.load(path);
+    assert(loaded.percent==100);
+    GhostLook color,savedColor;
+    color.values[GhostLook::Hue]=200;
+    color.values[GhostLook::Brightness]=40;
+    assert(color.save(path));
+    savedColor.load(path);
+    assert(savedColor.argb()==color.argb() && color.argb());
+    assert(WritePrivateProfileStringW(L"Display",L"GhostHue",L"361",path));
+    savedColor.load(path);
+    assert(savedColor.automatic());
+    HudStyle style;
+    style.load(path);
+    style.change(HudStyle::Size,1);
+    style.change(HudStyle::Opacity,-1);
+    style.change(HudStyle::Background,1);
+    style.change(HudStyle::Corner,-1);
+    for (int i=0;i<HudStyle::Count;++i) assert(style.save(i,path));
+    HudStyle restored;
+    restored.load(path);
+    assert(restored.values[HudStyle::Size]==110 && restored.values[HudStyle::Corner]==3);
+    assert(restored.color(0xDB0D1621)==0x000D1621 && restored.color(0xFFFFFFFF)==0xE5FFFFFF);
+    auto layout=restored.layout(640,480,400,200);
+    assert(layout.x==16 && layout.y==245);
+    layout=restored.layout(640,480,800,400);
+    assert(layout.scale<=.76f && layout.y>=15);
+    assert(WritePrivateProfileStringW(L"Display",L"HudSize",L"900",path));
+    restored.load(path);
+    assert(restored.values[HudStyle::Size]==100);
     t.row=1;
     t.activate(1);
     type("relay.example.org:65536");
@@ -62,6 +100,42 @@ static void testPlayerSettings()
     type("relay.example.org:29571");
     form.finishEdit(true);
     assert(!form.editing() && strstr(t.label(1),"relay.example.org:29571"));
+    // The same page sets the ghost, from the title screen or a lobby.
+    {
+        GhostLook look;
+        t.look=&look;
+        assert(t.rows()==8 && !look.showNsfw() && strstr(t.label(6),"Hidden"));
+        front::Page page(t);
+        assert(page.rows[0].mark==front::Mark::Edit && !page.rows[1].arrows && page.rows[2].arrows && page.rows[5].arrows);
+        assert(!strcmp(page.rows[2].label,"My ghost") && !strcmp(page.rows[2].value,"CJ"));
+        t.adjust(2,1,false);
+        assert(look.character()==1 && strstr(t.label(2),"Big Smoke"));
+        t.activate(2);
+        assert(look.character()==2 && !form.editing());
+        t.adjust(3,-1,false);
+        assert(look.argb() && strstr(t.label(3),"36/36"));
+        t.adjust(6,1,false);
+        assert(look.showNsfw() && strstr(t.label(6),"Shown"));
+        t.adjust(0,1,false);
+        assert(!form.editing());
+        t.row=2;
+        assert(strstr(t.prompt(),"instead of CJ"));
+        assert(look.save(path));
+        GhostLook again;
+        again.load(path);
+        assert(again==look);
+        PauseMenu paused;
+        paused.form.look=&look;
+        paused.show(PauseMenu::Profile);
+        MenuContext context;
+        SegmentMenu setup;
+        FinishFeed none;
+        paused.build(context,setup,none,nullptr,nullptr,0);
+        assert(paused.rows()==8 && strstr(paused.label(2),"Sweet"));
+        paused.input(2,-1,false,false,setup,0);
+        assert(look.character()==1);
+        t.look=nullptr;
+    }
     t.back();
     assert(t.page==TitleMenu::Home && t.row==3);
 
@@ -416,11 +490,23 @@ static void testPauseMenu()
     assert(!choose(1,1) && s.draft.activity==Taxi);
     build();
     assert(p.rows()==5 && strstr(p.label(0),"New Game") && strstr(p.label(2),"Goal"));
-    assert(!choose(2,1) && s.draft.last==50 && !s.draft.settings.custom());
+    assert(!choose(2,1) && s.draft.last==1 && !s.draft.settings.custom());
+    assert(!choose(2,-1) && s.draft.last==50);
     assert(!choose(2,-1) && s.draft.last==49);
     build();
     assert(strstr(p.label(2),"49 fares") && front::Page(p.form,&p).rows[2].arrows);
     assert(choose(3)==SegmentMenu::Apply);
+    (*packs)[1].practice=Practice::Race;
+    for (int i=0;i<3;++i) { assert(!choose(1,1)); build(); }
+    assert(s.draft.activity==Trucking && s.truckLevels() && p.rows()==7);
+    assert(strstr(p.label(2),"First level   1") && strstr(p.label(3),"1 delivery"));
+    assert(!choose(2,1) && !choose(3,-1));
+    build();
+    assert(strstr(p.label(2),"First level   2") && strstr(p.label(3),"7 deliveries"));
+    assert(!choose(2,1) && s.draft.settings.truckOffset==2 && s.draft.last==6);
+    assert(!choose(3,1) && s.draft.last==1);
+    assert(choose(5)==(SegmentMenu::Apply | (s.online ? SegmentMenu::Ctrl : 0)));
+    (*packs)[1].practice=Practice::None;
     s.draft={2,1,0,RaceWin};
     build();
     assert(!choose(2) && p.form.page==TitleMenu::Picker);
@@ -445,7 +531,23 @@ static void testPauseMenu()
     assert(choose(0)==CmdStart && !choose(5) && p.page==PauseMenu::Options);
     build();
     assert(choose(0)==CmdExport && choose(1)==CmdHud && choose(2)==CmdDetails);
+    assert(strstr(p.label(3),"100%") && front::Page(p.form,&p).rows[3].arrows);
+    assert(!choose(3,1) && p.opacity.percent==0 && p.opacity.scale(0xD552F5DE)==0x0052F5DE);
+    for (int i=0;i<5;++i) assert(!choose(3,-1));
+    assert(p.opacity.percent==60 && p.opacity.scale(0xD552F5DE)==0x7F52F5DE);
+    build();
+    assert(strstr(p.label(3),"60%"));
+    assert(p.rows()==9);
+    for (int i=4;i<=7;++i)
+        assert(front::Page(p.form,&p).rows[i].arrows && !choose(i,1));
+    build();
+    assert(strstr(p.label(4),"110%") && strstr(p.label(5),"20%") && strstr(p.label(6),"0%"));
+    assert(strstr(p.label(7),"Top right"));
     assert(!p.back());
+    c.racing=true;
+    build();
+    assert(choose(0)==CmdStop && p.page==PauseMenu::Home);
+    c.racing=false;
     build();
     assert(!choose(3) && p.page==PauseMenu::Results);
     feed.results=true;
@@ -674,6 +776,7 @@ int main()
                 t.describeSetup();
                 assert(t.rows()==5 && strstr(t.label(0),"New Game") && strstr(t.label(2),"Goal"));
                 if (goal==UniqueStunts) assert(strstr(t.label(2),"69 completed, 70 found"));
+                if (goal==AllHotdogs) assert(strstr(t.label(1),"All hotdogs") && strstr(t.label(2),"20 hotdogs"));
                 const front::Page setup(t);
                 assert(setup.rows[0].disabled && setup.rows[1].arrows && setup.rows[2].arrows);
                 t.adjust(0,1,true);
@@ -682,7 +785,10 @@ int main()
                 t.describeSetup();
                 if (goal==UniqueStunts) assert(strstr(t.label(2),"69 jumps") && !strstr(t.label(1),"69/70"));
                 assert(t.editor.draft.last==goals[goal].maximum-1 && t.editor.draft.valid());
-                for (int j=0;j<26;++j) t.adjust(2,-1,true);
+                for (int j=0;j<26 && t.editor.draft.last>1;++j) t.adjust(2,-1,true);
+                t.adjust(2,-1,false);
+                assert(t.editor.draft.fullGoal());
+                t.adjust(2,1,false);
                 t.describeSetup();
                 assert(t.editor.draft.last==1 && t.editor.draft.valid() && strstr(t.label(2),"1 "));
                 if (goal==AllTags) assert(!strcmp(t.label(2),"Goal   1 tag"));
@@ -917,6 +1023,158 @@ int main()
         if (height==1) ++ink;
     };
     static Hud hud;
+    {
+        DisplayEditor editor;
+        HudStyle style;
+        GhostOpacity opacity;
+        GhostLook color;
+        assert(!editor.update(KeyRight,style,opacity,color) && style.values[0]==100);
+        editor.open=true;
+        assert(editor.update(KeyRight,style,opacity,color) && style.values[HudStyle::Size]==110);
+        for (int row=0;row<DisplayEditor::Count;++row)
+        {
+            editor.row=row;
+            color.values[GhostLook::Character]=row%characterCount;
+            assert(editor.previewsGhost()==(row>=DisplayEditor::Ghosts && row<DisplayEditor::Emotes));
+            for (bool automatic:{true,false})
+            {
+                color.values[GhostLook::Hue]=automatic ? 360 : 200;
+                int drawn=0;
+                hud.drawEditor(editor,style,opacity,color,[&](int x,int y,int w,int h,DWORD) {
+                    assert(x>=0 && y>=0 && x+w<=Hud::editorWidth && y+h<=Hud::editorHeight);
+                    ++drawn;
+                });
+                assert(drawn>300);
+            }
+        }
+        // The colour is Auto until a hue is chosen, and wraps back to Auto.
+        color={};
+        editor.row=DisplayEditor::Saturation;
+        editor.update(KeyRight,style,opacity,color);
+        assert(!color.argb() && color.values[GhostLook::Saturation]==70);
+        editor.row=DisplayEditor::Hue;
+        editor.update(KeyRight,style,opacity,color);
+        assert(color.values[GhostLook::Hue]==0 && color.argb()==0xFFFF4D4D);
+        editor.update(KeyLeft,style,opacity,color);
+        assert(color.automatic());
+        assert(GhostLook::shade(120,100,100)==0xFF00FF00 && GhostLook::shade(240,100,100)==0xFF0000FF &&
+            GhostLook::shade(0,0,100)==0xFFFFFFFF && GhostLook::shade(60,100,40)==0xFF666600);
+        assert(editor.update(KeyUp,style,opacity,color) && editor.row==DisplayEditor::Character);
+        editor.update(KeyRight,style,opacity,color);
+        assert(color.character()==1 && !strcmp(characters[1].label,"Big Smoke"));
+        editor.update(KeyLeft,style,opacity,color);
+        editor.update(KeyLeft,style,opacity,color);
+        assert(color.character()==characterCount-1);
+        assert(editor.update(KeyUp,style,opacity,color) && editor.row==DisplayEditor::Ghosts);
+        editor.update(KeyLeft,style,opacity,color);
+        assert(opacity.percent==90);
+        editor.row=DisplayEditor::Done;
+        assert(!editor.update(KeyEnter,style,opacity,color) && !editor.open);
+        editor.open=true;
+        assert(!editor.update(KeyBack,style,opacity,color) && !editor.open);
+
+        MainMenu menu;
+        MenuContext context;
+        SegmentMenu segment;
+        for (bool quick:{false,true})
+        {
+            menu.quick=quick;
+            menu.page=MainMenu::Main;
+            menu.build(context);
+            menu.focus=menu.count-1;
+            assert(menu.focused()==MainMenu::Adjust);
+            assert(menu.update(KeyEnter,KeyEnter,0,context,segment)==CmdAdjust && !menu.open());
+        }
+    }
+    {
+        // A gap in the middle and a short last page: 0 _ 2 3 4 5 | 6 7 _ _ _ _
+        constexpr Gesture sparse[]={{1,"A"},{},{3,"C"},{4,"D"},{5,"E"},{6,"F"},{7,"G"},{8,"H"}};
+        GestureWheel gaps;
+        gaps.items=sparse;
+        gaps.size=int(std::size(sparse));
+        gaps.update(true,true,1,0,0);
+        assert(gaps.choice==0);
+        gaps.update(true,true,1,0,0);
+        assert(gaps.choice==2);
+        gaps.update(true,true,-1,0,0);
+        assert(gaps.choice==0);
+        // Changing to a page where the selected place is empty clears it.
+        gaps.update(true,true,-1,0,0);
+        assert(gaps.choice==5);
+        gaps.update(true,true,0,0,0,1);
+        assert(gaps.page==1 && gaps.choice<0);
+        gaps.update(true,true,-1,0,0);
+        assert(gaps.choice==1);
+        gaps.update(true,true,1,0,0);
+        assert(gaps.choice==0);
+        // Pointing at an empty place selects nothing and draws no label.
+        gaps.update(true,true,0,0,100);
+        assert(gaps.choice<0);
+        int bright=0;
+        hud.drawWheel(gaps,[](int,int,int,int,DWORD) {},
+            [&](float,float,float,float,float,float,float,float,DWORD color) { bright+=color==0xFF76F1D9; });
+        assert(!bright && gaps.update(true,false,0,0,0)<0 && !gaps.open);
+        gaps.update(true,true,1,0,0);
+        assert(gaps.update(true,false,0,0,0)==6);
+        // Hidden gestures leave their place empty until the player allows them.
+        constexpr Gesture marked[]={{1,"A"},{2,"B",nullptr,nullptr,Loop|Nsfw},{3,"C"}};
+        GestureWheel filtered;
+        filtered.items=marked;
+        filtered.size=int(std::size(marked));
+        for (bool hide:{true,false})
+        {
+            filtered.hideNsfw=hide;
+            assert(!filtered.label(1)==hide);
+            filtered.update(true,true,1,0,0);
+            filtered.update(true,true,1,0,0);
+            assert(filtered.update(true,false,0,0,0)==(hide ? 2 : 1));
+        }
+        // A page with nothing on it cannot select or hang.
+        gaps.size=6;
+        gaps.update(true,true,1,0,0);
+        assert(gaps.page==1 && gaps.choice<0 && gaps.update(true,false,0,0,0)<0);
+    }
+    GestureWheel wheel;
+    assert(wheel.update(true,true,0,0,0)<0 && wheel.open && wheel.choice<0);
+    for (int slot=0;slot<GestureWheel::total;++slot)
+    {
+        const int i=slot%GestureWheel::count;
+        const auto& item=gestures[slot];
+        if (slot && !i) wheel.update(true,true,0,0,0,1);
+        if (!item.label) continue;
+        assert(item.block ? item.clip && item.id<0 && strlen(item.block)<16 : item.id>=0 && !item.clip);
+        for (int j=0;j<slot;++j)
+        {
+            const auto& other=gestures[j];
+            assert(!item.block ? other.block || item.id!=other.id :
+                !other.block || _stricmp(item.block,other.block) || _stricmp(item.clip,other.clip));
+        }
+        const float a=i*GestureWheel::step;
+        wheel.update(true,true,0,100*std::sin(a),-100*std::cos(a));
+        assert(wheel.choice==i && wheel.index(i)==slot);
+        unsigned spansDrawn{},highlight{};
+        hud.drawWheel(wheel,[&](int x,int y,int width,int height,DWORD) {
+            assert(x>=-180 && x+width<=180 && y>=-180 && y+height<=210);
+            ++spansDrawn;
+        },[&](float,float,float,float,float,float,float,float,DWORD color) {
+            if (color==0xFF76F1D9) ++highlight;
+        });
+        assert(spansDrawn>100 && highlight==16);
+        assert(wheel.update(true,false,0,0,0)==slot && !wheel.open);
+        assert(wheel.update(true,false,0,0,0)<0);
+    }
+    assert(wheel.page==GestureWheel::pages-1);
+    wheel.update(true,true,0,0,0,1);
+    assert(!wheel.page && wheel.choice<0);
+    wheel.update(true,true,0,0,0,-1);
+    assert(wheel.page==GestureWheel::pages-1 && wheel.update(true,false,0,0,0)<0);
+    wheel.update(true,true,-1,0,0);
+    assert(wheel.label(wheel.choice) && wheel.index(wheel.choice)==GestureWheel::total-1);
+    wheel.update(true,true,1,0,0,1);
+    assert(wheel.choice==0 && !wheel.page);
+    assert(wheel.update(false,true,0,0,0)<0 && !wheel.open);
+    assert(wheel.update(true,true,1,0,0)<0 && !wheel.open);
+    assert(wheel.update(true,false,0,0,0)<0);
     for (int digit=-1;digit<=3;++digit)
     {
         int left=1920,rightEdge=0,top=1080,low=0,drawn=0;
@@ -1058,7 +1316,7 @@ int main()
     offset+=bottom;
     spans=ink=0;
     hud.drawMain(main,context,1000,"",nullptr,rect);
-    assert(ink>100 && main.count==7);
+    assert(ink>100 && main.count==8);
     context.link=MenuContext::Online;
     context.host=context.roomCode=context.racing=context.ready=context.finishable=true;
     context.results=context.take=context.prepared=true;
@@ -1066,7 +1324,7 @@ int main()
     main.build(context);
     main.focus=main.count-1;
     main.update(KeyUp,KeyUp,2000,context,menu);
-    assert(main.focused()==MainMenu::Hud);
+    assert(main.focused()==MainMenu::Details);
     while (main.focused()!=MainMenu::Reset) main.update(KeyUp,KeyUp,3000,context,menu);
     offset+=bottom;
     spans=ink=0;
@@ -1077,7 +1335,7 @@ int main()
     main.page=MainMenu::Main;
     main.build(context);
     main.focus=int(std::find(main.items,main.items+main.count,MainMenu::Stop)-main.items);
-    assert(main.focus<main.count && main.update(KeyEnter,0,3510,context,menu)==CmdStop && !main.open());
+    assert(main.focus<main.count && main.update(KeyEnter,0,3510,context,menu)==CmdStop && main.open());
     // Mouse: rows record where they were drawn; hovering selects, a click chooses.
     {
         Hotspots spots;

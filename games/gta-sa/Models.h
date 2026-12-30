@@ -332,6 +332,14 @@ public:
         }
         return 0;
     }
+    // A pedestrian mesh with its own bind pose. Returns the mesh, or 0.
+    unsigned addPed(const Mesh& m)
+    {
+        if (m.riding || m.faces.empty() || m.bind.empty() || meshes.size()>=keys.size()) return 0;
+        meshes.push_back(m);
+        keys[meshes.size()-1]={0,0,m.model,false};
+        return unsigned(meshes.size());
+    }
     unsigned storePose(const Transform* pose, unsigned count)
     {
         auto& page=bones.front();

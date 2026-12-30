@@ -35,6 +35,9 @@ bool lobbyPending{},lobbyOpening{};
 ghost::MenuContext uiContext;
 ghost::Hotspots hotspots;
 ghost::Pointer pointer;
+ghost::GestureWheel wheel;
+ghost::GesturePlayer gesturePlayer;
+ghost::DisplayEditor displayEditor;
 // Mouse movement GTA read while the menu was open, taken from the game.
 float mouseX{}, mouseY{};
 int mouseWheel{};
@@ -42,6 +45,50 @@ bool mouseHooked{};
 HMODULE moduleHandle{};
 ghost::Overlay overlay;
 ghost::Models models;
+// Show a display setting right away. The settings file is written on close.
+void applyDisplay()
+{
+    overlay.remoteOpacity=pauseMenu.opacity;
+    overlay.style=pauseMenu.style;
+    lanGame.ghostColor=pauseMenu.look.argb();
+    lanGame.ghostCharacter=pauseMenu.look.character();
+    lanGame.showNsfw=pauseMenu.look.showNsfw();
+}
+// The menus change the same settings. Save each step there.
+void applyLook()
+{
+    static ghost::GhostLook applied;
+    static bool loaded{};
+    if (loaded && applied==pauseMenu.look) return;
+    applied=pauseMenu.look;
+    lanGame.ghostColor=applied.argb();
+    lanGame.ghostCharacter=applied.character();
+    lanGame.showNsfw=applied.showNsfw();
+    wchar_t path[MAX_PATH]{};
+    if (loaded) pauseMenu.displaySaveFailed=!ghost::lan::RoomFiles::beside(moduleHandle,L"GhostRunSA.ini",path) ||
+        !applied.save(path);
+    loaded=true;
+}
+void closeEditor()
+{
+    displayEditor.open=false;
+    wchar_t path[MAX_PATH]{};
+    bool saved=ghost::lan::RoomFiles::beside(moduleHandle,L"GhostRunSA.ini",path);
+    if (saved)
+    {
+        saved=pauseMenu.opacity.save(path) && pauseMenu.look.save(path);
+        for (int i=0;i<ghost::HudStyle::Count;++i) saved=pauseMenu.style.save(i,path) && saved;
+    }
+    pauseMenu.displaySaveFailed=!saved;
+    if (!saved) lanGame.say(GetTickCount(),"Cannot save GhostRunSA.ini.");
+}
+// A pause, load, replay or lost focus ends every in-game overlay control.
+void closeInput()
+{
+    wheel.cancel();
+    gesturePlayer.cancel();
+    if (displayEditor.open) closeEditor();
+}
 constexpr uintptr_t restoreClothes = 0x45C7D0;
 
 void __cdecl replayClothes(void* desc, const void* packet)
@@ -73,12 +120,15 @@ void drawPlayback(DWORD now, const ghost::Sample& viewer, bool showHud)
     const ghost::MenuView view{&ui,&uiContext,&lanGame.menu,&lanGame.feed,&hotspots,&pointer,
         afterFadeHook && lanGame.menu.selected.newGame() ? -1 : lanGame.countdown(now),lanGame.listProgress()};
     if (!ui.open()) lanGame.feed.autoHide(now,10000);
-    const bool shown=view.countdown>=0 || ui.open() || (lanGame.feed.results && lanGame.feed.shown);
+    const bool shown=view.countdown>=0 || ui.open() || wheel.open || (lanGame.feed.results && lanGame.feed.shown);
     if ((!showHud && !visible && !shown) || !ghost::readAt(0xC97C28,0,device) || !device)
         return;
     if (visible && target.riding)
-        overlay.draw(device,replay,now,viewer,&target,false,models);
-    overlay.draw(device,replay,now,viewer,visible ? &pose : nullptr,showHud,models,lanGame.label(),0,lanGame.raceLabel(),&view,&lanGame.standings);
+        overlay.draw(device,replay,now,viewer,&target,false,models,nullptr,0,nullptr,nullptr,nullptr,lanGame.ghostColor);
+    overlay.draw(device,replay,now,viewer,visible ? &pose : nullptr,showHud,models,lanGame.label(),0,lanGame.raceLabel(),&view,&lanGame.standings,
+        lanGame.ghostColor);
+    if (displayEditor.open) overlay.drawEditor(device,displayEditor,pauseMenu.look);
+    if (wheel.open) overlay.drawWheel(device,wheel);
 }
 
 // The timer and simulation get the same decision for this frame. Code pause
@@ -92,6 +142,7 @@ void __cdecl restartTimer()
 {
     // Both New Game and Load Game pass here before GenericLoad.
     fadeStepped=freezeFrame=awaitingNativeLoad=false;
+    closeInput();
     pauseMenu.show(ghost::PauseMenu::Closed);
     ui.close();
     lanGame.restarting();
@@ -143,7 +194,7 @@ void __cdecl updateGameTimer()
 void __cdecl processGame()
 {
     // The open menu takes the arrow keys and Enter from the game.
-    ghost::blockMovement(lanGame.blockingMovement() || ui.open(),*reinterpret_cast<volatile WORD*>(0xB73566),[] {
+    ghost::blockMovement(lanGame.blockingMovement() || ui.open() || wheel.open || displayEditor.open,*reinterpret_cast<volatile WORD*>(0xB73566),[] {
         ghost::worldStep(freezeFrame,*reinterpret_cast<volatile BYTE*>(0xB7CB48),
             *reinterpret_cast<volatile DWORD*>(0xC1C96C),
             reinterpret_cast<void(__cdecl*)()>(0x53BEE0));
@@ -184,7 +235,21 @@ void readFlags()
 {
     if (!networkTimer) networkTimer=SetTimer(nullptr,0,100,backgroundNetwork);
     static bool done{};
-    if (!done) { done=true; ghost::lan::Live::developmentFlags(moduleHandle); }
+    if (!done)
+    {
+        done=true;
+        ghost::lan::Live::developmentFlags(moduleHandle);
+        wchar_t path[MAX_PATH]{};
+        if (ghost::lan::RoomFiles::beside(moduleHandle,L"GhostRunSA.ini",path))
+        {
+            pauseMenu.opacity.load(path);
+            pauseMenu.style.load(path);
+            pauseMenu.look.load(path);
+        }
+        applyDisplay();
+        applyLook();
+        titleMenu.look=pauseMenu.form.look=&pauseMenu.look;
+    }
 }
 
 // Race list automatic launch (RaceLaunch.h), after CPad::UpdatePads in
@@ -239,6 +304,21 @@ void practiceFrame(DWORD now)
         !ghost::readAt(0xA43088,0,replayMode) || replayMode || !ghost::readAt(0xB6FC24,0,fade) || fade!=0 ||
         !ghost::readAt(0xA49960,4*409,busy) || busy || !ghost::sample(0xB7CD98,player) ||
         player.area || player.riding || player.health<=0) return;
+    if (start.resetCamera)
+    {
+        // On the first playable frame after a verified BMX/NRG load discard
+        // the cursor delta from the frontend and restore the follow camera.
+        if (freezeFrame) return;
+        auto* axis=reinterpret_cast<volatile float*>(0xB73420);
+        axis[1]=0;
+        axis[2]=0;
+        constexpr uintptr_t restore=0x50BAB0;
+        DWORD prologue{};
+        if (ghost::readAt(restore,0,prologue) && prologue==0x56DB3353)
+            reinterpret_cast<void(__thiscall*)(void*)>(restore)(reinterpret_cast<void*>(0xB6F028));
+        lanGame.placementDone(now,true);
+        return;
+    }
     lanGame.placementDone(now,applyPracticeStart(start,placePlayer));
 }
 
@@ -300,7 +380,14 @@ constexpr uintptr_t updateMouse = 0x53F3C0;
 void __fastcall menuMouse(void* pad, void*)
 {
     reinterpret_cast<void(__thiscall*)(void*)>(updateMouse)(pad);
-    if (!ui.open() || *reinterpret_cast<volatile BYTE*>(0xBA67A4))
+    if (freezeFrame && lanGame.menu.selected.ringChallenge() && !ui.open() &&
+        !*reinterpret_cast<volatile BYTE*>(0xBA67A4))
+    {
+        auto* axis=reinterpret_cast<volatile float*>(0xB73420);
+        axis[1]=0;
+        axis[2]=0;
+    }
+    if ((!ui.open() && !wheel.open) || *reinterpret_cast<volatile BYTE*>(0xBA67A4))
         return;
     // CMouseControllerState: seven buttons, then Z (wheel), X and Y.
     auto* state = reinterpret_cast<BYTE*>(0xB73418);
@@ -385,6 +472,7 @@ void __cdecl drawFrame()
     readFlags();
     if (fadeStepped)
     {
+        closeInput();
         if (!afterFadeHook) drawNewGameStart();
         return;
     }
@@ -394,6 +482,7 @@ void __cdecl drawFrame()
     if (pid != GetCurrentProcessId())
     {
         previous = ~0u;
+        closeInput();
         lanGame.backgroundFrame(GetTickCount());
         return;
     }
@@ -416,6 +505,7 @@ void __cdecl drawFrame()
     ghost::Sample s{};
     if (nativeMode != 0)
     {
+        closeInput();
         lanGame.menu.visible=false;
         ui.close();
         replay.nativePlayback(now);
@@ -426,7 +516,10 @@ void __cdecl drawFrame()
     }
     uintptr_t entity{};
     if (!ghost::sample(0xB7CD98, s, &entity))
+    {
+        closeInput();
         return;
+    }
     // The first player can also be created inside CGame::Process.
     lanGame.newGameFrame(now);
     lastLive = s;
@@ -438,6 +531,30 @@ void __cdecl drawFrame()
         if (pauseHooks) lobbyPending=true;
         else if (!ui.open() && !*reinterpret_cast<volatile BYTE*>(0xBA67A4)) ui.page=ghost::MainMenu::Main;
     }
+    const bool f7=down(VK_F7);
+    const bool canGesture=(f7 || wheel.open || gesturePlayer.waiting()) && !ui.open() && !displayEditor.open && !lobbyPending && !lobbyOpening &&
+        !(keys&(KeyMenu|KeyBack|KeyReady|KeyStart)) && !*reinterpret_cast<volatile BYTE*>(0xBA67A4) &&
+        !freezeFrame && !lanGame.blockingMovement() && !lanGame.loadRequested() && !uiContext.preparing &&
+        (!uiContext.racing || (uiContext.running && lanGame.feed.banner)) && freeToGesture(s);
+    const int direction=(pressed&KeyRight) ? 1 : (pressed&KeyLeft) ? -1 : 0;
+    const int pageStep=(pressed&KeyDown) ? 1 : (pressed&KeyUp) ? -1 : -mouseWheel;
+    wheel.hideNsfw=!pauseMenu.look.showNsfw();
+    const bool stopLoop=f7 && !wheel.held;
+    const int gesture=wheel.update((f7 || wheel.open) && canGesture,f7,direction,mouseX,mouseY,pageStep);
+    if (gesture>=0) gesturePlayer.select(gesture,entity,now);
+    if (gesturePlayer.update(entity,canGesture,now)==GesturePlayer::Failed)
+        lanGame.say(now,"This animation is not available.");
+    if (gesturePlayer.active>=0)
+        gesturePlayer.track(entity,(!uiContext.racing || (uiContext.running && lanGame.feed.banner)) &&
+            freeToGesture(s),stopLoop,wheel.hideNsfw);
+    lanGame.nsfwGesture=gesturePlayer.nsfw();
+    // The editor takes the menu keys. F9 and F10 keep working.
+    const unsigned menuKeys=displayEditor.open ? pressed&(KeyReady|KeyStart) : pressed;
+    if (displayEditor.open)
+    {
+        if (!displayEditor.update(ui.repeat(pressed,held,now),pauseMenu.style,pauseMenu.opacity,pauseMenu.look)) closeEditor();
+        applyDisplay();
+    }
     static bool wasOpen{};
     if (ui.open())
         updatePointer(GetForegroundWindow(), !wasOpen);
@@ -445,12 +562,14 @@ void __cdecl drawFrame()
         mouseX = mouseY = 0, mouseWheel = 0;
     wasOpen = ui.open();
     const ghost::Pointer none{};
-    const unsigned command=ui.update(pressed,held,now,uiContext,lanGame.menu,
+    const unsigned command=ui.update(menuKeys,held,now,uiContext,lanGame.menu,
         ui.open() ? pointer : none,ui.open() ? &hotspots : nullptr);
     if (command & CmdHud)
         hud = !hud;
     if (command & CmdDetails)
         overlay.toggleDetails();
+    if (command & CmdAdjust)
+        displayEditor.open=true;
     if (command & CmdRecord)
     {
         if (replay.mode == ghost::Replay::Recording)
@@ -477,7 +596,21 @@ void __cdecl drawFrame()
         uiContext=lanGame.context(replay,hud,overlay.detailsOn());
         ui.build(uiContext);
     }
-    drawPlayback(now,s,hud);
+    IDirect3DDevice9* device{};
+    if (displayEditor.previewsGhost() && readAt(0xC97C28,0,device) && device)
+    {
+        // The player's ghost beside them, as other runners will see it.
+        static Models preview;
+        Sample copy=s;
+        preview.beginLiveFrame();
+        preview.capture(entity,copy);
+        lanGame.characterModels.dress(preview,copy,lanGame.ghostCharacter);
+        copy.position=copy.position+copy.right*(s.riding ? 4.f : 2.f);
+        overlay.draw(device,replay,now,s,&copy,false,preview,nullptr,0,nullptr,nullptr,nullptr,
+            lanGame.ghostColor ? lanGame.ghostColor : Overlay::runnerColor(1),
+            displayEditor.row==DisplayEditor::Ghosts ? pauseMenu.opacity : GhostOpacity{});
+    }
+    drawPlayback(now,s,hud || displayEditor.open);
 }
 
 // Leave calls redirected by another mod alone. A tail jump (E9) is
@@ -799,11 +932,11 @@ struct FrontInput
         if (first) nav={};
         cursor.update(x,y,width,height,int(axis[1]),int(axis[2]),pos.x,pos.y,client.right,client.bottom);
         const bool moved=!first && (x!=oldX || y!=oldY);
-        const int wheel=first ? 0 : int(buttons[4]!=0)-int(buttons[3]!=0);
-        if (moved || wheel || (keys&(N::Click|N::Secondary))) manager[0xB8]=1;
+        const int scroll=first ? 0 : int(buttons[4]!=0)-int(buttons[3]!=0);
+        if (moved || scroll || (keys&(N::Click|N::Secondary))) manager[0xB8]=1;
         else if (keys&(N::Up|N::Down|N::Left|N::Right)) manager[0xB8]=0;
         const ghost::front::Viewport v(width,height);
-        return nav.input(page,keys,GetTickCount(),(x-v.offset)/v.sx,y/v.sy,moved,wheel);
+        return nav.input(page,keys,GetTickCount(),(x-v.offset)/v.sx,y/v.sy,moved,scroll);
     }
 } frontInput;
 
@@ -889,7 +1022,7 @@ void __fastcall titleProcess(BYTE* manager,void*)
         const auto e=menuEvent(manager,titleMenu);
         if (e.back) action=titleMenu.activate(titleMenu.rows()-1);
         else if (e.activate) action=titleMenu.activate(e.row);
-        else if (e.direction && before>=TitleMenu::Setup)
+        else if (e.direction && (before>=TitleMenu::Setup || before==TitleMenu::Profile))
             titleMenu.adjust(e.row,e.direction,GetAsyncKeyState(VK_SHIFT)<0,GetAsyncKeyState(VK_CONTROL)<0);
         else if (e.start && before==TitleMenu::Room && titleMenu.host)
             action=titleMenu.solo() ? TitleMenu::Solo : titleMenu.canStart ? TitleMenu::Start : TitleMenu::None;
@@ -904,7 +1037,7 @@ void __fastcall titleProcess(BYTE* manager,void*)
         {
             titleMenu.row=selected-1;
             if (before==TitleMenu::Directory) titleMenu.browser.row=titleMenu.row;
-            if ((pressed&(KeyLeft|KeyRight)) && before>=TitleMenu::Setup)
+            if ((pressed&(KeyLeft|KeyRight)) && (before>=TitleMenu::Setup || before==TitleMenu::Profile))
                 titleMenu.adjust(titleMenu.row,(pressed&KeyRight) ? 1 : -1,
                     GetAsyncKeyState(VK_SHIFT)<0,GetAsyncKeyState(VK_CONTROL)<0);
             else if (activated>=0) action=titleMenu.activate(activated);
@@ -916,6 +1049,7 @@ void __fastcall titleProcess(BYTE* manager,void*)
         }
     }
     else if (nativePages && screen==34 && (pressed&KeyMenu)) titleMenu.open();
+    applyLook();
     lanGame.titleFrame(moduleHandle,GetTickCount(),titleMenu,action);
     checkNativeLoad(manager);
     if (lanGame.loadRequested())
@@ -963,6 +1097,7 @@ void __fastcall titleDraw(BYTE* manager,void*)
 
 void __fastcall pauseProcess(BYTE* manager,void*)
 {
+    if (manager[0x5C]) closeInput();
     // Open the frontend for a finished race list like the load request
     // below, then move from GTA's pause screen to the GhostRun page.
     if (lobbyPending && !manager[0x5C] && !manager[0x32])
@@ -1077,18 +1212,28 @@ void __fastcall pauseProcess(BYTE* manager,void*)
     }
     if (command&CmdHud) hud=!hud;
     if (command&CmdDetails) overlay.toggleDetails();
+    applyLook();
+    if (pauseMenu.opacity.percent!=overlay.remoteOpacity.percent)
+    {
+        overlay.remoteOpacity=pauseMenu.opacity;
+        wchar_t path[MAX_PATH]{};
+        pauseMenu.displaySaveFailed=!lan::RoomFiles::beside(moduleHandle,L"GhostRunSA.ini",path) ||
+            !pauseMenu.opacity.save(path);
+    }
+    for (int i=0;i<HudStyle::Count;++i)
+    {
+        if (pauseMenu.style.values[i]==overlay.style.values[i]) continue;
+        overlay.style.values[i]=pauseMenu.style.values[i];
+        wchar_t path[MAX_PATH]{};
+        pauseMenu.displaySaveFailed=!lan::RoomFiles::beside(moduleHandle,L"GhostRunSA.ini",path) ||
+            !pauseMenu.style.save(i,path);
+    }
     // Paused GTA skips Render2dStuff. Run networking and setup here with
     // no world sample, model capture or rendering inside CGame::Process.
     lanGame.frame(moduleHandle,now,command,{},0,overlay,replay,hud,
         pauseMenu.open() ? lan::Live::Screen::GhostRun : lan::Live::Screen::Paused);
     if (lanGame.loadRequested() && dispatchLoad(manager)) return;
-    if (command&CmdStop)
-    {
-        pauseMenu.show(PauseMenu::Closed);
-        switchScreen(manager,pauseScreen);
-        manager[0x32]=1;
-        return;
-    }
+    if (command&CmdStop) pauseMenu.show(PauseMenu::Home);
     if (!pauseMenu.open()) return;
     if (pauseMenu.page==PauseMenu::Home || pauseMenu.page==PauseMenu::Players)
         lanGame.pausePlayers(now,pauseMenu.form,overlay.names);

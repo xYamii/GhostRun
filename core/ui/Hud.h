@@ -247,12 +247,12 @@ public:
     }
 
     template<class Rect>
-    void tag(int x,int y,const char* name,Rect rect)
+    void tag(int x,int y,const char* name,Rect rect,DWORD color=mint)
     {
         if (!normal.init(14) || !name || !name[0]) return;
         const auto w=normal.width(name);
         rect(x-w/2-5,y-10,w+10,20,0xD3101924);
-        normal.draw(x-w/2,y,name,mint,rect);
+        normal.draw(x-w/2,y,name,color,rect);
     }
 
 };

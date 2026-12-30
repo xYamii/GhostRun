@@ -7,6 +7,8 @@
 #include "Menu.h"
 #include "TitleMenu.h"
 #include "core/ui/Hud.h"
+#include "Gestures.h"
+#include "DisplayEditor.h"
 
 namespace ghost
 {
@@ -36,6 +38,79 @@ struct MenuView
 class Hud : public SharedHud
 {
 public:
+    static constexpr int editorWidth=330,editorHeight=74+26*DisplayEditor::Count;
+    template<class Rect>
+    void drawEditor(const DisplayEditor& editor,const HudStyle& style,const GhostOpacity& opacity,
+                    const GhostLook& color,Rect rect)
+    {
+        if (!editor.open || !normal.init(14) || !clock.init(17)) return;
+        rect(0,0,editorWidth,editorHeight,0xF40D1621);
+        rect(0,0,editorWidth,2,mint);
+        clock.draw(14,20,"HUD and ghost",white,rect);
+        for (int i=0;i<DisplayEditor::Count;++i)
+        {
+            const int y=38+26*i;
+            const bool chosen=i==editor.row;
+            const char* name{};
+            char value[24]{},shown[32]{};
+            DisplayEditor::describe(i,style,opacity,color,name,value);
+            if (chosen) rect(6,y,editorWidth-12,24,mint);
+            const DWORD ink=chosen ? 0xFF0D1621 : white;
+            normal.draw(14,y+12,name,ink,rect);
+            sprintf_s(shown,chosen && *value ? "<  %s  >" : "%s",value);
+            normal.draw(editorWidth-14-normal.width(shown),y+12,shown,ink,rect);
+            if (i!=DisplayEditor::Hue) continue;
+            // The whole hue range, with a taller block at the selection.
+            for (int hue=0;hue<36;++hue)
+            {
+                const bool here=color.values[GhostLook::Hue]==hue*10;
+                rect(128+3*hue,y+(here ? 3 : 8),3,here ? 18 : 8,GhostLook::shade(hue*10,
+                    color.values[GhostLook::Saturation],color.values[GhostLook::Brightness]));
+            }
+        }
+        const char* hint=editor.row>=DisplayEditor::Character && editor.row<DisplayEditor::Done ?
+            color.hint(editor.row-DisplayEditor::Character) :
+            "Arrows change values. Backspace closes.";
+        normal.draw(14,editorHeight-18,hint,muted,rect);
+    }
+    template<class Rect,class Quad>
+    void drawWheel(const GestureWheel& wheel,Rect rect,Quad quad)
+    {
+        if (!wheel.open || !normal.init(14) || !clock.init(17)) return;
+        auto arc=[&](float start,float end,float inner,float outer,DWORD color,int slices) {
+            for (int j=0;j<slices;++j)
+            {
+                const float a=start+(end-start)*j/slices,b=start+(end-start)*(j+1)/slices;
+                const float x=std::sin(a),y=-std::cos(a),u=std::sin(b),v=-std::cos(b);
+                quad(inner*x,inner*y,outer*x,outer*y,outer*u,outer*v,inner*u,inner*v,color);
+            }
+        };
+        auto label=[&](Font& font,int x,int y,const char* text,DWORD color) {
+            font.draw(x-font.width(text)/2,y,text,color,rect);
+        };
+        const auto step=GestureWheel::step;
+        for (int i=0;i<GestureWheel::count;++i)
+        {
+            const float a=i*step,left=a-step*.48f,right=a+step*.48f;
+            const auto* text=wheel.label(i);
+            const bool chosen=text && wheel.choice==i;
+            arc(left,right,76,chosen ? 172.f : 165.f,chosen ? mint : text ? 0xED102331 : 0x70102331,16);
+            if (!text) continue;
+            arc(left,right,76,79,chosen ? white : 0xFF376374,16);
+            label(clock,int(121*std::sin(a)),int(-121*std::cos(a)),text,chosen ? 0xFF0D1621 : white);
+        }
+        arc(0,step*GestureWheel::count,0,71,0xF40D1621,64);
+        char heading[32]{};
+        sprintf_s(heading,"%s   %d/%d",gesturePages[wheel.page],wheel.page+1,GestureWheel::pages);
+        label(normal,0,-20,heading,mint);
+        label(clock,0,0,wheel.choice<0 ? "Select" : "Release F7",white);
+        label(normal,0,21,"Backspace  Cancel",muted);
+        rect(-170,181,340,24,0xED102331);
+        rect(-15,186,1,14,0xFF376374);
+        label(normal,-93,193,"Mouse or Left / Right",white);
+        label(normal,78,193,"Pages   Wheel / Up / Down",mint);
+    }
+
     template<class Rect>
     void drawNewGame(int width,int height,const Segment& plan,int step,Rect rect)
     {
@@ -274,6 +349,13 @@ public:
                 label(row,menu.draft.activityName(),white,84);
                 continue;
             }
+            if (i==1 && menu.truckLevels())
+            {
+                char level[24]{};
+                sprintf_s(level,"Level %u",1u+menu.draft.settings.truckOffset);
+                label(row,level,white,84);
+                continue;
+            }
             if (i==1 && menu.draft.source && menu.draft.order.count)
             {
                 label(row,"From selected save",white,84);
@@ -386,10 +468,10 @@ public:
         if (online) add(normal,network,"F6 MENU",mint);
         if (active || (!online && replay.duration()))
         {
-            const auto t=replay.elapsed(now);
-            sprintf_s(take,"%s   %02lu:%02lu.%03lu",replay.mode==Replay::Recording ?
-                "REC" : replay.mode==Replay::Playing ? "PLAY" : "LAST TAKE",
-                t/60000,t/1000%60,t%1000);
+            char time[16]{};
+            formatTime(replay.elapsed(now),time);
+            sprintf_s(take,"%s   %s",replay.mode==Replay::Recording ?
+                "REC" : replay.mode==Replay::Playing ? "PLAY" : "LAST TAKE",time);
             add(online ? normal : clock,take,online ? "" : "F6 MENU",mint);
         }
         if (!count) add(normal,"GHOSTRUN","ESC   /   F6 MENU",mint);
@@ -409,7 +491,7 @@ public:
         }
         if (board && board->count && width<318) width=318;
         const int height=10+count*21;
-        rect(16,15,width,height,0xDB0D1621);
+        rect(16,15,width,height,HudStyle::panelFill);
         rect(16,15,2,height,mint);
         for (int i=0;i<count;++i)
         {
@@ -452,7 +534,7 @@ public:
                 for (int n=int(strlen(name));n>1 && 27+normal.width(whos[i])>sx-10;--n)
                     sprintf_s(whos[i],"%.*s..  %u/%u",n-1,name,done(i),total);
             }
-            rect(16,top,w,28+20*board->count+(board->early ? 21 : 0),0xDB0D1621);
+            rect(16,top,w,28+20*board->count+(board->early ? 21 : 0),HudStyle::panelFill);
             normal.draw(27,top+12,"Runner",muted,rect);
             if (heading) normal.draw(sx,top+12,heading,muted,rect);
             normal.draw(tx,top+12,board->route.school ? "Challenge" : board->route.activity ? "Activity" : "Mission",muted,rect);
@@ -476,34 +558,26 @@ public:
                 const auto& p=row.progress;
                 const int y=top+33+20*i;
                 const DWORD ink=row.offline ? muted : row.slot==board->local ? mint : white;
-                char task[96]{}, split[32]{};
+                char task[96]{}, split[16]{};
                 const char* who=whos[i];
                 if (row.progress.dnf) strcpy_s(task,"DNF");
                 else if (row.offline) strcpy_s(task,"Offline");
                 else if (p.manual) strcpy_s(task,"Manual finish");
                 else if (p.completed==board->route.count)
                     strcpy_s(task,board->route.autoFinish ? "Finished" : "Finish now in F6");
-                else if (board->route.activity==UniqueStunts && p.completed==69)
-                    strcpy_s(task,"Find last jump");
+                else if (board->route.activity==UniqueStunts && board->route.count==70)
+                    sprintf_s(task,"Landed %u/69",unsigned(p.completed));
                 else sprintf_s(task,"%s%s",p.active ? "" : "Next: ",board->task(row));
                 const BYTE seat=row.slot&7;
                 if (listed && list->done[seat])
-                {
-                    const DWORD t=list->time[seat];
-                    sprintf_s(split,"%02lu:%02lu.%03lu",t/60000,t/1000%60,t%1000);
-                }
+                    formatTime(list->time[seat],split);
                 else if (!listed && (p.completed || p.manual))
-                    sprintf_s(split,"%02lu:%02lu.%03lu",p.split/60000,p.split/1000%60,p.split%1000);
+                    formatTime(p.split,split);
                 else strcpy_s(split,"--:--.---");
                 const LONG rowGap=listed ? (list->done[seat] ? lead(i) : 0) : row.gap;
                 const int edge=16+w-10-normal.width(split);
                 char gap[16]{};
-                if (rowGap>0)
-                {
-                    const DWORD g=DWORD(rowGap);
-                    if (g<60000) sprintf_s(gap,"+%lu.%03lu",g/1000,g%1000);
-                    else sprintf_s(gap,"+%lu:%02lu.%lu",g/60000,g/1000%60,g%1000/100);
-                }
+                if (rowGap>0) formatGap(DWORD(rowGap),gap);
                 const int gapX=edge-(gap[0] ? normal.width(gap)+8 : 0);
                 while (normal.width(task)>gapX-tx-10 && strlen(task)>4)
                     memcpy(task+strlen(task)-4,"...",4);

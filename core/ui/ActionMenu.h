@@ -14,7 +14,7 @@ public:
     {
         Join, Create, Reconnect, Demo, Cancel, CopyCode, Role, Leave,
         SetupItem, Prepare, Ready, Start, Finish, Reset, Stop, Results,
-        Record, Export, Play, Hud, Details, itemCount
+        Record, Export, Play, Hud, Details, Adjust, itemCount
     };
     enum Section : BYTE { RoomSection, RaceSection, GhostSection, ViewSection };
     Page page=Closed;
@@ -42,7 +42,7 @@ public:
         count=0;
         auto add=[&](Item item) {
             if (quick && item!=Ready && item!=Start && item!=Finish && item!=Results &&
-                item!=Record && item!=Play && item!=Hud && !(item==Reset && c.racing) && item!=Stop) return;
+                item!=Record && item!=Play && item!=Hud && item!=Adjust && !(item==Reset && c.racing) && item!=Stop) return;
             items[count++]=item;
         };
         if (c.link==MenuContext::Offline)
@@ -74,6 +74,7 @@ public:
         if (c.take || c.playing) add(Play);
         add(Hud);
         add(Details);
+        if constexpr (Text::liveDisplay) add(Adjust);
         focus=0;
         for (int i=0;i<count;++i)
             if (items[i]==keep) focus=i;
@@ -87,7 +88,7 @@ public:
             "Join copied room code","Create new room","Reconnect to last room","Demo room (solo test)",
             "Cancel connecting","Copy room code","Role","Leave room",
             "Segment setup",Text::prepare,"Ready","Start countdown","Finish now","Reset race","Stop race","Show results",
-            "Record ghost","Save reference replay","Play last take","HUD","Details"
+            "Record ghost","Save reference replay","Play last take","HUD","Details","Adjust HUD and ghost"
         };
         static_assert(std::size(names)==itemCount);
         name=names[item];
@@ -153,6 +154,7 @@ public:
         case Results: return "View the last race times and gaps to the winner.";
         case Hud: return Text::hudHint;
         case Details: return Text::detailsHint;
+        case Adjust: return "See each change live while you play.";
         default: return "";
         }
     }
@@ -176,13 +178,14 @@ public:
         case Start: out=CmdStart; break;
         case Finish: out=CmdFinish; break;
         case Reset: out=CmdReset; break;
-        case Stop: out=CmdStop; break;
+        case Stop: out=CmdStop; done=false; break;
         case Results: out=CmdResults; break;
         case Record: out=CmdRecord; break;
         case Play: out=CmdPlay; break;
         case Export: out=CmdExport; break;
         case Hud: out=CmdHud; done=false; break;
         case Details: out=CmdDetails; done=false; break;
+        case Adjust: out=CmdAdjust; break;
         default: break;
         }
         if (done) close();

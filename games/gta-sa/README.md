@@ -152,7 +152,7 @@ The following steps cover the built-in checkpoints and personal slots.
 - **Reset race** reloads the same segment for the current runners and
   starts another countdown. Guests do not need to vote again.
 - **Stop race** cancels a start or ends a race and releases everyone to
-  free roam. The room stays open and the selected segment stays available.
+  free roam. Your menu stays open and the selected segment stays available.
 - When the race finishes, **Segment setup** unlocks automatically. The
   last results remain available. Choose the next segment and share it.
 - After a failed mission, load the same slot 8 to retry. GhostRun checks
@@ -161,7 +161,7 @@ The following steps cover the built-in checkpoints and personal slots.
 
 ## Quick start
 
-1. Use the same **Protocol 36** build on every PC. Close GTA, extract the
+1. Use the same **Protocol 37** build on every PC. Close GTA, extract the
    ZIP and follow `INSTALL.txt`. You need an ASI loader. The release ZIP includes
    `V1.grpack` with 85 story starts and four school saves, `SideMissions.grpack` with 13 optional missions and
    `RaceStarts.grpack` with seven practice starts.
@@ -189,7 +189,36 @@ The first page shows the race controls for your role. Hosts can start,
 reset or stop a race. Guests can ready up once synced and review the
 segment. Select **Players** for the full roster. **Lobby options** has
 role, private invitations and Leave lobby. **Ghost and display** has
-replay export, HUD and Details.
+replay export, HUD, Details and **Ghost opacity**. Press Left or Right to
+adjust other runners and their name tags in 10% steps. The default 100%
+keeps the usual translucent look. At 0% only the radar arrows remain.
+To see changes as you make them, press **F6** in game and choose **Adjust HUD
+and ghost**. The live HUD stays on screen while you change it with the
+arrow keys. Backspace closes and saves. Movement is blocked while it is open,
+and the race clock keeps running.
+
+**My ghost** in the same panel picks the character other runners see instead of
+CJ, such as Big Smoke, Sweet or Tenpenny. It follows your own movements. GhostRun
+reads the shape from each viewer's `models\gta3.img`, so ghosts stay
+untextured and your own character does not change. Viewers without that model see CJ.
+
+**My ghost colour** sets your ghost, name tag and radar arrow. Choose one of
+36 hues, then adjust **Saturation** and **Brightness**. Both are also under
+**Player settings**, on the title screen and in a lobby. A still copy of your character beside you shows
+the result. **Auto** uses the colour of your seat in the room. Your own
+replay takes the chosen colour too. Two runners may pick the same colour.
+
+Your replay and the shared reference keep their original opacity. The
+setting is saved locally as `GhostOpacity` under `[Display]` in `GhostRunSA.ini`.
+
+The same menu controls the live clock, details and standings. Set **HUD size**
+from 80% to 200%, **HUD opacity** from 20% to 100%, **Background** from
+0% to 100% and **HUD position** to any corner. GhostRun fits the panel to
+the screen and saves your choices locally. Menus, countdown and results
+keep their own layout.
+
+The race clock, splits and results switch from minutes to hours at
+1:00:00.000. For example, 61 minutes appears as 1:01:00.000.
 
 ### Finding a mission
 
@@ -216,12 +245,26 @@ GTA keeps its native F3 replay control.
 | --- | --- |
 | Esc | Open GTA's pause menu, or go back one page |
 | F6 | Open or close the quick menu, or close the results table |
+| Hold F7 | Scroll or press Up / Down to change pages. Choose with the mouse or Left / Right. Release F7 to play or press Backspace to cancel |
 | Up / Down | Select a row |
 | Enter | Choose the selected row |
 | Left / Right | Change a value. Hold Shift for larger steps |
 | Backspace | Go back in the F6 menu |
 | F9 | Ready or unready during gameplay |
 | F10 | Start solo, or start a multiplayer countdown when all runners are ready |
+
+The wheel remembers your last page. All 36 gestures use built-in GTA animations.
+**Gestures** keeps the original six. **Casual** adds phone gestures, a
+scratch and more. **Reactions** includes a dodge, cowering and flinching.
+**Memes**, **Finish** and **Party** add laughs, celebrations and dances. Their
+animations load from your game on first use, so the first try can take a moment.
+Dances and a few others repeat until you press F7 or pick another gesture.
+**NSFW emotes** in Player settings is **Hidden** by default. Other ghosts then
+disappear while they play a gesture marked `Nsfw`, and those gestures leave
+your own wheel.
+These are visual effects only. Try them on foot in free roam
+or after your finish, once the game gives you control outside a mission.
+The wheel closes during a load, a countdown or a native replay.
 
 Pausing before GO withdraws a gameplay vote. Once the segment has synced,
 guests can select **Esc > GhostRun > Ready** without returning to free roam.
@@ -263,6 +306,8 @@ radar and the pause-menu map, pointing where they face, one colour per
 slot (P1 yellow, P2 blue, P3 red, P4 green, P5 purple, P6 orange, P7
 cyan, P8 pink). Players beyond the radar's range sit on its edge. Turning
 off the GhostRun HUD leaves the player arrows visible on GTA's radar and map.
+The full map keeps receiving positions while open. Each player's model and
+name tag use the same colour as their arrow.
 
 Shops and restaurants that share one interior (every Burger Shot, every
 24/7 of a kind) keep their runners apart: each runner also sends the
@@ -350,7 +395,7 @@ roster, shown on the standings, status line and ghost tags. A name a
 player sets in GhostRunSA.ini takes priority. Without either, players
 show as P1 to P8.
 
-1. Install the same **protocol 36** GhostRunSA.asi on every PC. Older
+1. Install the same **protocol 37** GhostRunSA.asi on every PC. Older
    builds will not appear in the room. Existing room INIs still work.
    The generator prints a fresh folder inside rooms. Keep the host
    folder private. Copy its GhostRunLAN.ini beside the host ASI.
@@ -528,7 +573,7 @@ The names `V1.grpack` and `SideMissions.grpack` are reserved for the built-in ca
    `.rep` and/or `.grr` there regardless of name, so you can keep
    `GTASAsf1.b` and `replay.rep`. Only the folder and its direct subfolders
    are scanned. Use up to 256 saves per pack.
-2. Drag the folder onto **GhostRunPack.exe** from either ZIP, or double-click
+2. Drag the folder onto **GhostRunPack.exe** (a separate download on the release page), or double-click
    the tool and choose a folder. Check the preview and pick a new filename.
    The tool verifies each entry after writing. Drop an existing pack onto
    the tool to check it again. The tool runs independently of GTA.
@@ -576,12 +621,19 @@ own starting positions. To browse packs manually, press Left from V1.
   For 8-Track and Dirt Track, it raises driving or motorcycle skill
   to 20% if needed. The LV stadium weekday selects Dirt Track or Kickstart.
   These adjustments apply in memory to this practice start only.
+- With **RaceStarts / Trucking**, select **First level** (1 to 8).
+  **Goal** sets the number of consecutive deliveries. Level 8 is the last one.
+  For instance, start at 6 with a goal of 3 to run levels 6, 7 and 8.
+  During a race, step out of the truck after each successful delivery
+  to return to the marker for the next one. The final split ends the run.
+  Loading slot 8 during a race restores the current level.
 - **Chiliad Challenge** starts near the summit bike with full
   cycling skill and no downhill wins.
 - **BMX Challenge** starts beside the Glen Park skate park BMX with
   full cycling skill.
 - **NRG-500 Challenge** starts by the motorcycle at the Easter Basin
-  dry dock with full motorcycle skill.
+  dry dock with full motorcycle skill. Both BMX and NRG-500 reset the
+  follow camera when the practice save becomes playable.
 
 For the three bike entries, select **Route > Challenges** and set **Goal**.
 Use **Chiliad (custom)**
@@ -653,7 +705,8 @@ clears readiness and requires a fresh sync before starting.
 In a solo or multiplayer lobby, open **Segment setup** and choose a **Route**.
 The host can change **Goal** with the arrows before choosing **Share route**.
 Hold **Shift** to change the goal by 10. The minimum is 1 and each route
-defaults to its full target below. **Reset** keeps your chosen goal.
+defaults to its full target below. Right at the maximum takes you to 1.
+Left at 1 returns to the maximum. **Reset** keeps your chosen goal.
 **Start** stays on **New Game**. No pack, replay or slot 8 is required.
 The host can stay in **Host only** mode while the runners play.
 
@@ -672,15 +725,21 @@ route from a new game. Loading a save manually withdraws you from the run.
 | All oysters | 50 oysters |
 | All collectibles | All four sets above, 250 total |
 | 69/70 Unique Stunts | Complete 69 jumps and discover all 70, in either order |
+| All hotdogs | One purchase from each of the 20 hotdog vendors |
 | Taxi | 50 paid fares |
 | Vigilante, Firefighter, Paramedic | Complete level 12 of the selected activity |
+
+**All hotdogs** covers the 14 chilli dog stands and 6 parked hotdog vans
+on PC, in any order. Each counts once and costs $1. The clock stops at the
+last purchase. Noodle, ice cream and vending machine purchases don't count.
+Buy from a van where it is parked.
 
 A shorter collectibles goal counts any mix of the four sets. Shorter
 Unique Stunts goals count successful landings alone, including a custom
 goal of 69. Select **69 completed, 70 found** for the full category.
 
-On the full route, at 69 completed jumps the HUD shows **Find last jump** if one is still
-undiscovered. Discovering it finishes the route even if the landing fails.
+On the full route the HUD shows **Landed** out of 69 and **Found** out of 70.
+After 69 landings, discovering the last jump finishes the route even if the landing fails.
 If you discovered all 70 first, your 69th successful landing finishes the run.
 
 ### Save-based activities
@@ -751,7 +810,7 @@ in-game testing.
 
 ### Bike challenges
 
-Use the same protocol 36 build on all PCs. In **Segment setup**, choose
+Use the same protocol 37 build on all PCs. In **Segment setup**, choose
 **Route > Challenges** and set **Goal**. Challenges require a save. Use
 the [RaceStarts practice pack](#racestarts-practice-pack) or pick a save
 near the bike with the area unlocked, then share the segment.
@@ -1005,19 +1064,22 @@ in DxWnd after changing the game integration.
 
 Run `python package.py` after building the plugin and preparing all three
 packs in `build/`. It verifies their contents against the catalogues and
-writes `dist/GhostRunSA-p<protocol>-<hash>` plus a ZIP. The supplied saves
-are packaged unchanged. Distribute this one ZIP. It also includes
-the ASI, GhostRunPack.exe, SHA256SUMS.txt, example INIs, README.md,
-RELEASE_NOTES.md and INSTALL.txt.
+writes two ZIPs to `dist`: `GhostRunSA-p<protocol>-<hash>.zip` with the
+supplied saves unchanged, and `-no-pack.zip` for players who already have
+them. Both include the ASI, SHA256SUMS.txt, example INIs, README.md,
+RELEASE_NOTES.md and INSTALL.txt. Neither contains an executable.
+
+GhostRunPack.exe is a separate release file. The script writes it to
+`dist/GhostRunPack-<hash>` and says **CHANGED** only when that build is new.
+Otherwise the last released copy is still current. The hash is stable when
+you rebuild in the same checkout.
 Close GTA and back up your previous files before copying the update by hand.
 To restore the previous build, close GTA and copy those backups back.
 
 The Release build also builds GhostRunPack.exe. GridTests runs it to
 test sharing between two local clients. `test_pack.py` checks pairing,
 bad inputs and damaged packs. `test_package.py` uses both Release binaries
-and the built-in packs to verify the release ZIP and its checksums.
-The optional `--no-pack` flag is available for local testing without the
-built-in saves.
+and the built-in packs to verify both ZIPs, their checksums and the separate tool.
 
 Run `python catalogue.py` for V1 and `python catalogue.py --side` for the
 Zero, Cesar and Heist folders in `games/gta-sa/nmg save`. Use `--saves PATH`

@@ -4,7 +4,7 @@ GhostRun brings synchronized races, live ghosts and split comparisons to
 single-player games. **San Andreas 1.0 US** is the first playable integration.
 **Vice City** (Japanese executable) is an early alpha.
 
-[GhostRunSA player guide](games/gta-sa/README.md) | [GhostRunVC player guide](games/gta-vc/README.md) | [0.0.16-alfa release notes](games/gta-sa/RELEASE_NOTES.md) | [Adding a game](core/README.md)
+[GhostRunSA player guide](games/gta-sa/README.md) | [GhostRunVC player guide](games/gta-vc/README.md) | [0.0.17-alfa release notes](games/gta-sa/RELEASE_NOTES.md) | [Adding a game](core/README.md)
 
 ## Build
 
@@ -37,7 +37,7 @@ This runs the core and Vice City tests. The optional `--vc-exe` also checks ever
 hook address against the Japanese executable.
 
 For the full suite, copy `V1.grpack`, `SideMissions.grpack` and
-`RaceStarts.grpack` from the 0.0.16-alfa release ZIP into `build/`.
+`RaceStarts.grpack` from the 0.0.17-alfa release ZIP into `build/`.
 The [SA guide](games/gta-sa/README.md) also explains how to build all
 three packs from the local story, school, side mission and practice saves.
 Keep personal INIs and room codes out of the build directory.
@@ -63,6 +63,6 @@ to create the release ZIP with all three save packs.
 | [tests](tests/) | Independent core fixture, SA and VC integration tests |
 
 The root Visual Studio projects and release scripts target SA. The current
-SA build uses protocol 36 with separate courier saves for each city. All runners need
+SA build uses protocol 37 with shared Trucking level selection. All runners need
 the same update to join these rooms. GRPACK1, GRR1 and the existing
 relay framing remain compatible.

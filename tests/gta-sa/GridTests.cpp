@@ -54,6 +54,163 @@ struct TestWeapons
     }
 };
 
+static void testGestureGuards()
+{
+    Sample player{};
+    auto& mission=*reinterpret_cast<int*>(0xA49960+4*409);
+    auto& fade=*reinterpret_cast<float*>(0xB6FC24);
+    auto& controls=*reinterpret_cast<WORD*>(0xB73566);
+    assert(!freeToGesture(player));
+    player.health=100;
+    assert(freeToGesture(player));
+    player.riding=true;
+    assert(!freeToGesture(player));
+    player.riding=false;
+    mission=1;
+    assert(!freeToGesture(player));
+    mission=0;
+    fade=1;
+    assert(!freeToGesture(player));
+    fade=0;
+    controls=1;
+    assert(!freeToGesture(player));
+    controls=0;
+    assert(freeToGesture(player));
+    // The test process has no GTA animation manager.
+    assert(!GestureCalls::available() && !GestureCalls::playPed(0,gestures[0].id));
+}
+
+struct TestGestures
+{
+    inline static bool known=true,exists=true;
+    inline static int requests{},model{},ped{},blends{},owner{};
+    static bool available() { return known; }
+    static void request(int id) { ++requests; model=id; }
+    static uintptr_t playPed(uintptr_t,int id) { ped=id; return 1; }
+    static uintptr_t find(const char* clip,uintptr_t block)
+    {
+        static int hierarchy[4];
+        assert(!strcmp(clip,"Laugh_01") && block==0xB5D4A0+32*7);
+        hierarchy[3]=owner;
+        return exists ? uintptr_t(hierarchy) : 0;
+    }
+    static uintptr_t blend(uintptr_t,uintptr_t) { ++blends; return 2; }
+    inline static int loops{},stops{};
+    inline static bool alive=true;
+    static uintptr_t hierarchy(uintptr_t association) { return association*16; }
+    static uintptr_t playing(uintptr_t,uintptr_t clip) { return alive ? clip/16 : 0; }
+    static void loop(uintptr_t) { ++loops; }
+    static void stop(uintptr_t) { ++stops; }
+};
+
+static void testGestureStreaming()
+{
+    using T=TestGestures;
+    using P=GesturePlayer;
+    constexpr int laugh=18;
+    auto& blocks=*reinterpret_cast<int*>(0xB4EA30);
+    auto* block=reinterpret_cast<char*>(0xB5D4A0+32*7);
+    auto& state=*reinterpret_cast<BYTE*>(0x8E4CD0+20*(P::firstBlock+7));
+    blocks=10;
+    strcpy_s(block,16,"rapping");
+    T::owner=7;
+    P player;
+    auto step=[&](DWORD now,bool allowed=true,uintptr_t ped=1) { return player.update<T>(ped,allowed,now); };
+    assert(!strcmp(gestures[laugh].block,"RAPPING") && step(0)==P::Idle);
+    // PED clips play at once and never touch streaming.
+    player.select(0,1,0);
+    assert(step(0)==P::Played && T::ped==gestures[0].id && !T::requests && !player.waiting());
+    // Request once, then wait for both the streamer and the block itself.
+    player.select(laugh,1,100);
+    assert(step(100)==P::Waiting && step(150)==P::Waiting && T::requests==1 && T::model==25582);
+    state=2;
+    assert(step(200)==P::Waiting);
+    state=1;
+    assert(step(250)==P::Waiting && !T::blends);
+    block[16]=1;
+    assert(step(300)==P::Played && T::blends==1 && step(301)==P::Idle);
+    // Loaded already: no request.
+    player.select(laugh,1,400);
+    assert(step(400)==P::Played && T::requests==1 && T::blends==2);
+    // A clip that is missing or belongs to another block is refused.
+    T::exists=false;
+    player.select(laugh,1,500);
+    assert(step(500)==P::Failed);
+    T::exists=true;
+    T::owner=6;
+    player.select(laugh,1,500);
+    assert(step(500)==P::Failed && T::blends==2);
+    T::owner=7;
+    // Timeout, a newer choice, lost control, another player.
+    state=0;
+    player.select(laugh,1,1000);
+    assert(step(3999)==P::Waiting && step(4000)==P::Failed && !player.waiting());
+    player.select(laugh,1,5000);
+    assert(step(5000)==P::Waiting);
+    player.select(1,1,5010);
+    assert(step(5010)==P::Played && T::ped==gestures[1].id && T::blends==2);
+    player.select(laugh,1,6000);
+    assert(step(6000,false)==P::Idle && !player.waiting());
+    player.select(laugh,1,6000);
+    assert(step(6000,true,2)==P::Idle && !player.waiting());
+    // Unknown executable, absent block or a corrupt count.
+    T::known=false;
+    player.select(laugh,1,7000);
+    assert(step(7000)==P::Failed);
+    T::known=true;
+    block[0]='x';
+    player.select(laugh,1,7000);
+    assert(step(7000)==P::Failed);
+    blocks=5000;
+    player.select(laugh,1,7000);
+    assert(step(7000)==P::Failed);
+    player.select(GestureWheel::total,1,7000);
+    assert(!player.waiting());
+    // Loops: repeat until stopped once, by F7 or by losing control.
+    {
+        const int dance=int(std::find_if(std::begin(gestures),std::end(gestures),
+            [](const Gesture& g) { return g.flags&Loop; })-std::begin(gestures));
+        assert(dance<GestureWheel::total && !T::loops && !T::stops);
+        P loop;
+        loop.ped=1;
+        loop.active=dance;
+        loop.clip=32;
+        loop.track<T>(1,true,false);
+        assert(loop.looping() && !T::stops);
+        loop.track<T>(1,true,true);
+        loop.track<T>(1,true,true);
+        assert(!loop.looping() && loop.active==dance && T::stops==1);
+        T::alive=false;
+        loop.track<T>(1,true,false);
+        assert(loop.active<0);
+        T::alive=true;
+        loop.active=dance;
+        loop.stopping=false;
+        loop.track<T>(1,false,false);
+        assert(T::stops==2);
+        loop.track<T>(2,true,false);
+        assert(loop.active<0);
+        // A one-shot gesture is never cut short.
+        loop.select(0,1,0);
+        assert(loop.update<T>(1,true,0)==P::Played && loop.active==0 && !loop.looping() && !T::loops);
+        loop.track<T>(1,true,true);
+        assert(T::stops==2 && loop.active==0);
+        // The game's structures: walk the list, loop, then fade out.
+        alignas(4) BYTE associations[2][0x40]{};
+        GestureCalls::loop(uintptr_t(associations[0]));
+        auto& flags=*reinterpret_cast<WORD*>(associations[0]+0x2E);
+        assert(flags==2);
+        flags=0x18;
+        GestureCalls::loop(uintptr_t(associations[0]));
+        assert(flags==0x12);
+        GestureCalls::stop(uintptr_t(associations[0]));
+        assert(flags==0x16 && *reinterpret_cast<float*>(associations[0]+0x1C)==-4.f);
+    }
+    blocks=0;
+    memset(block,0,32);
+    puts("Streamed gestures: load, reuse, timeout, replacement and cancel passed");
+}
+
 static void testChallenges()
 {
     auto* script=reinterpret_cast<BYTE*>(0xA8B430);
@@ -218,6 +375,77 @@ static void testChallenges()
     puts("BMX and NRG rings, retries, repeat wins and Chiliad course rotation passed");
 }
 
+static void testHotdogs()
+{
+    auto* pool=reinterpret_cast<BYTE*>(0xA8B430);
+    auto& player=*reinterpret_cast<BYTE**>(0xB7CD98);
+    auto* const before=player;
+    alignas(4) BYTE ped[0x800]{};
+    *reinterpret_cast<float*>(ped+0x540)=100.f;
+    player=ped;
+    auto stand=[&](float x,float y) {
+        *reinterpret_cast<float*>(ped+4)=x;
+        *reinterpret_cast<float*>(ped+8)=y;
+    };
+    // Streamed scripts: active, never flagged as a mission at +0xDC.
+    auto vendor=[&](int slot,const char* name,int state) {
+        auto* raw=pool+0xE0*slot;
+        memset(raw,0,0xE0);
+        strcpy_s(reinterpret_cast<char*>(raw+8),8,name);
+        reinterpret_cast<int*>(raw+0x3C)[!strcmp(name,"HOTDOGV") ? 2 : 1]=state;
+        raw[0xC4]=1;
+    };
+    const auto plan=Segment::fresh(AllHotdogs);
+    const Route route(plan);
+    assert(plan.valid() && route.count==20 && route.autoFinish && !route.allowsManual());
+    MissionTracker tracker;
+    DWORD now=0,id=1;
+    auto tick=[&] { now+=50; return tracker.tick(now,id,plan,route,now,true,false,true); };
+    auto idle=[&] { vendor(3,"FODVEND",1); vendor(90,"HOTDOGV",0); };
+    idle();
+    stand(hotdogVendors[0].x,hotdogVendors[0].y);
+    assert(!tick().completed);                  // Beside a stand, nothing bought.
+    vendor(90,"HOTDOGV",1);
+    assert(!tick().completed);                  // A van purchase is not this stand.
+    idle();
+    vendor(3,"FODVEND",2);
+    stand(-2151.8f,-435.6f);
+    assert(!tick().completed);                  // Noodles by Corvin Stadium.
+    stand(2125.1f,1442.1f);
+    assert(!tick().completed);                  // Ice cream on the Strip.
+    for (unsigned n=0;n<20;++n)
+    {
+        const unsigned i=(n*7)%20;              // Any order.
+        const bool van=i>=hotdogStands;
+        idle();
+        assert(tick().completed==n);
+        stand(hotdogVendors[i].x+(van ? 2.f : 1.f),hotdogVendors[i].y-1.f);
+        assert(tick().completed==n);
+        vendor(van ? 90 : 3,van ? "HOTDOGV" : "FODVEND",van ? 1 : 2);
+        auto p=tick();
+        const auto at=now;
+        assert(p.completed==n+1 && p.split==at && !p.manual && !p.failures);
+        assert(tick().completed==n+1 && tracker.current().split==at);
+        idle();
+        assert(tick().completed==n+1);
+        vendor(van ? 90 : 3,van ? "HOTDOGV" : "FODVEND",van ? 1 : 2);
+        p=tick();                               // A second helping adds nothing.
+        assert(p.completed==n+1 && p.split==at);
+        if (n==9)
+        {
+            tracker.retry(now);
+            assert(tick().completed==10);
+        }
+    }
+    idle();
+    ++id;
+    assert(!tick().completed);
+    memset(pool+0xE0*3,0,0xE0);
+    memset(pool+0xE0*90,0,0xE0);
+    player=before;
+    puts("All 20 hotdogs in any order, repeat purchases, noodles and ice cream passed");
+}
+
 static void testSchools()
 {
     auto* script=reinterpret_cast<BYTE*>(0xA8B430);
@@ -370,6 +598,7 @@ static void testActivityReads()
     const auto stunts=Segment::fresh(UniqueStunts);
     const Route stuntRoute(stunts);
     assert(stuntRoute.count==70 && jumps.tick(0,1,stunts,stuntRoute,0,true,false).completed==68);
+    assert(jumps.currentSub().done==70 && jumps.currentSub().total==70);
     stats[145-120]=69;
     assert(jumps.tick(50,1,stunts,stuntRoute,50,true,false).completed==stuntRoute.count);
     stats[144-120]=69;
@@ -388,6 +617,26 @@ static void testActivityReads()
     assert(!observeGoal(UniqueStunts,obs));
     stats[144-120]=71;
     assert(!observeGoal(UniqueStunts,obs));
+    {
+        BYTE entries[70][0x44]{},flags[70]{};
+        struct Pool { BYTE* objects; BYTE* flags; int size; } pool{entries[0],flags,70};
+        auto& address=*reinterpret_cast<Pool**>(0xA9A888);
+        address=&pool;
+        for (int i=0;i<70;++i) entries[i][0x40]=entries[i][0x41]=BYTE(i<69);
+        stats[144-120]=stats[145-120]=69;
+        assert(jumps.tick(300,3,stunts,stuntRoute,0,true,false).completed==69);
+        assert(jumps.currentSub().done==69);
+        entries[69][0x41]=1;
+        flags[10]=0x80;
+        assert(jumps.tick(350,3,stunts,stuntRoute,50,true,false).completed==69);
+        flags[10]=0;
+        assert(jumps.tick(400,3,stunts,stuntRoute,100,true,false).completed==70);
+        assert(jumps.current().split==100);
+        stats[144-120]=70;
+        stats[145-120]=68;
+        assert(observeGoal(UniqueStunts,obs) && obs.value==70);
+        address=nullptr;
+    }
     puts("Unique stunts require 69 successful landings and all 70 discoveries in either order");
     tags=99;
     stats[231-120]=stats[241-120]=stats[243-120]=50;
@@ -445,6 +694,28 @@ static void testStadiumStarts()
     plan.last=27;
     assert(applyPracticeStart(practiceStart(plan),place) && day==3);
     drive=bike=day=0;
+    plan.activity=Trucking;
+    plan.last=3;
+    plan.settings.truckOffset=5;
+    auto& completed=*reinterpret_cast<int*>(0xA49960+4*8159);
+    assert(!applyPracticeStart(practiceStart(plan),[](Marker){return false;}) && !completed);
+    for (unsigned i=0;i<3;++i)
+    {
+        assert(applyPracticeStart(practiceStart(plan,i!=0,i),place));
+        assert(completed==5+int(i));
+    }
+    assert(!practiceStart(plan,true,3).available());
+    completed=0;
+    plan.settings.truckOffset=0;
+    plan.activity=Challenges;
+    for (BYTE goal:{challenge::BMX,challenge::NRG})
+    {
+        plan.last=goal;
+        plan.hash=reader.records[goal+1].hash;
+        assert(practiceStart(plan).resetCamera && practiceStart(plan,true).resetCamera);
+        plan.hash[0]^=1;
+        assert(!practiceStart(plan).available());
+    }
     puts("Stadium practice markers, weekday and minimum skills passed");
 }
 
@@ -736,6 +1007,29 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     hostGame.frame<TestWeapons,TestClipboard>(nullptr,t,0,viewer,ped,overlay,replay,false);
     const auto& markers=hostGame.radarMarkers();
     assert(markers.updated==t && markers.count==1 && markers.items[0].color==radar::colors[1]);
+    overlay.remoteOpacity.percent=0;
+    // A chosen colour reaches the radar arrow without disturbing the name.
+    guestGame.ghostColor=0xFF12AB34;
+    guestGame.nsfwGesture=true;
+    for (int i=0;i<15;++i)
+    {
+        t+=50;
+        step(guestGame,t,0);
+        hostGame.frame<TestWeapons,TestClipboard>(nullptr,t,0,{},0,overlay,replay,false,lan::Live::Screen::Paused);
+    }
+    assert(markers.count==1 && markers.items[0].color==0xFF12AB34 && !strcmp(overlay.names[1].data(),"Kacper"));
+    guestGame.ghostColor=0;
+    guestGame.nsfwGesture=false;
+    for (int i=0;i<15;++i)
+    {
+        t+=50;
+        step(guestGame,t,0);
+        hostGame.frame<TestWeapons,TestClipboard>(nullptr,t,0,{},0,overlay,replay,false,lan::Live::Screen::Paused);
+    }
+    assert(markers.updated==t && markers.count==1 && markers.items[0].color==Overlay::runnerColor(-2));
+    for (int i=0;i<8;++i)
+        assert(Overlay::runnerColor(i+1)==radar::colors[i] && Overlay::runnerColor(-i-1)==radar::colors[i]);
+    overlay.remoteOpacity.percent=100;
     hostGame.frame<TestWeapons,TestClipboard>(nullptr,t,0,viewer,0,overlay,replay,false);
     assert(!markers.count); // GTA's own replay has no live player.
     step(hostGame,t,f8);
@@ -1817,6 +2111,46 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         auto* globals=reinterpret_cast<int*>(0xA49960);
         auto& state=*reinterpret_cast<int*>(0xA48960+4*native::raceState);
         auto advanceFrame=[&] { t+=50; step(hostGame,t,0); };
+        {
+            host.show(TitleMenu::Room);
+            title(TitleMenu::Edit);
+            host.editor.draft={2,3,0,Trucking};
+            host.editor.choosePractice();
+            assert(host.editor.truckLevels());
+            for (int i=0;i<5;++i) host.adjust(2,1,false);
+            title(TitleMenu::Publish);
+            assert(host.solo() && strstr(host.routeName,"Trucking L6 (3)"));
+            auto& deliveries=*reinterpret_cast<int*>(0xB79000+4*(161-120));
+            deliveries=0;
+            t+=50;
+            title(TitleMenu::Solo);
+            assert(hostGame.takeLoadRequest(true));
+            hostGame.restarting(t+1);
+            hostGame.loaded(t+10,true);
+            assert(!hostGame.pendingPlacement().available());
+            for (int i=0;i<70;++i) advanceFrame();
+            for (int level=6;level<=8;++level)
+            {
+                assert(hostGame.pendingPlacement().truckLevel==level);
+                hostGame.placementDone(t,true);
+                advanceFrame();
+                assert(!hostGame.pendingPlacement().available());
+                ++deliveries;
+                advanceFrame();
+                assert(hostGame.standings.rows[0].progress.completed==level-5);
+                if (level==7)
+                {
+                    hostGame.restarting(t+1);
+                    deliveries=0;
+                    hostGame.loaded(t+10,true);
+                    advanceFrame();
+                }
+            }
+            assert(!hostGame.pendingPlacement().available() && hostGame.feed.results);
+            deliveries=0;
+            for (int i=0;i<5;++i) advanceFrame();
+            puts("Trucking levels 6-8, return between deliveries and slot 8 retry passed");
+        }
         for (int id=19;id<=24;++id)
         {
             host.show(TitleMenu::Room);
@@ -2122,6 +2456,33 @@ static void testDoors()
     s.door=7;
     s.actor.forward.y=s.actor.right.x=s.actor.up.z=1;
     assert(lan::valid(s));
+    // The colour travels behind the longest name and is stripped on arrival.
+    assert(cleanName("ABCDEFGHIJKL",12,s.name) && !lan::wireColor(s));
+    const auto name=s.name;
+    lan::setWireColor(s,0xFF80FF02);
+    assert(lan::valid(s) && lan::wireColor(s)==0xFF80FF02 && !lan::wireNsfw(s) && !strcmp(s.name.data(),"ABCDEFGHIJKL"));
+    lan::setWireColor(s,0);
+    assert(s.name==name);
+    s.name[12]='M';
+    assert(!lan::valid(s));
+    s.name={};
+    // So does the character, without changing the door it is packed with.
+    lan::setWireCharacter(s,31);
+    assert(lan::valid(s) && lan::wireCharacter(s)==31);
+    lan::Track track;
+    track.update(s,1,1);
+    assert(track.character==31 && track.current.door==7 && !track.nsfw(1));
+    // A marked gesture is flagged with or without a colour, then expires.
+    for (DWORD tint:{0u,0xFF80FF02u})
+    {
+        lan::setWireColor(s,tint,true);
+        assert(lan::valid(s) && lan::wireNsfw(s) && lan::wireColor(s)==tint);
+    }
+    track.update(s,2,1000);
+    assert(track.nsfw(1000) && track.nsfw(1499) && !track.nsfw(1502) && !track.current.name[15]);
+    s.name={};
+    lan::setWireCharacter(s,0);
+    assert(s.door==7);
     s.actor.area=0;
     assert(!lan::valid(s));
     s.actor.area=10;
@@ -2140,9 +2501,12 @@ int main()
         puts("Build GridTests with /link /BASE:0x400000 /DYNAMICBASE:NO");
         return 1;
     }
+    testGestureGuards();
+    testGestureStreaming();
     testActivityReads();
     testSchools();
     testChallenges();
+    testHotdogs();
     testStadiumStarts();
     testTournamentReads();
     testConfigJob();

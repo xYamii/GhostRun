@@ -36,6 +36,29 @@ struct TitleMenu
                   ToggleRole, Start, Reset, Stop, Solo };
     LobbyBrowser browser;
     PlayerSettings profile;
+    // Ghost settings below the nickname and relay, when the plugin has them.
+    static constexpr int lookRow=2;
+    GhostLook* look{};
+    mutable char lookLine[80]{};
+    int profileRows() const { return lookRow+(look ? int(GhostLook::Count) : 0); }
+    const char* profileLabel(int i) const
+    {
+        if (!look || i<lookRow) return profile.label(i);
+        char value[24]{};
+        look->describe(i-lookRow,value);
+        sprintf_s(lookLine,"%s   %s",GhostLook::labels[i-lookRow],value);
+        return lookLine;
+    }
+    const char* profileHint(int i) const
+    {
+        return look && i>=lookRow && i<profileRows() && !profile.editing() ? look->hint(i-lookRow) : profile.hint(i);
+    }
+    void profileInput(int i,int direction)
+    {
+        if (i<0 || i>=profileRows() || profile.editing()) return;
+        if (i>=lookRow) look->change(i-lookRow,direction ? direction : 1);
+        else if (!direction) profile.begin(i);
+    }
     MissionPicker picker;
     bool allowGhost=true;
     char playerSummary[64]{},segmentSummary[64]{},roomSummary[80]{};
@@ -201,7 +224,7 @@ struct TitleMenu
             --i;
         }
         if (editor.draft.newGame() && i>=(editor.draft.bigSmoke() ? 4 : 3)) return 7;
-        if (editor.draft.activity && i>=2) ++i;
+        if (editor.draft.activity && !editor.truckLevels() && i>=2) ++i;
         return i==4 ? 8 : i==5 ? 7 : i;
     }
     bool searchable(int field) const
@@ -217,11 +240,12 @@ struct TitleMenu
         if (page==Players) return players+1;
         if (page==Room) return roomItems()+1;
         if (page==Setup) return 6+int(host)-int(editor.draft.activity!=0)-int(editor.draft.newGame())+
-            int(editor.draft.customChiliad());
+            int(editor.draft.customChiliad() || editor.truckLevels());
         if (page==Advanced) return 2+int(!editor.draft.activity)+int(allowGhost);
         if (page==Picker) return picker.rows();
         if (page==MoreWeapons) return int(std::size(loadoutSlots))-firstSlots+1;
         if (page==ConditionsPage || page==OrderPage) return 9;
+        if (page==Profile) return profileRows()+1;
         return 3;
     }
     // Extra space before secondary actions on sparse native pages.
@@ -229,7 +253,7 @@ struct TitleMenu
     {
         if (page==Room && !busy) return rows()-2;
         if (page==Home) return 2;
-        if (page==Setup) return editor.draft.activity && !editor.draft.customChiliad() ? 3 : 4;
+        if (page==Setup) return editor.draft.activity && !editor.draft.customChiliad() && !editor.truckLevels() ? 3 : 4;
         if (page==Picker) return 1;
         return 0;
     }
@@ -298,6 +322,8 @@ struct TitleMenu
             if (field==3) return "Left / right changes the goal. Hold Shift for steps of 10.";
             if (editor.draft.activity==UniqueStunts) return editor.draft.fullGoal() ?
                 "Land 69 jumps and discover all 70, in either order." : "Only successfully landed jumps count.";
+            if (editor.draft.activity==AllHotdogs)
+                return "Buy once from each of the 14 chilli dog stands and 6 hotdog vans.";
             if (editor.draft.activity==AllCollectibles)
                 return "Tags, snapshots, horseshoes and oysters count in any order.";
             return "New Game starts at GO. The opening cutscene and skips count.";
@@ -308,6 +334,8 @@ struct TitleMenu
         if (field==8) return editor.draft.activity ? "Adjust health, armour and weapons." : "Edit split order, health, armour and weapons.";
         if (field==3 && editor.draft.activity==RaceWin) return "Select Goal to search by name or number.";
         if (field==3 && editor.tournament()) return "Press Enter to build the race list.";
+        if (editor.truckLevels() && field==2) return "Choose the first Trucking level. Level 8 is the last delivery.";
+        if (editor.truckLevels() && field==3) return "Exit the truck after a delivery to return for the next one.";
         if (field==2 || (field==3 && !editor.draft.activity))
             return editor.skipped(field-1) ? "Custom splits control this field. Use More settings to reset the order." :
                 "Press Enter to search by mission name or number.";
@@ -320,11 +348,11 @@ struct TitleMenu
     }
     const char* prompt() const
     {
-        if (page==Profile) return profile.hint(row);
+        if (page==Profile) return profileHint(row);
         if (page==Directory) return browser.hint();
         if (*status) return status;
         if (page==Private) return "Private rooms stay out of the public list.";
-        if (page==Home) return row==3 ? "Change your nickname and relay." : "Host a race or find a lobby on your network.";
+        if (page==Home) return row==3 ? "Change your nickname, relay and ghost." : "Host a race or find a lobby on your network.";
         if (page==Join) return "Only join trusted hosts. Shared saves and replays download automatically.";
         if (page>=Setup) return setupHint();
         if (page==Players) return "A plus marks a ready player.";
@@ -333,7 +361,7 @@ struct TitleMenu
         {
             switch (roomItem(row))
             {
-            case ProfileAction: return "Change your nickname and relay.";
+            case ProfileAction: return "Change your nickname, relay and ghost.";
             case RoleAction: return "Host only starts races without taking part.";
             case CopyAction: return "Copy the private invite to the clipboard.";
             case LeaveAction: return "Disconnect from this lobby.";
@@ -353,7 +381,7 @@ struct TitleMenu
         if (i<0 || i>=rows()) return "";
         if (i==rows()-1) return page==Room || page==Home ? "Main menu" : "Back";
         if (page==Home) return i==0 ? "Create lobby" : i==1 ? "Browse lobbies" : i==2 ? "Private rooms" : "Player settings";
-        if (page==Profile) return profile.label(i);
+        if (page==Profile) return profileLabel(i);
         if (page==Private) return i ? "Join with code" : "Create private room";
         if (page==Directory) return browser.label(i);
         if (page==Join) return i ? "Join room" : code.empty() && !waiting ? "Paste room code" : "Room code   ********";
@@ -379,6 +407,7 @@ struct TitleMenu
     void adjust(int i,int direction,bool fast,bool ctrl=false)
     {
         if (i<0 || i>=rows()-1) return;
+        if (page==Profile) { profileInput(i,direction); return; }
         if (page==Picker) { picker.turn(direction); row=picker.visible() ? 1 : 0; return; }
         if (page==Setup && setupItem(i)==7) return;
         i=setupItem(i);
@@ -515,6 +544,7 @@ struct TitleMenu
             else
             {
                 char goal[48]{};
+                if (editor.truckLevels()) sprintf_s(line[2],"First level   %u",1u+d.settings.truckOffset);
                 d.goalLabel(goal);
                 sprintf_s(line[3],"Goal   %s",goal);
                 if (d.customChiliad())
@@ -545,7 +575,7 @@ struct TitleMenu
             }
             else show(i==2 ? Private : Profile);
         }
-        else if (page==Profile) profile.begin(i);
+        else if (page==Profile) profileInput(i,0);
         else if (page==Private)
         {
             if (!i) return Create;

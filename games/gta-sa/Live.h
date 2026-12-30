@@ -114,13 +114,16 @@ class Live : private RoomFiles
     int retryCourse=-1;
     bool practiceRace() const
     {
-        return (menu.selected.activity==RaceWin || menu.selected.activity==Tournament) &&
-            menu.selected.source==packSource && practiceSave(menu.selected.hash)==Practice::Race;
+        const auto& plan=menu.selected;
+        if (plan.source!=packSource) return false;
+        if (plan.ringChallenge()) return tournament::practiceStart(plan).resetCamera;
+        return (plan.activity==RaceWin || plan.activity==Tournament || plan.activity==Trucking) &&
+            practiceSave(plan.hash)==Practice::Race;
     }
     unsigned legIndex() const { return inSeries() ? series.leg-1u : 0u; }
     void queuePractice(bool retry)
     {
-        placement=tournament::practiceStart(menu.selected,retry);
+        placement=tournament::practiceStart(menu.selected,retry,retry ? tracker.current().completed : 0);
         retryCourse=retry && tournament::autoLaunch ? menu.selected.leg(legIndex()) : -1;
         if (retry && tournament::autoLaunch && practiceRace() && menu.selected.activity==RaceWin && !raceEvent(menu.selected.last))
             retryCourse=tracker.lastCourse();
@@ -136,6 +139,7 @@ class Live : private RoomFiles
     bool loadingWeapons{};
     // The viewer's own door into the current interior (see doorOf).
     WORD viewerDoor{};
+    BYTE viewerArea{};
     // Connecting dropped a custom save. Block a checkpoint-free ready until the
     // user reapplies a segment or toggles the connection again.
     bool dropped{},pauseVote{};
@@ -199,6 +203,7 @@ class Live : private RoomFiles
     void toggle(HMODULE self,std::shared_ptr<ConfigJob> listed={})
     {
         lobbyName[0]=0;
+        markers={};
         placement={};
         retryCourse=-1;
         retryRound=0;
@@ -264,6 +269,12 @@ class Live : private RoomFiles
         }
     }
 
+    void sign(State& s) const
+    {
+        s.name=me;
+        setWireColor(s,ghostColor,nsfwGesture);
+        setWireCharacter(s,ghostCharacter);
+    }
     void capture(uintptr_t entity, Sample actor)
     {
         outgoing={};
@@ -349,6 +360,7 @@ class Live : private RoomFiles
             s.palette=cache.storePose(pose,count);
             s.blend=fraction;
         }
+        characterModels.dress(cache,s,peer.character);
     }
     static void listReferences(HMODULE self,TitleMenu& t)
     {
@@ -607,6 +619,8 @@ class Live : private RoomFiles
         if (!plan.first) strcpy_s(t.routeName,"Free roam");
         else if (plan.customChiliad()) plan.chiliadLabel(t.routeName);
         else if (plan.activity==Challenges) strcpy_s(t.routeName,challenge::title(plan.last));
+        else if (plan.activity==Trucking && plan.source==packSource && practiceSave(plan.hash)==Practice::Race)
+            sprintf_s(t.routeName,"Trucking L%u (%u)",1u+plan.settings.truckOffset,unsigned(plan.last));
         else if (const auto* start=plan.schoolStart()) strcpy_s(t.routeName,start->save.name);
         else if (plan.bigSmoke() && plan.last==1) strcpy_s(t.routeName,"Big Smoke");
         else if (plan.activity && plan.newGame() && !plan.fullGoal())
@@ -997,6 +1011,14 @@ class Live : private RoomFiles
                 RunSignal::NeedsLoad : RunSignal::None;
     }
 public:
+    using RoomFiles::say;
+    // Your own ghost colour for other runners, or 0 for the seat colour.
+    DWORD ghostColor{};
+    // Your own character for other runners, or 0 for CJ.
+    int ghostCharacter{};
+    CharacterStore characterModels;
+    // Your current gesture is marked Nsfw, and whether you see those of others.
+    bool nsfwGesture{},showNsfw{};
     Board standings;
     mutable ListProgress progress;
     SegmentMenu menu;
@@ -1080,6 +1102,9 @@ public:
         try
         {
             if (t.page==TitleMenu::Profile) settingsFrame(self,t.profile);
+            // Read other runners' characters here, not during a race.
+            for (const auto& peer:net.tracks)
+                if (peer.active(now)) characterModels.get(peer.character);
             if (t.page==TitleMenu::Directory)
             {
                 if (!browseFrame(self,t.browser))
@@ -1216,7 +1241,7 @@ public:
             State idle{};
             idle.presence=hostOnly ? Presence::Organizer : Presence::Title;
             idle.holding=1;
-            idle.name=me;
+            sign(idle);
             const bool solo=action==TitleMenu::Solo && t.page==TitleMenu::Room && !lobby.active() && !launch.mask &&
                 !hostOnly && host && roster(now)==1 && eligible;
             const unsigned command=action==TitleMenu::ToggleReady ? CmdReady :
@@ -1398,7 +1423,7 @@ public:
                 State loading{};
                 loading.presence=hostOnly ? Presence::Organizer : Presence::Loading;
                 loading.holding=1;
-                loading.name=me;
+                sign(loading);
                 loading.control=lobby.update(now,net.slot,net.tracks,false,false,false,
                     false,menu.selected,loading.presence,false,net.publication.offer,false,
                     inSeries() ? series.runners : 0);
@@ -1517,7 +1542,13 @@ public:
             sprintf_s(downloadLine,"Retry   %.18s   %.13s",tournament::course(retryCourse)->name,preparing);
             return downloadLine;
         }
-        if (pendingPlacement().available() || retryCourse>=0) return "Return to start. Exit your vehicle.";
+        const auto start=pendingPlacement();
+        if (start.truckLevel)
+        {
+            sprintf_s(downloadLine,"Trucking L%u   Exit vehicle to return",unsigned(start.truckLevel));
+            return downloadLine;
+        }
+        if (start.where.z!=0 || retryCourse>=0) return "Return to start. Exit your vehicle.";
         if (launch.mask) return "Loading segment. Waiting for all runners.";
         if (grid.pending() && loadingWeapons) return "Loading starting weapons";
         if (!net.online()) return nullptr;
@@ -1624,6 +1655,8 @@ public:
         else if (s.order.count) sprintf_s(c.segment,"%u custom splits",unsigned(s.order.count));
         else if (s.activity==Challenges) strcpy_s(c.segment,challenge::title(s.last));
         else if (s.activity==RaceWin) strcpy_s(c.segment,raceGoalName(s.last));
+        else if (s.activity==Trucking && s.source==packSource && practiceSave(s.hash)==Practice::Race)
+            sprintf_s(c.segment,"Trucking L%u (%u)",1u+s.settings.truckOffset,unsigned(s.last));
         else if (s.activity) sprintf_s(c.segment,"%s  %u",goals[s.activity].name,unsigned(s.last));
         else if (s.first) sprintf_s(c.segment,"%03u - %03u",unsigned(s.first),unsigned(s.last));
         return c;
@@ -1847,7 +1880,11 @@ public:
             }
             if (!paused) cache.beginLiveFrame();
             // Native replay frames keep the last live door, like the last live pose.
-            if (!native) viewerDoor=viewer.area ? doorOf(entity) : 0;
+            if (!native)
+            {
+                viewerArea=viewer.area;
+                viewerDoor=viewer.area ? doorOf(entity) : 0;
+            }
             // Opening pause still withdraws a gameplay vote. A guest who
             // explicitly clicks Ready here can accept a fresh load, just
             // like a title-screen guest. Never count pause as a loaded world.
@@ -1889,6 +1926,7 @@ public:
             if (scoring && cheatDnf) local.dnf=1;
             if (scoring && !cheatDnf && local.completed<route.count &&
                 (((menu.selected.activity==RaceWin || menu.selected.activity==Tournament) && local.failures>prior.failures) ||
+                 (menu.selected.activity==Trucking && local.completed>prior.completed) ||
                  (menu.selected.downhill() && (local.completed>prior.completed || local.failures>prior.failures))))
                 queuePractice(true);
             if (local.dnf || (scoring && local.completed>=route.count)) { placement={}; retryCourse=-1; }
@@ -1912,7 +1950,7 @@ public:
                     outgoing.progress=local;
                     outgoing.sub=presence==Presence::World && outgoing.control.ready ? tracker.currentSub() : SubProgress{};
                     if (route.school) setWireTest(outgoing,tracker.currentTest());
-                    outgoing.name=me;
+                    sign(outgoing);
                     outgoing.holding=BYTE(native || presence!=Presence::World);
                     signal(outgoing);
                     net.sendState(now,outgoing,transition || finishPending);
@@ -1920,28 +1958,38 @@ public:
             }
             if (haveState) mirror.frame(now,outgoing);
             int online=1;
-            if (!paused) { markers.count=0; markers.updated=now; }
+            markers.count=0;
+            markers.updated=now;
             for (int i=0;i<capacity;++i)
             {
                 auto& peer=net.tracks[i];
                 if (!peer.active(now)) continue;
                 ++online;
-                if (paused || screen==Screen::Fade || peer.current.presence!=Presence::World || peer.current.signal==RunSignal::Retrying) continue;
+                if (screen==Screen::Fade || peer.current.presence!=Presence::World || peer.current.signal==RunSignal::Retrying) continue;
+                // Pause has no local world sample. Keep the full map live from
+                // network poses without reading the player's ped or models.
+                if (paused)
+                {
+                    if (!peer.current.actor.area || sameRoom(viewerArea,viewerDoor,peer.current.actor.area,peer.current.door))
+                        markers.add(peer.pose(now),i,peer.color);
+                    continue;
+                }
                 if (!sameRoom(viewer.area,viewerDoor,peer.current.actor.area,peer.current.door)) continue;
-                // Keep arrows independent of the overlay, but hide them in native replays.
-                if (!native) markers.add(peer.pose(now),i);
+                if (!native) markers.add(peer.pose(now),i,peer.color);
+                if (!overlay.remoteOpacity.percent || (!showNsfw && peer.nsfw(now))) continue;
                 if (!bounded(peer.current.actor.position+viewer.position*-1,drawRange)) continue;
                 IDirect3DDevice9* device{};
                 if (!readAt(0xC97C28,0,device) || !device) continue;
+                const DWORD tint=peer.color ? peer.color : Overlay::runnerColor(i+1);
                 if (peer.current.entering)
                 {
                     auto car=peer.pose(now,true);
                     prepare(car,peer,now,native);
-                    overlay.draw(device,replay,now,viewer,&car,false,cache);
+                    overlay.draw(device,replay,now,viewer,&car,false,cache,nullptr,-(i+1),nullptr,nullptr,nullptr,tint);
                 }
                 auto actor=peer.pose(now);
                 prepare(actor,peer,now,native);
-                overlay.draw(device,replay,now,viewer,&actor,false,cache,nullptr,hud ? i+1 : 0);
+                overlay.draw(device,replay,now,viewer,&actor,false,cache,nullptr,hud ? i+1 : -(i+1),nullptr,nullptr,nullptr,tint);
             }
             char label[16]{};
             runnerLabel(shown,net.slot,label);
