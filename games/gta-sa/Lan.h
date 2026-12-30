@@ -141,6 +141,20 @@ inline void setWireLeg(State& s,BYTE leg) { s.progress.reserved[0]=leg; }
 // A one-based school test is display-only, independent of earned splits.
 inline BYTE wireTest(const State& s) { return s.progress.reserved[1]; }
 inline void setWireTest(State& s,BYTE test) { s.progress.reserved[1]=test; }
+// The runner's chosen ghost colour rides behind the name's terminator as RGB.
+// Zero means the seat colour. lan::Track strips it before names are compared.
+constexpr size_t wireColorAt=nameLength+1;
+static_assert(wireColorAt+3==std::tuple_size<RunnerName>::value);
+inline DWORD wireColor(const State& s)
+{
+    DWORD rgb=0;
+    for (size_t i=wireColorAt;i<s.name.size();++i) rgb=rgb<<8 | BYTE(s.name[i]);
+    return rgb ? rgb|0xFF000000 : 0;
+}
+inline void setWireColor(State& s,DWORD color)
+{
+    for (size_t i=s.name.size();i-->wireColorAt;color>>=8) s.name[i]=char(color&255);
+}
 static_assert(sizeof(Datagram)==1400 && sizeof(SaveChunk)==sizeof(State));
 static_assert(sizeof(SharedChunk)==sizeof(State));
 
@@ -185,12 +199,12 @@ inline bool valid(const State& s)
         leg>tournament::maxLegs || (leg && !c.epoch) ||
         (c.segment.first && leg>c.segment.legs()))
         return false;
-    // A name is empty or cleanName text followed only by NUL padding.
-    const size_t nameEnd=strnlen(s.name.data(),s.name.size());
+    // A name is empty or cleanName text, NUL padded up to the colour.
+    const size_t nameEnd=strnlen(s.name.data(),wireColorAt);
     RunnerName clean{};
-    if (nameEnd==s.name.size() || (nameEnd && !cleanName(s.name.data(),nameEnd,clean)))
+    if (nameEnd==wireColorAt || (nameEnd && !cleanName(s.name.data(),nameEnd,clean)))
         return false;
-    for (size_t k=nameEnd;k<s.name.size();++k) if (s.name[k]) return false;
+    for (size_t k=nameEnd;k<wireColorAt;++k) if (s.name[k]) return false;
     if (s.presence!=Presence::World)
     {
         const Pose empty{};
@@ -228,6 +242,7 @@ inline Transform unpackBone(const Bone& b)
 struct Track : VehicleTrack<PeerHistory<State>>
 {
     BYTE schoolTest{};
+    DWORD color{};  // chosen ghost colour, or 0 for the seat colour
     BYTE leg{};     // wireLeg of the latest accepted snapshot
     void update(State s,uint64_t time,DWORD now)
     {
@@ -235,6 +250,8 @@ struct Track : VehicleTrack<PeerHistory<State>>
         setWireLeg(s,0);
         schoolTest=wireTest(s);
         setWireTest(s,0);
+        color=wireColor(s);
+        setWireColor(s,0);
         VehicleTrack::update(s,time,now);
     }
     bool urgent(const State& next) const

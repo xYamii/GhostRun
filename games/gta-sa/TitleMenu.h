@@ -298,6 +298,8 @@ struct TitleMenu
             if (field==3) return "Left / right changes the goal. Hold Shift for steps of 10.";
             if (editor.draft.activity==UniqueStunts) return editor.draft.fullGoal() ?
                 "Land 69 jumps and discover all 70, in either order." : "Only successfully landed jumps count.";
+            if (editor.draft.activity==AllHotdogs)
+                return "Buy once from each of the 14 chilli dog stands and 6 hotdog vans.";
             if (editor.draft.activity==AllCollectibles)
                 return "Tags, snapshots, horseshoes and oysters count in any order.";
             return "New Game starts at GO. The opening cutscene and skips count.";

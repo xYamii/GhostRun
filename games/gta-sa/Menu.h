@@ -1,6 +1,8 @@
 #pragma once
 #include "Segment.h"
 #include "core/ui/ActionMenu.h"
+#include <algorithm>
+#include <cmath>
 
 namespace ghost
 {
@@ -74,8 +76,60 @@ struct HudStyle
     }
 };
 
+// The colour other runners see on your ghost, name tag and radar arrow.
+// Auto keeps the colour of your seat in the room.
+struct GhostColor
+{
+    enum Field { Hue, Saturation, Brightness, Count };
+    inline static constexpr const wchar_t* keys[]{L"GhostHue",L"GhostSaturation",L"GhostBrightness"};
+    inline static constexpr int minimum[]{0,0,40},maximum[]{360,100,100};
+    int values[Count]{360,70,100};
+    bool automatic() const { return values[Hue]==360; }
+    void change(int field,int direction)
+    {
+        if (field!=Hue && automatic()) return;
+        int& v=values[field];
+        v+=direction<0 ? -10 : 10;
+        if (v>maximum[field]) v=minimum[field];
+        if (v<minimum[field]) v=maximum[field];
+    }
+    void load(const wchar_t* path)
+    {
+        for (int i=0;i<Count;++i)
+        {
+            const int v=int(GetPrivateProfileIntW(L"Display",keys[i],GhostColor{}.values[i],path));
+            values[i]=v>=minimum[i] && v<=maximum[i] && v%10==0 ? v : GhostColor{}.values[i];
+        }
+    }
+    bool save(const wchar_t* path) const
+    {
+        bool ok=true;
+        for (int i=0;i<Count;++i)
+        {
+            wchar_t value[4]{};
+            swprintf_s(value,L"%d",values[i]);
+            ok=WritePrivateProfileStringW(L"Display",keys[i],value,path) && ok;
+        }
+        return ok;
+    }
+    static DWORD shade(int hue,int saturation,int brightness)
+    {
+        DWORD out=0xFF;
+        for (int offset:{5,3,1})
+        {
+            const float k=std::fmod(offset+hue/60.f,6.f);
+            const float part=(std::max)(0.f,(std::min)({k,4-k,1.f}));
+            out=out<<8 | DWORD(std::round(2.55f*brightness*(1-saturation/100.f*part)));
+        }
+        return out;
+    }
+    // Opaque ARGB, or 0 for the seat colour.
+    DWORD argb() const { return automatic() ? 0 : shade(values[Hue],values[Saturation],values[Brightness]); }
+};
+
 struct MenuText
 {
+    static constexpr bool liveDisplay=true;
     static constexpr const char* prepare="Prepare slot 8";
     static constexpr const char* share="Share my save + prepare slot 8";
     static constexpr const char* load="Done: load slot 8";

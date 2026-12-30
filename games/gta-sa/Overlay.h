@@ -171,6 +171,23 @@ public:
         });
         submit(dev,0,false);
     }
+    void drawEditor(IDirect3DDevice9* dev,const DisplayEditor& editor,const GhostColor& color)
+    {
+        D3DVIEWPORT9 port{};
+        if (FAILED(dev->GetViewport(&port)) || !port.Width || !port.Height) return;
+        const float k=(std::min)({port.Width/float(Hud::editorWidth+40),port.Height/float(Hud::editorHeight+40),
+            (std::max)(1.f,port.Height/900.f)});
+        // Stay on the other side of the screen from the HUD being adjusted.
+        const int corner=style.values[HudStyle::Corner];
+        const float left=port.X+(corner==1 || corner==2 ? 20 : port.Width-20-k*Hud::editorWidth);
+        const float top=port.Y+(port.Height-k*Hud::editorHeight)/2;
+        count=0;
+        panel.drawEditor(editor,style,remoteOpacity,color,[&](int x,int y,int w,int h,DWORD c) {
+            const int l=int(left+k*x),t=int(top+k*y);
+            rect(l,t,int(left+k*(x+w))-l,int(top+k*(y+h))-t,c);
+        });
+        submit(dev,0,false);
+    }
     void drawNewGame(IDirect3DDevice9* dev,const Segment& plan,int step)
     {
         D3DVIEWPORT9 port{};
@@ -194,12 +211,12 @@ public:
     void draw(IDirect3DDevice9* dev, const Replay& replay, DWORD now,
               const Sample& player, const Sample* ghost, bool hud, const Models& models,
               const char* network=nullptr, int runner=0, const char* race=nullptr,
-              const MenuView* view=nullptr, const Board* board=nullptr)
+              const MenuView* view=nullptr, const Board* board=nullptr,
+              DWORD tint=0, GhostOpacity ownOpacity={})
     {
         count = 0;
         // A negative seat is a remote model drawn without a name tag.
-        const auto opacity=runner ? remoteOpacity : GhostOpacity{};
-        const DWORD tint=runnerColor(runner);
+        const auto opacity=runner ? remoteOpacity : ownOpacity;
         if (!opacity.percent) return;
         unsigned vertices=0;
         bool depth=false;

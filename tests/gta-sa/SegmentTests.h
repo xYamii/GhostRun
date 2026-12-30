@@ -224,7 +224,7 @@ inline void testTournaments()
     assert(host.draft.last==challenge::ChiliadSeries && !host.draft.order.count && host.draft.valid());
     host.field=0;
     host.update(M::Left,0,false,{});
-    assert(host.draft.activity==UniqueStunts);
+    assert(host.draft.activity==AllHotdogs && host.draft.newGame() && host.draft.last==20);
     tournamentsEnabled=true;
     host={};
     host.update(M::Menu,0,false,{});

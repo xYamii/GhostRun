@@ -62,6 +62,15 @@ static void testPlayerSettings()
     assert(WritePrivateProfileStringW(L"Display",L"GhostOpacity",L"101",path));
     loaded.load(path);
     assert(loaded.percent==100);
+    GhostColor color,savedColor;
+    color.values[GhostColor::Hue]=200;
+    color.values[GhostColor::Brightness]=40;
+    assert(color.save(path));
+    savedColor.load(path);
+    assert(savedColor.argb()==color.argb() && color.argb());
+    assert(WritePrivateProfileStringW(L"Display",L"GhostHue",L"361",path));
+    savedColor.load(path);
+    assert(savedColor.automatic());
     HudStyle style;
     style.load(path);
     style.change(HudStyle::Size,1);
@@ -731,6 +740,7 @@ int main()
                 t.describeSetup();
                 assert(t.rows()==5 && strstr(t.label(0),"New Game") && strstr(t.label(2),"Goal"));
                 if (goal==UniqueStunts) assert(strstr(t.label(2),"69 completed, 70 found"));
+                if (goal==AllHotdogs) assert(strstr(t.label(1),"All hotdogs") && strstr(t.label(2),"20 hotdogs"));
                 const front::Page setup(t);
                 assert(setup.rows[0].disabled && setup.rows[1].arrows && setup.rows[2].arrows);
                 t.adjust(0,1,true);
@@ -977,13 +987,76 @@ int main()
         if (height==1) ++ink;
     };
     static Hud hud;
+    {
+        static_assert(GestureWheel::total==36);
+        DisplayEditor editor;
+        HudStyle style;
+        GhostOpacity opacity;
+        GhostColor color;
+        assert(!editor.update(KeyRight,style,opacity,color) && style.values[0]==100);
+        editor.open=true;
+        assert(editor.update(KeyRight,style,opacity,color) && style.values[HudStyle::Size]==110);
+        for (int row=0;row<DisplayEditor::Count;++row)
+        {
+            editor.row=row;
+            assert(editor.previewsGhost()==(row>=DisplayEditor::Ghosts && row<DisplayEditor::Done));
+            for (bool automatic:{true,false})
+            {
+                color.values[GhostColor::Hue]=automatic ? 360 : 200;
+                int drawn=0;
+                hud.drawEditor(editor,style,opacity,color,[&](int x,int y,int w,int h,DWORD) {
+                    assert(x>=0 && y>=0 && x+w<=Hud::editorWidth && y+h<=Hud::editorHeight);
+                    ++drawn;
+                });
+                assert(drawn>300);
+            }
+        }
+        // The colour is Auto until a hue is chosen, and wraps back to Auto.
+        color={};
+        editor.row=DisplayEditor::Saturation;
+        editor.update(KeyRight,style,opacity,color);
+        assert(!color.argb() && color.values[GhostColor::Saturation]==70);
+        editor.row=DisplayEditor::Hue;
+        editor.update(KeyRight,style,opacity,color);
+        assert(color.values[GhostColor::Hue]==0 && color.argb()==0xFFFF4D4D);
+        editor.update(KeyLeft,style,opacity,color);
+        assert(color.automatic());
+        assert(GhostColor::shade(120,100,100)==0xFF00FF00 && GhostColor::shade(240,100,100)==0xFF0000FF &&
+            GhostColor::shade(0,0,100)==0xFFFFFFFF && GhostColor::shade(60,100,40)==0xFF666600);
+        assert(editor.update(KeyUp,style,opacity,color) && editor.row==DisplayEditor::Ghosts);
+        editor.update(KeyLeft,style,opacity,color);
+        assert(opacity.percent==90);
+        editor.row=DisplayEditor::Done;
+        assert(!editor.update(KeyEnter,style,opacity,color) && !editor.open);
+        editor.open=true;
+        assert(!editor.update(KeyBack,style,opacity,color) && !editor.open);
+
+        MainMenu menu;
+        MenuContext context;
+        SegmentMenu segment;
+        for (bool quick:{false,true})
+        {
+            menu.quick=quick;
+            menu.page=MainMenu::Main;
+            menu.build(context);
+            menu.focus=menu.count-1;
+            assert(menu.focused()==MainMenu::Adjust);
+            assert(menu.update(KeyEnter,KeyEnter,0,context,segment)==CmdAdjust && !menu.open());
+        }
+    }
     GestureWheel wheel;
     assert(wheel.update(true,true,0,0,0)<0 && wheel.open && wheel.choice<0);
     for (int slot=0;slot<GestureWheel::total;++slot)
     {
         const int i=slot%GestureWheel::count;
         const auto& item=gestures[slot];
-        for (int j=0;j<slot;++j) assert(item.id!=gestures[j].id);
+        assert(item.block ? item.clip && item.id<0 && strlen(item.block)<16 : item.id>=0 && !item.clip);
+        for (int j=0;j<slot;++j)
+        {
+            const auto& other=gestures[j];
+            assert(!item.block ? other.block || item.id!=other.id :
+                !other.block || _stricmp(item.block,other.block) || _stricmp(item.clip,other.clip));
+        }
         if (slot && !i) wheel.update(true,true,0,0,0,1);
         const float a=i*GestureWheel::step;
         wheel.update(true,true,0,100*std::sin(a),-100*std::cos(a));
@@ -1152,7 +1225,7 @@ int main()
     offset+=bottom;
     spans=ink=0;
     hud.drawMain(main,context,1000,"",nullptr,rect);
-    assert(ink>100 && main.count==7);
+    assert(ink>100 && main.count==8);
     context.link=MenuContext::Online;
     context.host=context.roomCode=context.racing=context.ready=context.finishable=true;
     context.results=context.take=context.prepared=true;
@@ -1160,7 +1233,7 @@ int main()
     main.build(context);
     main.focus=main.count-1;
     main.update(KeyUp,KeyUp,2000,context,menu);
-    assert(main.focused()==MainMenu::Hud);
+    assert(main.focused()==MainMenu::Details);
     while (main.focused()!=MainMenu::Reset) main.update(KeyUp,KeyUp,3000,context,menu);
     offset+=bottom;
     spans=ink=0;

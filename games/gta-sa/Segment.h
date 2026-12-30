@@ -72,7 +72,7 @@ struct Conditions
 static_assert(sizeof(Conditions)==28);
 
 enum Activity : BYTE { Story, Taxi, Vigilante, Firefighter, Trucking, Courier, CourierSF, CourierLV, RaceWin,
-    Paramedic, AllTags, AllSnapshots, AllHorseshoes, AllOysters, AllCollectibles, UniqueStunts,
+    Paramedic, AllTags, AllSnapshots, AllHorseshoes, AllOysters, AllCollectibles, UniqueStunts, AllHotdogs,
     Challenges, Tournament };
 
 // Each downhill goal selects its own course or sequence.
@@ -240,6 +240,7 @@ inline constexpr Goal goals[]={
     {"Paramedic","levels",12},{"All tags","tags",100},{"All snapshots","snapshots",50},
     {"All horseshoes","horseshoes",50},{"All oysters","oysters",50},
     {"All collectibles","collectibles",250},{"69/70 Unique Stunts","jumps",70},
+    {"All hotdogs","hotdogs",20},
     {"Challenges","",BYTE(std::size(challenge::events))},{"Race tournaments","race",1}
 };
 
@@ -362,6 +363,7 @@ struct Segment
             case AllOysters: return "Oysters";
             case AllCollectibles: return "Collectibles";
             case UniqueStunts: return "Unique Stunts";
+            case AllHotdogs: return "Hotdogs";
             }
         }
         return goals[activity].name;

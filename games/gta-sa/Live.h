@@ -269,6 +269,11 @@ class Live : private RoomFiles
         }
     }
 
+    void sign(State& s) const
+    {
+        s.name=me;
+        setWireColor(s,ghostColor);
+    }
     void capture(uintptr_t entity, Sample actor)
     {
         outgoing={};
@@ -1004,6 +1009,9 @@ class Live : private RoomFiles
                 RunSignal::NeedsLoad : RunSignal::None;
     }
 public:
+    using RoomFiles::say;
+    // Your own ghost colour for other runners, or 0 for the seat colour.
+    DWORD ghostColor{};
     Board standings;
     mutable ListProgress progress;
     SegmentMenu menu;
@@ -1223,7 +1231,7 @@ public:
             State idle{};
             idle.presence=hostOnly ? Presence::Organizer : Presence::Title;
             idle.holding=1;
-            idle.name=me;
+            sign(idle);
             const bool solo=action==TitleMenu::Solo && t.page==TitleMenu::Room && !lobby.active() && !launch.mask &&
                 !hostOnly && host && roster(now)==1 && eligible;
             const unsigned command=action==TitleMenu::ToggleReady ? CmdReady :
@@ -1405,7 +1413,7 @@ public:
                 State loading{};
                 loading.presence=hostOnly ? Presence::Organizer : Presence::Loading;
                 loading.holding=1;
-                loading.name=me;
+                sign(loading);
                 loading.control=lobby.update(now,net.slot,net.tracks,false,false,false,
                     false,menu.selected,loading.presence,false,net.publication.offer,false,
                     inSeries() ? series.runners : 0);
@@ -1932,7 +1940,7 @@ public:
                     outgoing.progress=local;
                     outgoing.sub=presence==Presence::World && outgoing.control.ready ? tracker.currentSub() : SubProgress{};
                     if (route.school) setWireTest(outgoing,tracker.currentTest());
-                    outgoing.name=me;
+                    sign(outgoing);
                     outgoing.holding=BYTE(native || presence!=Presence::World);
                     signal(outgoing);
                     net.sendState(now,outgoing,transition || finishPending);
@@ -1953,24 +1961,25 @@ public:
                 if (paused)
                 {
                     if (!peer.current.actor.area || sameRoom(viewerArea,viewerDoor,peer.current.actor.area,peer.current.door))
-                        markers.add(peer.pose(now),i);
+                        markers.add(peer.pose(now),i,peer.color);
                     continue;
                 }
                 if (!sameRoom(viewer.area,viewerDoor,peer.current.actor.area,peer.current.door)) continue;
-                if (!native) markers.add(peer.pose(now),i);
+                if (!native) markers.add(peer.pose(now),i,peer.color);
                 if (!overlay.remoteOpacity.percent) continue;
                 if (!bounded(peer.current.actor.position+viewer.position*-1,drawRange)) continue;
                 IDirect3DDevice9* device{};
                 if (!readAt(0xC97C28,0,device) || !device) continue;
+                const DWORD tint=peer.color ? peer.color : Overlay::runnerColor(i+1);
                 if (peer.current.entering)
                 {
                     auto car=peer.pose(now,true);
                     prepare(car,peer,now,native);
-                    overlay.draw(device,replay,now,viewer,&car,false,cache,nullptr,-(i+1));
+                    overlay.draw(device,replay,now,viewer,&car,false,cache,nullptr,-(i+1),nullptr,nullptr,nullptr,tint);
                 }
                 auto actor=peer.pose(now);
                 prepare(actor,peer,now,native);
-                overlay.draw(device,replay,now,viewer,&actor,false,cache,nullptr,hud ? i+1 : -(i+1));
+                overlay.draw(device,replay,now,viewer,&actor,false,cache,nullptr,hud ? i+1 : -(i+1),nullptr,nullptr,nullptr,tint);
             }
             char label[16]{};
             runnerLabel(shown,net.slot,label);

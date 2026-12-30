@@ -77,7 +77,92 @@ static void testGestureGuards()
     controls=0;
     assert(freeToGesture(player));
     // The test process has no GTA animation manager.
-    assert(!playGesture(0,-1) && !playGesture(0,0) && !playGesture(0,GestureWheel::total));
+    assert(!GestureCalls::available() && !GestureCalls::playPed(0,gestures[0].id));
+}
+
+struct TestGestures
+{
+    inline static bool known=true,exists=true;
+    inline static int requests{},model{},ped{},blends{},owner{};
+    static bool available() { return known; }
+    static void request(int id) { ++requests; model=id; }
+    static bool playPed(uintptr_t,int id) { ped=id; return true; }
+    static uintptr_t find(const char* clip,uintptr_t block)
+    {
+        static int hierarchy[4];
+        assert(!strcmp(clip,"Laugh_01") && block==0xB5D4A0+32*7);
+        hierarchy[3]=owner;
+        return exists ? uintptr_t(hierarchy) : 0;
+    }
+    static bool blend(uintptr_t,uintptr_t) { ++blends; return true; }
+};
+
+static void testGestureStreaming()
+{
+    using T=TestGestures;
+    using P=GesturePlayer;
+    constexpr int laugh=18;
+    auto& blocks=*reinterpret_cast<int*>(0xB4EA30);
+    auto* block=reinterpret_cast<char*>(0xB5D4A0+32*7);
+    auto& state=*reinterpret_cast<BYTE*>(0x8E4CD0+20*(P::firstBlock+7));
+    blocks=10;
+    strcpy_s(block,16,"rapping");
+    T::owner=7;
+    P player;
+    auto step=[&](DWORD now,bool allowed=true,uintptr_t ped=1) { return player.update<T>(ped,allowed,now); };
+    assert(!strcmp(gestures[laugh].block,"RAPPING") && step(0)==P::Idle);
+    // PED clips play at once and never touch streaming.
+    player.select(0,1,0);
+    assert(step(0)==P::Played && T::ped==gestures[0].id && !T::requests && !player.waiting());
+    // Request once, then wait for both the streamer and the block itself.
+    player.select(laugh,1,100);
+    assert(step(100)==P::Waiting && step(150)==P::Waiting && T::requests==1 && T::model==25582);
+    state=2;
+    assert(step(200)==P::Waiting);
+    state=1;
+    assert(step(250)==P::Waiting && !T::blends);
+    block[16]=1;
+    assert(step(300)==P::Played && T::blends==1 && step(301)==P::Idle);
+    // Loaded already: no request.
+    player.select(laugh,1,400);
+    assert(step(400)==P::Played && T::requests==1 && T::blends==2);
+    // A clip that is missing or belongs to another block is refused.
+    T::exists=false;
+    player.select(laugh,1,500);
+    assert(step(500)==P::Failed);
+    T::exists=true;
+    T::owner=6;
+    player.select(laugh,1,500);
+    assert(step(500)==P::Failed && T::blends==2);
+    T::owner=7;
+    // Timeout, a newer choice, lost control, another player.
+    state=0;
+    player.select(laugh,1,1000);
+    assert(step(3999)==P::Waiting && step(4000)==P::Failed && !player.waiting());
+    player.select(laugh,1,5000);
+    assert(step(5000)==P::Waiting);
+    player.select(1,1,5010);
+    assert(step(5010)==P::Played && T::ped==gestures[1].id && T::blends==2);
+    player.select(laugh,1,6000);
+    assert(step(6000,false)==P::Idle && !player.waiting());
+    player.select(laugh,1,6000);
+    assert(step(6000,true,2)==P::Idle && !player.waiting());
+    // Unknown executable, absent block or a corrupt count.
+    T::known=false;
+    player.select(laugh,1,7000);
+    assert(step(7000)==P::Failed);
+    T::known=true;
+    block[0]='x';
+    player.select(laugh,1,7000);
+    assert(step(7000)==P::Failed);
+    blocks=5000;
+    player.select(laugh,1,7000);
+    assert(step(7000)==P::Failed);
+    player.select(GestureWheel::total,1,7000);
+    assert(!player.waiting());
+    blocks=0;
+    memset(block,0,32);
+    puts("Streamed gestures: load, reuse, timeout, replacement and cancel passed");
 }
 
 static void testChallenges()
@@ -242,6 +327,77 @@ static void testChallenges()
     memset(test,0,sizeof(branch));
     course=0;
     puts("BMX and NRG rings, retries, repeat wins and Chiliad course rotation passed");
+}
+
+static void testHotdogs()
+{
+    auto* pool=reinterpret_cast<BYTE*>(0xA8B430);
+    auto& player=*reinterpret_cast<BYTE**>(0xB7CD98);
+    auto* const before=player;
+    alignas(4) BYTE ped[0x800]{};
+    *reinterpret_cast<float*>(ped+0x540)=100.f;
+    player=ped;
+    auto stand=[&](float x,float y) {
+        *reinterpret_cast<float*>(ped+4)=x;
+        *reinterpret_cast<float*>(ped+8)=y;
+    };
+    // Streamed scripts: active, never flagged as a mission at +0xDC.
+    auto vendor=[&](int slot,const char* name,int state) {
+        auto* raw=pool+0xE0*slot;
+        memset(raw,0,0xE0);
+        strcpy_s(reinterpret_cast<char*>(raw+8),8,name);
+        reinterpret_cast<int*>(raw+0x3C)[!strcmp(name,"HOTDOGV") ? 2 : 1]=state;
+        raw[0xC4]=1;
+    };
+    const auto plan=Segment::fresh(AllHotdogs);
+    const Route route(plan);
+    assert(plan.valid() && route.count==20 && route.autoFinish && !route.allowsManual());
+    MissionTracker tracker;
+    DWORD now=0,id=1;
+    auto tick=[&] { now+=50; return tracker.tick(now,id,plan,route,now,true,false,true); };
+    auto idle=[&] { vendor(3,"FODVEND",1); vendor(90,"HOTDOGV",0); };
+    idle();
+    stand(hotdogVendors[0].x,hotdogVendors[0].y);
+    assert(!tick().completed);                  // Beside a stand, nothing bought.
+    vendor(90,"HOTDOGV",1);
+    assert(!tick().completed);                  // A van purchase is not this stand.
+    idle();
+    vendor(3,"FODVEND",2);
+    stand(-2151.8f,-435.6f);
+    assert(!tick().completed);                  // Noodles by Corvin Stadium.
+    stand(2125.1f,1442.1f);
+    assert(!tick().completed);                  // Ice cream on the Strip.
+    for (unsigned n=0;n<20;++n)
+    {
+        const unsigned i=(n*7)%20;              // Any order.
+        const bool van=i>=hotdogStands;
+        idle();
+        assert(tick().completed==n);
+        stand(hotdogVendors[i].x+(van ? 2.f : 1.f),hotdogVendors[i].y-1.f);
+        assert(tick().completed==n);
+        vendor(van ? 90 : 3,van ? "HOTDOGV" : "FODVEND",van ? 1 : 2);
+        auto p=tick();
+        const auto at=now;
+        assert(p.completed==n+1 && p.split==at && !p.manual && !p.failures);
+        assert(tick().completed==n+1 && tracker.current().split==at);
+        idle();
+        assert(tick().completed==n+1);
+        vendor(van ? 90 : 3,van ? "HOTDOGV" : "FODVEND",van ? 1 : 2);
+        p=tick();                               // A second helping adds nothing.
+        assert(p.completed==n+1 && p.split==at);
+        if (n==9)
+        {
+            tracker.retry(now);
+            assert(tick().completed==10);
+        }
+    }
+    idle();
+    ++id;
+    assert(!tick().completed);
+    memset(pool+0xE0*3,0,0xE0);
+    memset(pool+0xE0*90,0,0xE0);
+    player=before;
+    puts("All 20 hotdogs in any order, repeat purchases, noodles and ice cream passed");
 }
 
 static void testSchools()
@@ -806,6 +962,16 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     const auto& markers=hostGame.radarMarkers();
     assert(markers.updated==t && markers.count==1 && markers.items[0].color==radar::colors[1]);
     overlay.remoteOpacity.percent=0;
+    // A chosen colour reaches the radar arrow without disturbing the name.
+    guestGame.ghostColor=0xFF12AB34;
+    for (int i=0;i<15;++i)
+    {
+        t+=50;
+        step(guestGame,t,0);
+        hostGame.frame<TestWeapons,TestClipboard>(nullptr,t,0,{},0,overlay,replay,false,lan::Live::Screen::Paused);
+    }
+    assert(markers.count==1 && markers.items[0].color==0xFF12AB34 && !strcmp(overlay.names[1].data(),"Kacper"));
+    guestGame.ghostColor=0;
     for (int i=0;i<15;++i)
     {
         t+=50;
@@ -2242,6 +2408,16 @@ static void testDoors()
     s.door=7;
     s.actor.forward.y=s.actor.right.x=s.actor.up.z=1;
     assert(lan::valid(s));
+    // The colour travels behind the longest name and is stripped on arrival.
+    assert(cleanName("ABCDEFGHIJKL",12,s.name) && !lan::wireColor(s));
+    const auto name=s.name;
+    lan::setWireColor(s,0xFF80FF01);
+    assert(lan::valid(s) && lan::wireColor(s)==0xFF80FF01 && !strcmp(s.name.data(),"ABCDEFGHIJKL"));
+    lan::setWireColor(s,0);
+    assert(s.name==name);
+    s.name[12]='M';
+    assert(!lan::valid(s));
+    s.name={};
     s.actor.area=0;
     assert(!lan::valid(s));
     s.actor.area=10;
@@ -2261,9 +2437,11 @@ int main()
         return 1;
     }
     testGestureGuards();
+    testGestureStreaming();
     testActivityReads();
     testSchools();
     testChallenges();
+    testHotdogs();
     testStadiumStarts();
     testTournamentReads();
     testConfigJob();

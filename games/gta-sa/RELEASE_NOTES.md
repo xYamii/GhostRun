@@ -12,6 +12,8 @@ packs. You can keep the packs and INI files from 0.0.16-alfa.
   run. Exit the truck after each successful delivery to return to the
   marker while another split remains. Reloading slot 8 resumes the current
   level and keeps the clock running.
+- **All hotdogs** starts a New Game and ends when you have bought from all
+  14 chilli dog stands and 6 hotdog vans. Each vendor counts once.
 - **Unique Stunts** shows discoveries and landings separately. GhostRun
   also reads the individual jump flags to catch a delayed stat update.
   The full route still requires 69 landings and all 70 discoveries.
@@ -24,12 +26,17 @@ packs. You can keep the packs and INI files from 0.0.16-alfa.
   runners and their name tags in 10% steps. At 0% the radar arrows remain.
 - In the same menu, adjust the size, opacity, background and corner of the
   live clock and standings. The settings persist in `GhostRunSA.ini`.
+- **F6 > Adjust HUD and ghost colour** changes the HUD live during gameplay.
+- Pick your own ghost colour there, with hue, saturation and brightness.
+  Other runners see it on your ghost, name tag and radar arrow. **Auto**
+  keeps the seat colour.
 - Each runner's ghost and name tag match their arrow on the radar and
   full map. Arrows keep updating while the pause map is open.
 - On foot in free roam or after finishing, hold **F7** and select a gesture
   with the mouse or Left / Right. Release F7 to play it. Backspace cancels.
-  Scroll or press Up / Down to switch between **Gestures**, **Casual**
-  and **Reactions**. All 18 gestures use the game's own animations.
+  Scroll or press Up / Down to switch between six pages: **Gestures**,
+  **Casual**, **Reactions**, **Memes**, **Finish** and **Party**. All 36
+  gestures use the game's own animations.
 - **Stop race** keeps the menu open. Numeric goals wrap from the maximum
   to 1 with Right and from 1 to the maximum with Left.
 - The clock, splits, gaps and results show hours starting at 1:00:00.000.

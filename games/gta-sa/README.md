@@ -192,6 +192,17 @@ role, private invitations and Leave lobby. **Ghost and display** has
 replay export, HUD, Details and **Ghost opacity**. Press Left or Right to
 adjust other runners and their name tags in 10% steps. The default 100%
 keeps the usual translucent look. At 0% only the radar arrows remain.
+To see changes as you make them, press **F6** in game and choose **Adjust HUD
+and ghost colour**. The live HUD stays on screen while you change it with the
+arrow keys. Backspace closes and saves. Movement is blocked while it is open,
+and the race clock keeps running.
+
+**My ghost colour** in the same panel picks how other runners see you: your
+ghost, name tag and radar arrow. Choose one of 36 hues, then adjust
+**Saturation** and **Brightness**. A still copy of your character beside you shows
+the result. **Auto** uses the colour of your seat in the room. Your own
+replay takes the chosen colour too. Two runners may pick the same colour.
+
 Your replay and the shared reference keep their original opacity. The
 setting is saved locally as `GhostOpacity` under `[Display]` in `GhostRunSA.ini`.
 
@@ -237,9 +248,11 @@ GTA keeps its native F3 replay control.
 | F9 | Ready or unready during gameplay |
 | F10 | Start solo, or start a multiplayer countdown when all runners are ready |
 
-The wheel remembers your last page. All 18 gestures use built-in GTA animations.
+The wheel remembers your last page. All 36 gestures use built-in GTA animations.
 **Gestures** keeps the original six. **Casual** adds phone gestures, a
 scratch and more. **Reactions** includes a dodge, cowering and flinching.
+**Memes**, **Finish** and **Party** add laughs, celebrations and dances. Their
+animations load from your game on first use, so the first try can take a moment.
 These are visual effects only. Try them on foot in free roam
 or after your finish, once the game gives you control outside a mission.
 The wheel closes during a load, a countdown or a native replay.
@@ -703,8 +716,14 @@ route from a new game. Loading a save manually withdraws you from the run.
 | All oysters | 50 oysters |
 | All collectibles | All four sets above, 250 total |
 | 69/70 Unique Stunts | Complete 69 jumps and discover all 70, in either order |
+| All hotdogs | One purchase from each of the 20 hotdog vendors |
 | Taxi | 50 paid fares |
 | Vigilante, Firefighter, Paramedic | Complete level 12 of the selected activity |
+
+**All hotdogs** covers the 14 chilli dog stands and 6 parked hotdog vans
+on PC, in any order. Each counts once and costs $1. The clock stops at the
+last purchase. Noodle, ice cream and vending machine purchases don't count.
+Buy from a van where it is parked.
 
 A shorter collectibles goal counts any mix of the four sets. Shorter
 Unique Stunts goals count successful landings alone, including a custom

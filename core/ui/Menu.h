@@ -19,7 +19,7 @@ enum Command : unsigned
     CmdRecord=1, CmdPlay=2, CmdHud=4, CmdConnect=8, CmdReady=16, CmdStart=32,
     CmdJoin=1u<<17, CmdCreate=1u<<18, CmdReset=1u<<19, CmdFinish=1u<<20,
     CmdDetails=1u<<21, CmdCopyCode=1u<<22, CmdResults=1u<<23, CmdPrepare=1u<<24, CmdExport=1u<<25,
-    CmdRole=1u<<26, CmdStop=1u<<27
+    CmdRole=1u<<26, CmdStop=1u<<27, CmdAdjust=1u<<28
 };
 
 // The game adapter supplies a snapshot of the menu state each frame.

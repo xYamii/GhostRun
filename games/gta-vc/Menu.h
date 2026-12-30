@@ -6,6 +6,7 @@ namespace ghost
 {
 struct MenuText
 {
+    static constexpr bool liveDisplay=false;
     static constexpr const char* prepare="Prepare slot 8";
     static constexpr const char* share="Share my save + prepare slot 8";
     static constexpr const char* load="Done: load slot 8";

@@ -13,7 +13,7 @@ inline constexpr Mission activities[]={
     {131,"BCOUR","","LS Courier"},{131,"BCOUR","","SF Courier"},{131,"BCOUR","","LV Courier"},
     {13,"CPRACE","","Tournament win"},
     {122,"AMBULAN","","Paramedic levels"},{0,"","","Tags"},{0,"","","Snapshots"},
-    {0,"","","Horseshoes"},{0,"","","Oysters"},{0,"","","Collectibles"},{0,"","","Unique stunts"},
+    {0,"","","Horseshoes"},{0,"","","Oysters"},{0,"","","Collectibles"},{0,"","","Unique stunts"},{0,"","","Hotdogs"},
     {1,"","","Challenges"},{13,"CPRACE","","Race tournament"}
 };
 static_assert(std::size(activities)==std::size(goals));
@@ -106,6 +106,7 @@ struct Observation
     int raceMs=-1;
     int raceState=-1;
     int rings=-1;
+    unsigned hotdogs{};     // vendors serving CJ right now, one bit each
     DWORD scriptIP{};
     BYTE unlockedTest{},selectedTest{};
     SubProgress sub{};
@@ -178,6 +179,56 @@ inline bool stuntFlags(int& found,int& done)
     return true;
 }
 
+// Every PC hotdog vendor: the 14 chillidogcart objects (model 1340), then the
+// 6 parked Hotdog vans (model 588), from the binary IPLs in gta3.img.
+// Noodle and ice cream stands also charge $1 but are not hotdogs.
+struct HotdogVendor { float x,y; };
+inline constexpr unsigned hotdogStands=14;
+inline constexpr HotdogVendor hotdogVendors[]={
+    {-197.49f,2659.91f},{-799.78f,1624.22f},{-2199.99f,-2386.89f},{-2691.68f,384.49f},
+    {-2146.52f,-424.77f},{-2094.23f,-396.46f},{-2036.32f,-396.76f},{2537.82f,2137.12f},
+    {2327.86f,2421.25f},{1558.20f,979.45f},{2144.64f,1441.93f},{1589.70f,-1287.27f},
+    {1000.48f,-1849.04f},{388.86f,-2071.66f},
+    {-291.30f,1731.62f},{-201.59f,2595.97f},{680.84f,1831.32f},{-907.49f,1991.87f},
+    {19.70f,-2634.60f},{-2318.85f,-126.67f}
+};
+static_assert(std::size(hotdogVendors)==goals[AllHotdogs].maximum);
+
+// FODVEND (stands) sets its L1 to 2, HOTDOGV (vans) its L2 to 1, as it takes
+// the dollar, and stays there for 3 s. These are streamed scripts with their
+// own locals at +0x3C, not missions, so observe() would skip them.
+inline bool observeHotdogs(Observation& out)
+{
+    struct Slot { BYTE raw[0xE0]; };
+    Slot pool[96];
+    if (!readAt(0xA8B430,0,pool)) return false;
+    bool stand{},van{};
+    for (const auto& slot:pool)
+    {
+        if (!slot.raw[0xC4]) continue;
+        char name[9]{};
+        int locals[3]{};
+        memcpy(name,slot.raw+8,8);
+        memcpy(locals,slot.raw+0x3C,sizeof(locals));
+        stand=stand || (!_stricmp(name,"FODVEND") && locals[1]==2);
+        van=van || (!_stricmp(name,"HOTDOGV") && locals[2]==1);
+    }
+    if (!stand && !van) return true;
+    Sample player{};
+    if (!sample(0xB7CD98,player)) return false;
+    if (player.area) return true;
+    // CJ eats beside the vendor. The nearest other $1 stand is 12 m from a
+    // hotdog stand. A van can be nudged or driven a little way.
+    for (unsigned i=0;i<std::size(hotdogVendors);++i)
+    {
+        const bool cart=i<hotdogStands;
+        const float x=player.position.x-hotdogVendors[i].x, y=player.position.y-hotdogVendors[i].y;
+        const float reach=cart ? 5.f : 30.f;
+        if ((cart ? stand : van) && x*x+y*y<=reach*reach) out.hotdogs|=1u<<i;
+    }
+    return true;
+}
+
 // Use the main.scm completion globals (LiveSplit-ASL GTASA). The last
 // level can start long before success, and the script can exit between polls.
 inline bool observeGoal(BYTE activity,Observation& out)
@@ -215,6 +266,7 @@ inline bool observeGoal(BYTE activity,Observation& out)
         out.value=done>=69 && found==70 ? 70 : done;
         return true;
     }
+    if (activity==AllHotdogs) return observeHotdogs(out);
     if (activity>=AllTags) return collectible(activity,out.value);
 
     unsigned flag{},stat{},shopId{},counter{};
@@ -543,6 +595,7 @@ class MissionTracker
     // stale results screen or an earlier attempt never counts.
     bool raceSeen{};
     int manualCourse=-1;
+    unsigned hotdogs{};     // vendors already bought from this race
     // Strand counters at the first observation of this race.
     bool strandBase{};
     std::array<int,missionCount> strandStart{};
@@ -795,10 +848,15 @@ public:
                 route.activity==Tournament ? observeTournament(routeCourse(route),obs) :
                 route.school ? observeSchool(route,obs) :
                 route.activity==RaceWin && route.event ? observeNamedRace(*route.event,obs) :
-                ((route.activity>=AllTags && route.activity<=UniqueStunts) || observe(*route.steps[p.completed],obs)) &&
+                ((route.activity>=AllTags && route.activity<=AllHotdogs) || observe(*route.steps[p.completed],obs)) &&
                 observeGoal(route.activity,obs) && (route.activity || observeStrands(route,obs));
             if (read)
             {
+                if (route.activity==AllHotdogs)
+                {
+                    hotdogs|=obs.hotdogs;
+                    for (unsigned left=hotdogs;left;left&=left-1) ++obs.value;
+                }
                 if (obs.active && !_stricmp(obs.thread,"CPRACE"))
                 {
                     obs.sub=raceCheckpoints();

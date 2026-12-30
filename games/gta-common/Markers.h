@@ -16,11 +16,11 @@ struct Markers
     Marker items[capacity]{};
     int count{};
     DWORD updated{};
-    void add(const Sample& s,int slot)
+    void add(const Sample& s,int slot,DWORD color=0)
     {
         if (count>=capacity || slot<0 || slot>=capacity) return;
         // CPlaceable::GetHeading from the forward vector.
-        items[count++]={s.position.x,s.position.y,std::atan2(-s.forward.x,s.forward.y),colors[slot]};
+        items[count++]={s.position.x,s.position.y,std::atan2(-s.forward.x,s.forward.y),color ? color : colors[slot]};
     }
 };
 }

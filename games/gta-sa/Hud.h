@@ -8,6 +8,7 @@
 #include "TitleMenu.h"
 #include "core/ui/Hud.h"
 #include "Gestures.h"
+#include "DisplayEditor.h"
 
 namespace ghost
 {
@@ -37,6 +38,41 @@ struct MenuView
 class Hud : public SharedHud
 {
 public:
+    static constexpr int editorWidth=330,editorHeight=74+26*DisplayEditor::Count;
+    template<class Rect>
+    void drawEditor(const DisplayEditor& editor,const HudStyle& style,const GhostOpacity& opacity,
+                    const GhostColor& color,Rect rect)
+    {
+        if (!editor.open || !normal.init(14) || !clock.init(17)) return;
+        rect(0,0,editorWidth,editorHeight,0xF40D1621);
+        rect(0,0,editorWidth,2,mint);
+        clock.draw(14,20,"HUD and ghost colour",white,rect);
+        for (int i=0;i<DisplayEditor::Count;++i)
+        {
+            const int y=38+26*i;
+            const bool chosen=i==editor.row;
+            const char* name{};
+            char value[24]{},shown[32]{};
+            DisplayEditor::describe(i,style,opacity,color,name,value);
+            if (chosen) rect(6,y,editorWidth-12,24,mint);
+            const DWORD ink=chosen ? 0xFF0D1621 : white;
+            normal.draw(14,y+12,name,ink,rect);
+            sprintf_s(shown,chosen && *value ? "<  %s  >" : "%s",value);
+            normal.draw(editorWidth-14-normal.width(shown),y+12,shown,ink,rect);
+            if (i!=DisplayEditor::Hue) continue;
+            // The whole hue range, with a taller block at the selection.
+            for (int hue=0;hue<36;++hue)
+            {
+                const bool here=color.values[GhostColor::Hue]==hue*10;
+                rect(128+3*hue,y+(here ? 3 : 8),3,here ? 18 : 8,GhostColor::shade(hue*10,
+                    color.values[GhostColor::Saturation],color.values[GhostColor::Brightness]));
+            }
+        }
+        const char* hint=editor.row==DisplayEditor::Hue && color.automatic() ? "Auto uses your seat's colour in the room." :
+            editor.row>=DisplayEditor::Hue && editor.row<DisplayEditor::Done ? "This is how other runners see you." :
+            "Arrows change values. Backspace closes.";
+        normal.draw(14,editorHeight-18,hint,muted,rect);
+    }
     template<class Rect,class Quad>
     void drawWheel(const GestureWheel& wheel,Rect rect,Quad quad)
     {

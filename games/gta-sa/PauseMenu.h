@@ -33,6 +33,7 @@ struct PauseMenu
     enum Link { CreateLobby=MainMenu::itemCount, BrowseLobbies, ShowRoom, ShowPlayers, ShowOptions, ShowProfile, Opacity, Style };
     GhostOpacity opacity;
     HudStyle style;
+    GhostColor color;
     bool displaySaveFailed{};
     int items[8]{};
     TitleMenu form;
@@ -167,8 +168,8 @@ struct PauseMenu
                 }
                 prompt=displaySaveFailed ? "Changed for this session. Cannot save GhostRunSA.ini." :
                     row>=0 && row<count && items[row]==Opacity ? "Left / right changes other runners' opacity. Radar arrows stay visible." :
-                    row>=0 && row<count && items[row]>=Style ? "Left / right adjusts the race clock and standings." :
-                    "Press F6 in game to record or play a ghost.";
+                    row>=0 && row<count && items[row]>=Style ? "Left / right adjusts it. F6 in game shows changes live." :
+                    "Pick your ghost colour in game: F6 > Adjust HUD.";
             }
             else if (page==Room)
             {

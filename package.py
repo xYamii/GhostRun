@@ -46,6 +46,11 @@ HudOpacity=100
 HudBackground=100
 ; 0 top left, 1 top right, 2 bottom right, 3 bottom left.
 HudCorner=0
+; Your ghost colour for other runners. Hue 0-350 or 360 for the seat colour,
+; saturation 0-100, brightness 40-100. Steps of 10.
+GhostHue=360
+GhostSaturation=70
+GhostBrightness=100
 
 [Host]
 ; For Internet browsing set the same updated relay on every PC.
@@ -208,9 +213,10 @@ If GhostRun is missing from the pause menu, F6 opens the full menu.
 Pausing before GO withdraws your vote. Resume and press F9 again.
 After GO the race clock keeps running through pauses.
 In setup, use Left / Right to change a value and Shift for larger steps.
-Taxi, Vigilante, Firefighter, Paramedic, collectible sets
+Taxi, Vigilante, Firefighter, Paramedic, collectible sets, All hotdogs
 and 69/70 Unique Stunts use New Game. Start and Reset leave slot 8 and
 replay.rep alone. The opening cutscene counts from GO, including skips.
+All hotdogs needs one purchase from each of 14 stands and 6 vans.
 All collectibles covers 100 tags and 50 each of snapshots, horseshoes
 and oysters. The full Unique Stunts goal needs 69 completed and all 70
 found in either order. Shorter goals count successful jumps. Trucking
@@ -231,6 +237,7 @@ Alternative race setup during gameplay
 During a race
 Use Esc > GhostRun > Ghost and display > Ghost opacity to dim other runners.
 The same menu adjusts HUD size, opacity, background and screen corner.
+F6 > Adjust HUD and ghost colour changes them live and picks your colour.
 Ghost colours match the arrows on the radar and full map.
 On foot outside missions after your finish, hold F7. Scroll or press
 Up / Down to switch pages. Choose a gesture with the mouse or Left / Right
