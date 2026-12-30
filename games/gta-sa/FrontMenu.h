@@ -178,7 +178,7 @@ struct Page
                 if (!strncmp(line,"Leave ",6)) r.mark=Mark::Exit;
                 if (!strcmp(r.value,"On") || !strcmp(r.value,"Off"))
                     r.mark=!strcmp(r.value,"On") ? Mark::Tick : Mark::Box;
-                if (p && p->page==P::Options && p->items[i]==P::Opacity) r.arrows=true;
+                if (p && p->page==P::Options && p->items[i]>=P::Opacity) r.arrows=true;
                 else if (r.mark==Mark::None) r.mark=Mark::Next;
             }
         }

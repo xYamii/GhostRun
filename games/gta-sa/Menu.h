@@ -28,6 +28,52 @@ struct GhostOpacity
     }
 };
 
+// Only the live panel and standings are transformed. Menu hit boxes,
+// countdown, results and world-space name tags stay independent.
+struct HudStyle
+{
+    enum Field { Size, Opacity, Background, Corner, Count };
+    static constexpr DWORD panelFill=0xDB0D1621;
+    inline static constexpr const wchar_t* keys[]{L"HudSize",L"HudOpacity",L"HudBackground",L"HudCorner"};
+    inline static constexpr const char* labels[]{"HUD size","HUD opacity","Background","HUD position"};
+    inline static constexpr const char* corners[]{"Top left","Top right","Bottom right","Bottom left"};
+    inline static constexpr int minimum[]{80,20,0,0},maximum[]{200,100,100,3};
+    int values[Count]{100,100,100,0};
+    void change(int field,int direction)
+    {
+        int& v=values[field];
+        v+=(direction<0 ? -1 : 1)*(field==Corner ? 1 : 10);
+        if (v>maximum[field]) v=minimum[field];
+        if (v<minimum[field]) v=maximum[field];
+    }
+    void load(const wchar_t* path)
+    {
+        for (int i=0;i<Count;++i)
+        {
+            const int v=int(GetPrivateProfileIntW(L"Display",keys[i],HudStyle{}.values[i],path));
+            values[i]=v>=minimum[i] && v<=maximum[i] && (i==Corner || v%10==0) ? v : HudStyle{}.values[i];
+        }
+    }
+    bool save(int field,const wchar_t* path) const
+    {
+        wchar_t value[4]{};
+        swprintf_s(value,L"%d",values[field]);
+        return WritePrivateProfileStringW(L"Display",keys[field],value,path)!=0;
+    }
+    DWORD color(DWORD c) const
+    {
+        const DWORD alpha=(c>>24)*values[Opacity]/100;
+        return (c&0xFFFFFF) | ((c==panelFill ? alpha*values[Background]/100 : alpha)<<24);
+    }
+    struct Layout { float x,y,scale; };
+    Layout layout(float width,float height,float w,float h) const
+    {
+        const float k=(std::min)({values[Size]/100.f,(width-32)/w,(height-30)/h});
+        const int corner=values[Corner];
+        return {corner==1 || corner==2 ? width-16-w*k : 16,corner>=2 ? height-15-h*k : 15,k};
+    }
+};
+
 struct MenuText
 {
     static constexpr const char* prepare="Prepare slot 8";

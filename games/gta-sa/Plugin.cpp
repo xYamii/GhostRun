@@ -35,6 +35,7 @@ bool lobbyPending{},lobbyOpening{};
 ghost::MenuContext uiContext;
 ghost::Hotspots hotspots;
 ghost::Pointer pointer;
+ghost::GestureWheel wheel;
 // Mouse movement GTA read while the menu was open, taken from the game.
 float mouseX{}, mouseY{};
 int mouseWheel{};
@@ -73,12 +74,13 @@ void drawPlayback(DWORD now, const ghost::Sample& viewer, bool showHud)
     const ghost::MenuView view{&ui,&uiContext,&lanGame.menu,&lanGame.feed,&hotspots,&pointer,
         afterFadeHook && lanGame.menu.selected.newGame() ? -1 : lanGame.countdown(now),lanGame.listProgress()};
     if (!ui.open()) lanGame.feed.autoHide(now,10000);
-    const bool shown=view.countdown>=0 || ui.open() || (lanGame.feed.results && lanGame.feed.shown);
+    const bool shown=view.countdown>=0 || ui.open() || wheel.open || (lanGame.feed.results && lanGame.feed.shown);
     if ((!showHud && !visible && !shown) || !ghost::readAt(0xC97C28,0,device) || !device)
         return;
     if (visible && target.riding)
         overlay.draw(device,replay,now,viewer,&target,false,models);
     overlay.draw(device,replay,now,viewer,visible ? &pose : nullptr,showHud,models,lanGame.label(),0,lanGame.raceLabel(),&view,&lanGame.standings);
+    if (wheel.open) overlay.drawWheel(device,wheel);
 }
 
 // The timer and simulation get the same decision for this frame. Code pause
@@ -92,6 +94,7 @@ void __cdecl restartTimer()
 {
     // Both New Game and Load Game pass here before GenericLoad.
     fadeStepped=freezeFrame=awaitingNativeLoad=false;
+    wheel.cancel();
     pauseMenu.show(ghost::PauseMenu::Closed);
     ui.close();
     lanGame.restarting();
@@ -143,7 +146,7 @@ void __cdecl updateGameTimer()
 void __cdecl processGame()
 {
     // The open menu takes the arrow keys and Enter from the game.
-    ghost::blockMovement(lanGame.blockingMovement() || ui.open(),*reinterpret_cast<volatile WORD*>(0xB73566),[] {
+    ghost::blockMovement(lanGame.blockingMovement() || ui.open() || wheel.open,*reinterpret_cast<volatile WORD*>(0xB73566),[] {
         ghost::worldStep(freezeFrame,*reinterpret_cast<volatile BYTE*>(0xB7CB48),
             *reinterpret_cast<volatile DWORD*>(0xC1C96C),
             reinterpret_cast<void(__cdecl*)()>(0x53BEE0));
@@ -189,8 +192,13 @@ void readFlags()
         done=true;
         ghost::lan::Live::developmentFlags(moduleHandle);
         wchar_t path[MAX_PATH]{};
-        if (ghost::lan::RoomFiles::beside(moduleHandle,L"GhostRunSA.ini",path)) pauseMenu.opacity.load(path);
+        if (ghost::lan::RoomFiles::beside(moduleHandle,L"GhostRunSA.ini",path))
+        {
+            pauseMenu.opacity.load(path);
+            pauseMenu.style.load(path);
+        }
         overlay.remoteOpacity=pauseMenu.opacity;
+        overlay.style=pauseMenu.style;
     }
 }
 
@@ -329,7 +337,7 @@ void __fastcall menuMouse(void* pad, void*)
         axis[1]=0;
         axis[2]=0;
     }
-    if (!ui.open() || *reinterpret_cast<volatile BYTE*>(0xBA67A4))
+    if ((!ui.open() && !wheel.open) || *reinterpret_cast<volatile BYTE*>(0xBA67A4))
         return;
     // CMouseControllerState: seven buttons, then Z (wheel), X and Y.
     auto* state = reinterpret_cast<BYTE*>(0xB73418);
@@ -414,6 +422,7 @@ void __cdecl drawFrame()
     readFlags();
     if (fadeStepped)
     {
+        wheel.cancel();
         if (!afterFadeHook) drawNewGameStart();
         return;
     }
@@ -423,6 +432,7 @@ void __cdecl drawFrame()
     if (pid != GetCurrentProcessId())
     {
         previous = ~0u;
+        wheel.cancel();
         lanGame.backgroundFrame(GetTickCount());
         return;
     }
@@ -445,6 +455,7 @@ void __cdecl drawFrame()
     ghost::Sample s{};
     if (nativeMode != 0)
     {
+        wheel.cancel();
         lanGame.menu.visible=false;
         ui.close();
         replay.nativePlayback(now);
@@ -455,7 +466,10 @@ void __cdecl drawFrame()
     }
     uintptr_t entity{};
     if (!ghost::sample(0xB7CD98, s, &entity))
+    {
+        wheel.cancel();
         return;
+    }
     // The first player can also be created inside CGame::Process.
     lanGame.newGameFrame(now);
     lastLive = s;
@@ -467,6 +481,14 @@ void __cdecl drawFrame()
         if (pauseHooks) lobbyPending=true;
         else if (!ui.open() && !*reinterpret_cast<volatile BYTE*>(0xBA67A4)) ui.page=ghost::MainMenu::Main;
     }
+    const bool f7=down(VK_F7);
+    const bool allowGesture=(f7 || wheel.open) && !ui.open() && !lobbyPending && !lobbyOpening &&
+        !(keys&(KeyMenu|KeyBack|KeyReady|KeyStart)) && !*reinterpret_cast<volatile BYTE*>(0xBA67A4) &&
+        !freezeFrame && !lanGame.blockingMovement() && !lanGame.loadRequested() && !uiContext.preparing &&
+        (!uiContext.racing || (uiContext.running && lanGame.feed.banner)) && freeToGesture(s);
+    const int direction=(pressed&KeyRight) ? 1 : (pressed&KeyLeft) ? -1 : 0;
+    const int gesture=wheel.update(allowGesture,f7,direction,mouseX,mouseY);
+    if (gesture>=0) playGesture(entity,gesture);
     static bool wasOpen{};
     if (ui.open())
         updatePointer(GetForegroundWindow(), !wasOpen);
@@ -828,11 +850,11 @@ struct FrontInput
         if (first) nav={};
         cursor.update(x,y,width,height,int(axis[1]),int(axis[2]),pos.x,pos.y,client.right,client.bottom);
         const bool moved=!first && (x!=oldX || y!=oldY);
-        const int wheel=first ? 0 : int(buttons[4]!=0)-int(buttons[3]!=0);
-        if (moved || wheel || (keys&(N::Click|N::Secondary))) manager[0xB8]=1;
+        const int scroll=first ? 0 : int(buttons[4]!=0)-int(buttons[3]!=0);
+        if (moved || scroll || (keys&(N::Click|N::Secondary))) manager[0xB8]=1;
         else if (keys&(N::Up|N::Down|N::Left|N::Right)) manager[0xB8]=0;
         const ghost::front::Viewport v(width,height);
-        return nav.input(page,keys,GetTickCount(),(x-v.offset)/v.sx,y/v.sy,moved,wheel);
+        return nav.input(page,keys,GetTickCount(),(x-v.offset)/v.sx,y/v.sy,moved,scroll);
     }
 } frontInput;
 
@@ -992,6 +1014,7 @@ void __fastcall titleDraw(BYTE* manager,void*)
 
 void __fastcall pauseProcess(BYTE* manager,void*)
 {
+    if (manager[0x5C]) wheel.cancel();
     // Open the frontend for a finished race list like the load request
     // below, then move from GTA's pause screen to the GhostRun page.
     if (lobbyPending && !manager[0x5C] && !manager[0x32])
@@ -1110,8 +1133,16 @@ void __fastcall pauseProcess(BYTE* manager,void*)
     {
         overlay.remoteOpacity=pauseMenu.opacity;
         wchar_t path[MAX_PATH]{};
-        pauseMenu.opacitySaveFailed=!lan::RoomFiles::beside(moduleHandle,L"GhostRunSA.ini",path) ||
+        pauseMenu.displaySaveFailed=!lan::RoomFiles::beside(moduleHandle,L"GhostRunSA.ini",path) ||
             !pauseMenu.opacity.save(path);
+    }
+    for (int i=0;i<HudStyle::Count;++i)
+    {
+        if (pauseMenu.style.values[i]==overlay.style.values[i]) continue;
+        overlay.style.values[i]=pauseMenu.style.values[i];
+        wchar_t path[MAX_PATH]{};
+        pauseMenu.displaySaveFailed=!lan::RoomFiles::beside(moduleHandle,L"GhostRunSA.ini",path) ||
+            !pauseMenu.style.save(i,path);
     }
     // Paused GTA skips Render2dStuff. Run networking and setup here with
     // no world sample, model capture or rendering inside CGame::Process.

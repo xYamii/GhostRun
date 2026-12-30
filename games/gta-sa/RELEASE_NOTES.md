@@ -1,4 +1,4 @@
-# GhostRunSA 0.0.17-alfa | Trucking levels and ghost opacity
+# GhostRunSA 0.0.17-alfa | Trucking, ghost colours, HUD settings and gestures
 
 **Protocol 37 | GTA San Andreas 1.0 US | Win32**
 
@@ -22,6 +22,13 @@ packs. You can keep the packs and INI files from 0.0.16-alfa.
 
 - **Esc > GhostRun > Ghost and display > Ghost opacity** adjusts other
   runners and their name tags in 10% steps. At 0% the radar arrows remain.
+- In the same menu, adjust the size, opacity, background and corner of the
+  live clock and standings. The settings persist in `GhostRunSA.ini`.
+- Each runner's ghost and name tag match their arrow on the radar and
+  full map. Arrows keep updating while the pause map is open.
+- On foot in free roam or after finishing, hold **F7** and select a gesture
+  with the mouse or Left / Right. Release F7 to play it. Backspace cancels.
+  All six gestures use the game's own animations.
 - **Stop race** keeps the menu open. Numeric goals wrap from the maximum
   to 1 with Right and from 1 to the maximum with Left.
 - The clock, splits, gaps and results show hours starting at 1:00:00.000.

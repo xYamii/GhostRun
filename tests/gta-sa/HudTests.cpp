@@ -62,6 +62,24 @@ static void testPlayerSettings()
     assert(WritePrivateProfileStringW(L"Display",L"GhostOpacity",L"101",path));
     loaded.load(path);
     assert(loaded.percent==100);
+    HudStyle style;
+    style.load(path);
+    style.change(HudStyle::Size,1);
+    style.change(HudStyle::Opacity,-1);
+    style.change(HudStyle::Background,1);
+    style.change(HudStyle::Corner,-1);
+    for (int i=0;i<HudStyle::Count;++i) assert(style.save(i,path));
+    HudStyle restored;
+    restored.load(path);
+    assert(restored.values[HudStyle::Size]==110 && restored.values[HudStyle::Corner]==3);
+    assert(restored.color(0xDB0D1621)==0x000D1621 && restored.color(0xFFFFFFFF)==0xE5FFFFFF);
+    auto layout=restored.layout(640,480,400,200);
+    assert(layout.x==16 && layout.y==245);
+    layout=restored.layout(640,480,800,400);
+    assert(layout.scale<=.76f && layout.y>=15);
+    assert(WritePrivateProfileStringW(L"Display",L"HudSize",L"900",path));
+    restored.load(path);
+    assert(restored.values[HudStyle::Size]==100);
     t.row=1;
     t.activate(1);
     type("relay.example.org:65536");
@@ -474,6 +492,12 @@ static void testPauseMenu()
     assert(p.opacity.percent==60 && p.opacity.scale(0xD552F5DE)==0x7F52F5DE);
     build();
     assert(strstr(p.label(3),"60%"));
+    assert(p.rows()==9);
+    for (int i=4;i<=7;++i)
+        assert(front::Page(p.form,&p).rows[i].arrows && !choose(i,1));
+    build();
+    assert(strstr(p.label(4),"110%") && strstr(p.label(5),"20%") && strstr(p.label(6),"0%"));
+    assert(strstr(p.label(7),"Top right"));
     assert(!p.back());
     c.racing=true;
     build();
@@ -953,6 +977,31 @@ int main()
         if (height==1) ++ink;
     };
     static Hud hud;
+    GestureWheel wheel;
+    assert(wheel.update(true,true,0,0,0)<0 && wheel.open && wheel.choice<0);
+    for (int i=0;i<GestureWheel::count;++i)
+    {
+        const float a=i*GestureWheel::step;
+        wheel.update(true,true,0,100*std::sin(a),-100*std::cos(a));
+        assert(wheel.choice==i);
+        unsigned spansDrawn{},highlight{};
+        hud.drawWheel(wheel,[&](int x,int y,int width,int height,DWORD) {
+            assert(x>=-180 && x+width<=180 && y>=-180 && y+height<=210);
+            ++spansDrawn;
+        },[&](float,float,float,float,float,float,float,float,DWORD color) {
+            if (color==0xFF76F1D9) ++highlight;
+        });
+        assert(spansDrawn>100 && highlight==16);
+        assert(wheel.update(true,false,0,0,0)==i && !wheel.open);
+        assert(wheel.update(true,false,0,0,0)<0);
+    }
+    wheel.update(true,true,-1,0,0);
+    assert(wheel.choice==GestureWheel::count-1);
+    wheel.update(true,true,1,0,0);
+    assert(wheel.choice==0);
+    assert(wheel.update(false,true,0,0,0)<0 && !wheel.open);
+    assert(wheel.update(true,true,1,0,0)<0 && !wheel.open);
+    assert(wheel.update(true,false,0,0,0)<0);
     for (int digit=-1;digit<=3;++digit)
     {
         int left=1920,rightEdge=0,top=1080,low=0,drawn=0;

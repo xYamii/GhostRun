@@ -139,6 +139,7 @@ class Live : private RoomFiles
     bool loadingWeapons{};
     // The viewer's own door into the current interior (see doorOf).
     WORD viewerDoor{};
+    BYTE viewerArea{};
     // Connecting dropped a custom save. Block a checkpoint-free ready until the
     // user reapplies a segment or toggles the connection again.
     bool dropped{},pauseVote{};
@@ -202,6 +203,7 @@ class Live : private RoomFiles
     void toggle(HMODULE self,std::shared_ptr<ConfigJob> listed={})
     {
         lobbyName[0]=0;
+        markers={};
         placement={};
         retryCourse=-1;
         retryRound=0;
@@ -1860,7 +1862,11 @@ public:
             }
             if (!paused) cache.beginLiveFrame();
             // Native replay frames keep the last live door, like the last live pose.
-            if (!native) viewerDoor=viewer.area ? doorOf(entity) : 0;
+            if (!native)
+            {
+                viewerArea=viewer.area;
+                viewerDoor=viewer.area ? doorOf(entity) : 0;
+            }
             // Opening pause still withdraws a gameplay vote. A guest who
             // explicitly clicks Ready here can accept a fresh load, just
             // like a title-screen guest. Never count pause as a loaded world.
@@ -1934,15 +1940,23 @@ public:
             }
             if (haveState) mirror.frame(now,outgoing);
             int online=1;
-            if (!paused) { markers.count=0; markers.updated=now; }
+            markers.count=0;
+            markers.updated=now;
             for (int i=0;i<capacity;++i)
             {
                 auto& peer=net.tracks[i];
                 if (!peer.active(now)) continue;
                 ++online;
-                if (paused || screen==Screen::Fade || peer.current.presence!=Presence::World || peer.current.signal==RunSignal::Retrying) continue;
+                if (screen==Screen::Fade || peer.current.presence!=Presence::World || peer.current.signal==RunSignal::Retrying) continue;
+                // Pause has no local world sample. Keep the full map live from
+                // network poses without reading the player's ped or models.
+                if (paused)
+                {
+                    if (!peer.current.actor.area || sameRoom(viewerArea,viewerDoor,peer.current.actor.area,peer.current.door))
+                        markers.add(peer.pose(now),i);
+                    continue;
+                }
                 if (!sameRoom(viewer.area,viewerDoor,peer.current.actor.area,peer.current.door)) continue;
-                // Keep arrows independent of the overlay, but hide them in native replays.
                 if (!native) markers.add(peer.pose(now),i);
                 if (!overlay.remoteOpacity.percent) continue;
                 if (!bounded(peer.current.actor.position+viewer.position*-1,drawRange)) continue;
@@ -1952,11 +1966,11 @@ public:
                 {
                     auto car=peer.pose(now,true);
                     prepare(car,peer,now,native);
-                    overlay.draw(device,replay,now,viewer,&car,false,cache,nullptr,-1);
+                    overlay.draw(device,replay,now,viewer,&car,false,cache,nullptr,-(i+1));
                 }
                 auto actor=peer.pose(now);
                 prepare(actor,peer,now,native);
-                overlay.draw(device,replay,now,viewer,&actor,false,cache,nullptr,hud ? i+1 : -1);
+                overlay.draw(device,replay,now,viewer,&actor,false,cache,nullptr,hud ? i+1 : -(i+1));
             }
             char label[16]{};
             runnerLabel(shown,net.slot,label);

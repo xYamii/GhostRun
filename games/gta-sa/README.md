@@ -195,6 +195,12 @@ keeps the usual translucent look. At 0% only the radar arrows remain.
 Your replay and the shared reference keep their original opacity. The
 setting is saved locally as `GhostOpacity` under `[Display]` in `GhostRunSA.ini`.
 
+The same menu controls the live clock, details and standings. Set **HUD size**
+from 80% to 200%, **HUD opacity** from 20% to 100%, **Background** from
+0% to 100% and **HUD position** to any corner. GhostRun fits the panel to
+the screen and saves your choices locally. Menus, countdown and results
+keep their own layout.
+
 The race clock, splits and results switch from minutes to hours at
 1:00:00.000. For example, 61 minutes appears as 1:01:00.000.
 
@@ -223,12 +229,17 @@ GTA keeps its native F3 replay control.
 | --- | --- |
 | Esc | Open GTA's pause menu, or go back one page |
 | F6 | Open or close the quick menu, or close the results table |
+| Hold F7 | Choose a gesture with the mouse or Left / Right. Release F7 to play or press Backspace to cancel |
 | Up / Down | Select a row |
 | Enter | Choose the selected row |
 | Left / Right | Change a value. Hold Shift for larger steps |
 | Backspace | Go back in the F6 menu |
 | F9 | Ready or unready during gameplay |
 | F10 | Start solo, or start a multiplayer countdown when all runners are ready |
+
+The six gestures use built-in GTA animations. Try them on foot in free roam
+or after your finish, once the game gives you control outside a mission.
+The wheel closes during a load, a countdown or a native replay.
 
 Pausing before GO withdraws a gameplay vote. Once the segment has synced,
 guests can select **Esc > GhostRun > Ready** without returning to free roam.
@@ -270,6 +281,8 @@ radar and the pause-menu map, pointing where they face, one colour per
 slot (P1 yellow, P2 blue, P3 red, P4 green, P5 purple, P6 orange, P7
 cyan, P8 pink). Players beyond the radar's range sit on its edge. Turning
 off the GhostRun HUD leaves the player arrows visible on GTA's radar and map.
+The full map keeps receiving positions while open. Each player's model and
+name tag use the same colour as their arrow.
 
 Shops and restaurants that share one interior (every Burger Shot, every
 24/7 of a kind) keep their runners apart: each runner also sends the

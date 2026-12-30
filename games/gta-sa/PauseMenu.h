@@ -30,9 +30,10 @@ struct PauseMenu
     Page page=Closed;
     int row{},count{},returnRow{};
     MainMenu actions;
-    enum Link { CreateLobby=MainMenu::itemCount, BrowseLobbies, ShowRoom, ShowPlayers, ShowOptions, ShowProfile, Opacity };
+    enum Link { CreateLobby=MainMenu::itemCount, BrowseLobbies, ShowRoom, ShowPlayers, ShowOptions, ShowProfile, Opacity, Style };
     GhostOpacity opacity;
-    bool opacitySaveFailed{};
+    HudStyle style;
+    bool displaySaveFailed{};
     int items[8]{};
     TitleMenu form;
     char lines[8][80]{},hint[96]{};
@@ -157,8 +158,16 @@ struct PauseMenu
                 char level[40]{};
                 sprintf_s(level,"Ghost opacity   %u%%",opacity.percent);
                 add(Opacity,level);
-                prompt=opacitySaveFailed ? "Opacity changed for this session. Cannot save GhostRunSA.ini." :
-                    row==count-1 ? "Left / right changes other runners' opacity. Radar arrows stay visible." :
+                for (int i=0;i<HudStyle::Count;++i)
+                {
+                    if (i==HudStyle::Corner)
+                        sprintf_s(level,"%s   %s",HudStyle::labels[i],HudStyle::corners[style.values[i]]);
+                    else sprintf_s(level,"%s   %d%%",HudStyle::labels[i],style.values[i]);
+                    add(Style+i,level);
+                }
+                prompt=displaySaveFailed ? "Changed for this session. Cannot save GhostRunSA.ini." :
+                    row>=0 && row<count && items[row]==Opacity ? "Left / right changes other runners' opacity. Radar arrows stay visible." :
+                    row>=0 && row<count && items[row]>=Style ? "Left / right adjusts the race clock and standings." :
                     "Press F6 in game to record or play a ghost.";
             }
             else if (page==Room)
@@ -294,6 +303,7 @@ struct PauseMenu
         }
         const auto item=items[i];
         if (item==Opacity) { opacity.change(direction); return 0; }
+        if (item>=Style && item<Style+HudStyle::Count) { style.change(item-Style,direction); return 0; }
         if (direction && item!=MainMenu::Role && item!=MainMenu::Hud && item!=MainMenu::Details) return 0;
         if (page==Home) returnRow=i;
         if (item==CreateLobby || item==BrowseLobbies)

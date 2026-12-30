@@ -40,6 +40,12 @@ Name=Player
 [Display]
 ; Percentage of normal opacity for other runners, in steps of 10.
 GhostOpacity=100
+; HUD size 80-200, opacity 20-100, background 0-100. Steps of 10.
+HudSize=100
+HudOpacity=100
+HudBackground=100
+; 0 top left, 1 top right, 2 bottom right, 3 bottom left.
+HudCorner=0
 
 [Host]
 ; For Internet browsing set the same updated relay on every PC.
@@ -224,6 +230,10 @@ Alternative race setup during gameplay
 
 During a race
 Use Esc > GhostRun > Ghost and display > Ghost opacity to dim other runners.
+The same menu adjusts HUD size, opacity, background and screen corner.
+Ghost colours match the arrows on the radar and full map.
+On foot outside missions after your finish, hold F7, choose a gesture
+with the mouse or Left / Right and release F7. Backspace cancels.
 Reset race reloads the same segment for all runners. Stop race releases
 controls for free roam and keeps the menu open. After a race finishes,
 the host can choose a new segment immediately. After a failed mission,

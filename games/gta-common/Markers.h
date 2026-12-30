@@ -4,7 +4,7 @@
 namespace ghost::radar
 {
 constexpr int capacity=8;
-// One colour per slot, also used for nothing else yet: P1 to P8.
+// One colour per slot, P1 to P8.
 constexpr DWORD colors[capacity]={
     0xFFFFD24A, 0xFF4AB8FF, 0xFFFF6B6B, 0xFF7CF28A,
     0xFFC58BFF, 0xFFFF9F43, 0xFF4AF2E5, 0xFFFF7FD0,

@@ -7,6 +7,7 @@
 #include "Menu.h"
 #include "TitleMenu.h"
 #include "core/ui/Hud.h"
+#include "Gestures.h"
 
 namespace ghost
 {
@@ -36,6 +37,38 @@ struct MenuView
 class Hud : public SharedHud
 {
 public:
+    template<class Rect,class Quad>
+    void drawWheel(const GestureWheel& wheel,Rect rect,Quad quad)
+    {
+        if (!wheel.open || !normal.init(14) || !clock.init(17)) return;
+        auto arc=[&](float start,float end,float inner,float outer,DWORD color,int slices) {
+            for (int j=0;j<slices;++j)
+            {
+                const float a=start+(end-start)*j/slices,b=start+(end-start)*(j+1)/slices;
+                const float x=std::sin(a),y=-std::cos(a),u=std::sin(b),v=-std::cos(b);
+                quad(inner*x,inner*y,outer*x,outer*y,outer*u,outer*v,inner*u,inner*v,color);
+            }
+        };
+        auto label=[&](Font& font,int x,int y,const char* text,DWORD color) {
+            font.draw(x-font.width(text)/2,y,text,color,rect);
+        };
+        const auto step=GestureWheel::step;
+        for (int i=0;i<GestureWheel::count;++i)
+        {
+            const float a=i*step,left=a-step*.48f,right=a+step*.48f;
+            const bool chosen=wheel.choice==i;
+            arc(left,right,76,chosen ? 172.f : 165.f,chosen ? mint : 0xED102331,16);
+            arc(left,right,76,79,chosen ? white : 0xFF376374,16);
+            label(clock,int(121*std::sin(a)),int(-121*std::cos(a)),gestures[i].label,chosen ? 0xFF0D1621 : white);
+        }
+        arc(0,step*GestureWheel::count,0,71,0xF40D1621,64);
+        label(normal,0,-20,"GESTURES",mint);
+        label(clock,0,0,wheel.choice<0 ? "Select" : "Release F7",white);
+        label(normal,0,21,"Backspace  Cancel",muted);
+        rect(-107,181,214,24,0xED102331);
+        label(normal,0,193,"Mouse   /   Left and right arrows",white);
+    }
+
     template<class Rect>
     void drawNewGame(int width,int height,const Segment& plan,int step,Rect rect)
     {
@@ -416,7 +449,7 @@ public:
         }
         if (board && board->count && width<318) width=318;
         const int height=10+count*21;
-        rect(16,15,width,height,0xDB0D1621);
+        rect(16,15,width,height,HudStyle::panelFill);
         rect(16,15,2,height,mint);
         for (int i=0;i<count;++i)
         {
@@ -459,7 +492,7 @@ public:
                 for (int n=int(strlen(name));n>1 && 27+normal.width(whos[i])>sx-10;--n)
                     sprintf_s(whos[i],"%.*s..  %u/%u",n-1,name,done(i),total);
             }
-            rect(16,top,w,28+20*board->count+(board->early ? 21 : 0),0xDB0D1621);
+            rect(16,top,w,28+20*board->count+(board->early ? 21 : 0),HudStyle::panelFill);
             normal.draw(27,top+12,"Runner",muted,rect);
             if (heading) normal.draw(sx,top+12,heading,muted,rect);
             normal.draw(tx,top+12,board->route.school ? "Challenge" : board->route.activity ? "Activity" : "Mission",muted,rect);

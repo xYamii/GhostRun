@@ -54,6 +54,32 @@ struct TestWeapons
     }
 };
 
+static void testGestureGuards()
+{
+    Sample player{};
+    auto& mission=*reinterpret_cast<int*>(0xA49960+4*409);
+    auto& fade=*reinterpret_cast<float*>(0xB6FC24);
+    auto& controls=*reinterpret_cast<WORD*>(0xB73566);
+    assert(!freeToGesture(player));
+    player.health=100;
+    assert(freeToGesture(player));
+    player.riding=true;
+    assert(!freeToGesture(player));
+    player.riding=false;
+    mission=1;
+    assert(!freeToGesture(player));
+    mission=0;
+    fade=1;
+    assert(!freeToGesture(player));
+    fade=0;
+    controls=1;
+    assert(!freeToGesture(player));
+    controls=0;
+    assert(freeToGesture(player));
+    // The test process has no GTA animation manager.
+    assert(!playGesture(0,-1) && !playGesture(0,0) && !playGesture(0,GestureWheel::count));
+}
+
 static void testChallenges()
 {
     auto* script=reinterpret_cast<BYTE*>(0xA8B430);
@@ -779,6 +805,17 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     hostGame.frame<TestWeapons,TestClipboard>(nullptr,t,0,viewer,ped,overlay,replay,false);
     const auto& markers=hostGame.radarMarkers();
     assert(markers.updated==t && markers.count==1 && markers.items[0].color==radar::colors[1]);
+    overlay.remoteOpacity.percent=0;
+    for (int i=0;i<15;++i)
+    {
+        t+=50;
+        step(guestGame,t,0);
+        hostGame.frame<TestWeapons,TestClipboard>(nullptr,t,0,{},0,overlay,replay,false,lan::Live::Screen::Paused);
+    }
+    assert(markers.updated==t && markers.count==1 && markers.items[0].color==Overlay::runnerColor(-2));
+    for (int i=0;i<8;++i)
+        assert(Overlay::runnerColor(i+1)==radar::colors[i] && Overlay::runnerColor(-i-1)==radar::colors[i]);
+    overlay.remoteOpacity.percent=100;
     hostGame.frame<TestWeapons,TestClipboard>(nullptr,t,0,viewer,0,overlay,replay,false);
     assert(!markers.count); // GTA's own replay has no live player.
     step(hostGame,t,f8);
@@ -2223,6 +2260,7 @@ int main()
         puts("Build GridTests with /link /BASE:0x400000 /DYNAMICBASE:NO");
         return 1;
     }
+    testGestureGuards();
     testActivityReads();
     testSchools();
     testChallenges();
