@@ -9,7 +9,7 @@
 namespace ghost::lan
 {
 constexpr int maxBones=42;
-constexpr BYTE protocol=36;
+constexpr BYTE protocol=37;
 
 // FNV-1a identifies accidental setup differences. The local SHA-256 checks
 // still authenticate each checkpoint against the compiled catalogue.

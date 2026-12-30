@@ -1,3 +1,31 @@
+# GhostRunSA 0.0.17-alfa | Trucking levels and ghost opacity
+
+**Protocol 37 | GTA San Andreas 1.0 US | Win32**
+
+Update `GhostRunSA.asi` on every PC. The full ZIP includes all three save
+packs. You can keep the packs and INI files from 0.0.16-alfa.
+
+## Routes
+
+- Choose **Trucking** with the RaceStarts save. **First level** selects
+  level 1 through 8. **Goal** selects how many consecutive deliveries to
+  run. Exit the truck after each successful delivery to return to the
+  marker while another split remains. Reloading slot 8 resumes the current
+  level and keeps the clock running.
+- **Unique Stunts** shows discoveries and landings separately. GhostRun
+  also reads the individual jump flags to catch a delayed stat update.
+  The full route still requires 69 landings and all 70 discoveries.
+- The BMX and NRG-500 practice starts reset the follow camera after loading
+  and clear mouse movement left over from the menu.
+
+## Controls and timing
+
+- **Esc > GhostRun > Ghost and display > Ghost opacity** adjusts other
+  runners and their name tags in 10% steps. At 0% the radar arrows remain.
+- **Stop race** keeps the menu open. Numeric goals wrap from the maximum
+  to 1 with Right and from 1 to the maximum with Left.
+- The clock, splits, gaps and results show hours starting at 1:00:00.000.
+
 # GhostRunSA 0.0.16-alfa | Race retries, live progress and courier starts
 
 **Protocol 36 | GTA San Andreas 1.0 US | Win32**

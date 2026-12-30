@@ -144,6 +144,40 @@ inline bool collectible(BYTE id,int& count)
     return count>=0 && count<=goals[id].maximum;
 }
 
+// CStuntJumpManager::Update marks a jump at takeoff (+0x41) and a
+// successful landing later (+0x40). Accept only a complete vanilla pool.
+inline bool stuntFlags(int& found,int& done)
+{
+    struct Pool { uintptr_t objects,flags; int capacity; };
+    struct Jump { BYTE data[0x40],done,found,pad[2]; };
+    static_assert(sizeof(Jump)==0x44);
+    uintptr_t address{};
+    Pool pool{};
+    BYTE flags[256]{};
+    Jump jumps[256];
+    if (!readAt(0xA9A888,0,address) || !readAt(address,0,pool) ||
+        pool.capacity<70 || pool.capacity>256) return false;
+    SIZE_T bytes{};
+    if (!ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<void*>(pool.flags),flags,pool.capacity,&bytes) ||
+        bytes!=SIZE_T(pool.capacity) ||
+        !ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<void*>(pool.objects),jumps,
+            sizeof(Jump)*pool.capacity,&bytes) || bytes!=sizeof(Jump)*pool.capacity) return false;
+    int total=0,discovered=0,landed=0;
+    for (int i=0;i<pool.capacity;++i)
+    {
+        if (flags[i]&0x80) continue;
+        const auto& jump=jumps[i];
+        if (jump.found>1 || jump.done>jump.found) return false;
+        ++total;
+        discovered+=jump.found;
+        landed+=jump.done;
+    }
+    if (total!=70) return false;
+    found=discovered;
+    done=landed;
+    return true;
+}
+
 // Use the main.scm completion globals (LiveSplit-ASL GTASA). The last
 // level can start long before success, and the script can exit between polls.
 inline bool observeGoal(BYTE activity,Observation& out)
@@ -168,7 +202,16 @@ inline bool observeGoal(BYTE activity,Observation& out)
         // Steps 1-69 are landings. Step 70 requires discovering every
         // jump, even if the remaining one was attempted before landing 69.
         int found{},done{};
-        if (!activityStat(144,found) || !activityStat(145,done) || found>70 || done>found) return false;
+        const bool stats=activityStat(144,found) && activityStat(145,done) && found<=70 && done<=found;
+        int discovered{},landed{};
+        if (stuntFlags(discovered,landed))
+        {
+            found=stats ? (std::max)(found,discovered) : discovered;
+            done=stats ? (std::max)(done,landed) : landed;
+        }
+        else if (!stats) return false;
+        out.sub=SubProgress::checked(found,70);
+        out.active=true;
         out.value=done>=69 && found==70 ? 70 : done;
         return true;
     }
@@ -455,6 +498,7 @@ struct Board : Standings<Route,maxProgress>
         const auto& p=row.progress;
         if (row.offline || !p.active || p.completed>=route.count || !sub[row.slot&7].total) return nullptr;
         if (courier(route.activity)) return "Drops";
+        if (route.activity==UniqueStunts && route.count==70) return "Found";
         if (route.activity==Paramedic) return "Saved";
         if (route.activity==Firefighter) return "Fires";
         if (route.activity==Vigilante) return "Targets";
@@ -578,7 +622,7 @@ class MissionTracker
     {
         if (side.completed>=route.count || side.manual) return;
         const auto activity=route.activity;
-        if (!baseline) initial=obs.value;
+        if (!baseline) initial=obs.value-(activity==Trucking ? side.completed : 0);
         if (activity==Challenges) { updateChallenge(route,obs,elapsed); return; }
         // A fresh run always starts at zero. The first sample can already
         // include progress after a skip or a delayed frame.

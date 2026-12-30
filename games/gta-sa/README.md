@@ -152,7 +152,7 @@ The following steps cover the built-in checkpoints and personal slots.
 - **Reset race** reloads the same segment for the current runners and
   starts another countdown. Guests do not need to vote again.
 - **Stop race** cancels a start or ends a race and releases everyone to
-  free roam. The room stays open and the selected segment stays available.
+  free roam. Your menu stays open and the selected segment stays available.
 - When the race finishes, **Segment setup** unlocks automatically. The
   last results remain available. Choose the next segment and share it.
 - After a failed mission, load the same slot 8 to retry. GhostRun checks
@@ -161,7 +161,7 @@ The following steps cover the built-in checkpoints and personal slots.
 
 ## Quick start
 
-1. Use the same **Protocol 36** build on every PC. Close GTA, extract the
+1. Use the same **Protocol 37** build on every PC. Close GTA, extract the
    ZIP and follow `INSTALL.txt`. You need an ASI loader. The release ZIP includes
    `V1.grpack` with 85 story starts and four school saves, `SideMissions.grpack` with 13 optional missions and
    `RaceStarts.grpack` with seven practice starts.
@@ -189,7 +189,14 @@ The first page shows the race controls for your role. Hosts can start,
 reset or stop a race. Guests can ready up once synced and review the
 segment. Select **Players** for the full roster. **Lobby options** has
 role, private invitations and Leave lobby. **Ghost and display** has
-replay export, HUD and Details.
+replay export, HUD, Details and **Ghost opacity**. Press Left or Right to
+adjust other runners and their name tags in 10% steps. The default 100%
+keeps the usual translucent look. At 0% only the radar arrows remain.
+Your replay and the shared reference keep their original opacity. The
+setting is saved locally as `GhostOpacity` under `[Display]` in `GhostRunSA.ini`.
+
+The race clock, splits and results switch from minutes to hours at
+1:00:00.000. For example, 61 minutes appears as 1:01:00.000.
 
 ### Finding a mission
 
@@ -350,7 +357,7 @@ roster, shown on the standings, status line and ghost tags. A name a
 player sets in GhostRunSA.ini takes priority. Without either, players
 show as P1 to P8.
 
-1. Install the same **protocol 36** GhostRunSA.asi on every PC. Older
+1. Install the same **protocol 37** GhostRunSA.asi on every PC. Older
    builds will not appear in the room. Existing room INIs still work.
    The generator prints a fresh folder inside rooms. Keep the host
    folder private. Copy its GhostRunLAN.ini beside the host ASI.
@@ -576,12 +583,19 @@ own starting positions. To browse packs manually, press Left from V1.
   For 8-Track and Dirt Track, it raises driving or motorcycle skill
   to 20% if needed. The LV stadium weekday selects Dirt Track or Kickstart.
   These adjustments apply in memory to this practice start only.
+- With **RaceStarts / Trucking**, select **First level** (1 to 8).
+  **Goal** sets the number of consecutive deliveries. Level 8 is the last one.
+  For instance, start at 6 with a goal of 3 to run levels 6, 7 and 8.
+  During a race, step out of the truck after each successful delivery
+  to return to the marker for the next one. The final split ends the run.
+  Loading slot 8 during a race restores the current level.
 - **Chiliad Challenge** starts near the summit bike with full
   cycling skill and no downhill wins.
 - **BMX Challenge** starts beside the Glen Park skate park BMX with
   full cycling skill.
 - **NRG-500 Challenge** starts by the motorcycle at the Easter Basin
-  dry dock with full motorcycle skill.
+  dry dock with full motorcycle skill. Both BMX and NRG-500 reset the
+  follow camera when the practice save becomes playable.
 
 For the three bike entries, select **Route > Challenges** and set **Goal**.
 Use **Chiliad (custom)**
@@ -653,7 +667,8 @@ clears readiness and requires a fresh sync before starting.
 In a solo or multiplayer lobby, open **Segment setup** and choose a **Route**.
 The host can change **Goal** with the arrows before choosing **Share route**.
 Hold **Shift** to change the goal by 10. The minimum is 1 and each route
-defaults to its full target below. **Reset** keeps your chosen goal.
+defaults to its full target below. Right at the maximum takes you to 1.
+Left at 1 returns to the maximum. **Reset** keeps your chosen goal.
 **Start** stays on **New Game**. No pack, replay or slot 8 is required.
 The host can stay in **Host only** mode while the runners play.
 
@@ -679,8 +694,8 @@ A shorter collectibles goal counts any mix of the four sets. Shorter
 Unique Stunts goals count successful landings alone, including a custom
 goal of 69. Select **69 completed, 70 found** for the full category.
 
-On the full route, at 69 completed jumps the HUD shows **Find last jump** if one is still
-undiscovered. Discovering it finishes the route even if the landing fails.
+On the full route the HUD shows **Landed** out of 69 and **Found** out of 70.
+After 69 landings, discovering the last jump finishes the route even if the landing fails.
 If you discovered all 70 first, your 69th successful landing finishes the run.
 
 ### Save-based activities
@@ -751,7 +766,7 @@ in-game testing.
 
 ### Bike challenges
 
-Use the same protocol 36 build on all PCs. In **Segment setup**, choose
+Use the same protocol 37 build on all PCs. In **Segment setup**, choose
 **Route > Challenges** and set **Goal**. Challenges require a save. Use
 the [RaceStarts practice pack](#racestarts-practice-pack) or pick a save
 near the bike with the area unlocked, then share the segment.

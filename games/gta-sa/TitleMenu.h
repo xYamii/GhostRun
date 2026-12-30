@@ -201,7 +201,7 @@ struct TitleMenu
             --i;
         }
         if (editor.draft.newGame() && i>=(editor.draft.bigSmoke() ? 4 : 3)) return 7;
-        if (editor.draft.activity && i>=2) ++i;
+        if (editor.draft.activity && !editor.truckLevels() && i>=2) ++i;
         return i==4 ? 8 : i==5 ? 7 : i;
     }
     bool searchable(int field) const
@@ -217,7 +217,7 @@ struct TitleMenu
         if (page==Players) return players+1;
         if (page==Room) return roomItems()+1;
         if (page==Setup) return 6+int(host)-int(editor.draft.activity!=0)-int(editor.draft.newGame())+
-            int(editor.draft.customChiliad());
+            int(editor.draft.customChiliad() || editor.truckLevels());
         if (page==Advanced) return 2+int(!editor.draft.activity)+int(allowGhost);
         if (page==Picker) return picker.rows();
         if (page==MoreWeapons) return int(std::size(loadoutSlots))-firstSlots+1;
@@ -229,7 +229,7 @@ struct TitleMenu
     {
         if (page==Room && !busy) return rows()-2;
         if (page==Home) return 2;
-        if (page==Setup) return editor.draft.activity && !editor.draft.customChiliad() ? 3 : 4;
+        if (page==Setup) return editor.draft.activity && !editor.draft.customChiliad() && !editor.truckLevels() ? 3 : 4;
         if (page==Picker) return 1;
         return 0;
     }
@@ -308,6 +308,8 @@ struct TitleMenu
         if (field==8) return editor.draft.activity ? "Adjust health, armour and weapons." : "Edit split order, health, armour and weapons.";
         if (field==3 && editor.draft.activity==RaceWin) return "Select Goal to search by name or number.";
         if (field==3 && editor.tournament()) return "Press Enter to build the race list.";
+        if (editor.truckLevels() && field==2) return "Choose the first Trucking level. Level 8 is the last delivery.";
+        if (editor.truckLevels() && field==3) return "Exit the truck after a delivery to return for the next one.";
         if (field==2 || (field==3 && !editor.draft.activity))
             return editor.skipped(field-1) ? "Custom splits control this field. Use More settings to reset the order." :
                 "Press Enter to search by mission name or number.";
@@ -515,6 +517,7 @@ struct TitleMenu
             else
             {
                 char goal[48]{};
+                if (editor.truckLevels()) sprintf_s(line[2],"First level   %u",1u+d.settings.truckOffset);
                 d.goalLabel(goal);
                 sprintf_s(line[3],"Goal   %s",goal);
                 if (d.customChiliad())

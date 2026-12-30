@@ -176,7 +176,7 @@ public:
         case Start: out=CmdStart; break;
         case Finish: out=CmdFinish; break;
         case Reset: out=CmdReset; break;
-        case Stop: out=CmdStop; break;
+        case Stop: out=CmdStop; done=false; break;
         case Results: out=CmdResults; break;
         case Record: out=CmdRecord; break;
         case Play: out=CmdPlay; break;

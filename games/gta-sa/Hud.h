@@ -274,6 +274,13 @@ public:
                 label(row,menu.draft.activityName(),white,84);
                 continue;
             }
+            if (i==1 && menu.truckLevels())
+            {
+                char level[24]{};
+                sprintf_s(level,"Level %u",1u+menu.draft.settings.truckOffset);
+                label(row,level,white,84);
+                continue;
+            }
             if (i==1 && menu.draft.source && menu.draft.order.count)
             {
                 label(row,"From selected save",white,84);
@@ -386,10 +393,10 @@ public:
         if (online) add(normal,network,"F6 MENU",mint);
         if (active || (!online && replay.duration()))
         {
-            const auto t=replay.elapsed(now);
-            sprintf_s(take,"%s   %02lu:%02lu.%03lu",replay.mode==Replay::Recording ?
-                "REC" : replay.mode==Replay::Playing ? "PLAY" : "LAST TAKE",
-                t/60000,t/1000%60,t%1000);
+            char time[16]{};
+            formatTime(replay.elapsed(now),time);
+            sprintf_s(take,"%s   %s",replay.mode==Replay::Recording ?
+                "REC" : replay.mode==Replay::Playing ? "PLAY" : "LAST TAKE",time);
             add(online ? normal : clock,take,online ? "" : "F6 MENU",mint);
         }
         if (!count) add(normal,"GHOSTRUN","ESC   /   F6 MENU",mint);
@@ -476,34 +483,26 @@ public:
                 const auto& p=row.progress;
                 const int y=top+33+20*i;
                 const DWORD ink=row.offline ? muted : row.slot==board->local ? mint : white;
-                char task[96]{}, split[32]{};
+                char task[96]{}, split[16]{};
                 const char* who=whos[i];
                 if (row.progress.dnf) strcpy_s(task,"DNF");
                 else if (row.offline) strcpy_s(task,"Offline");
                 else if (p.manual) strcpy_s(task,"Manual finish");
                 else if (p.completed==board->route.count)
                     strcpy_s(task,board->route.autoFinish ? "Finished" : "Finish now in F6");
-                else if (board->route.activity==UniqueStunts && p.completed==69)
-                    strcpy_s(task,"Find last jump");
+                else if (board->route.activity==UniqueStunts && board->route.count==70)
+                    sprintf_s(task,"Landed %u/69",unsigned(p.completed));
                 else sprintf_s(task,"%s%s",p.active ? "" : "Next: ",board->task(row));
                 const BYTE seat=row.slot&7;
                 if (listed && list->done[seat])
-                {
-                    const DWORD t=list->time[seat];
-                    sprintf_s(split,"%02lu:%02lu.%03lu",t/60000,t/1000%60,t%1000);
-                }
+                    formatTime(list->time[seat],split);
                 else if (!listed && (p.completed || p.manual))
-                    sprintf_s(split,"%02lu:%02lu.%03lu",p.split/60000,p.split/1000%60,p.split%1000);
+                    formatTime(p.split,split);
                 else strcpy_s(split,"--:--.---");
                 const LONG rowGap=listed ? (list->done[seat] ? lead(i) : 0) : row.gap;
                 const int edge=16+w-10-normal.width(split);
                 char gap[16]{};
-                if (rowGap>0)
-                {
-                    const DWORD g=DWORD(rowGap);
-                    if (g<60000) sprintf_s(gap,"+%lu.%03lu",g/1000,g%1000);
-                    else sprintf_s(gap,"+%lu:%02lu.%lu",g/60000,g/1000%60,g%1000/100);
-                }
+                if (rowGap>0) formatGap(DWORD(rowGap),gap);
                 const int gapX=edge-(gap[0] ? normal.width(gap)+8 : 0);
                 while (normal.width(task)>gapX-tx-10 && strlen(task)>4)
                     memcpy(task+strlen(task)-4,"...",4);

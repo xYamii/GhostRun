@@ -110,6 +110,24 @@ void testRace()
     gate.update(3003,go.epoch,1,true,true,true,7,true,apply);
     assert(starts==1 && gate.applied());
     assert(lobby.inRace() && go.phase==Phase::Racing);
+    {
+        auto longRun=lobby;
+        longRun.update(3002+3661007,0,host.tracks,false,false,false,true,7,Presence::World);
+        assert(!strcmp(longRun.label(),"RACE  1:01:01.007"));
+        char text[16]{};
+        formatTime(3599999,text);
+        assert(!strcmp(text,"59:59.999"));
+        formatTime(3600000,text);
+        assert(!strcmp(text,"1:00:00.000"));
+        formatGap(3661007,text);
+        assert(!strcmp(text,"+1:01:01.007"));
+        formatGap(MAXDWORD,text);
+        assert(!strcmp(text,"+1193:02:47.295"));
+        Board finish;
+        finish.add(0,{3661007,2},false);
+        finish.rank();
+        assert(!strcmp(finish.finish,"FINISH  1:01:01.007"));
+    }
     updateBoard(board,splits,results,3002,go,host,go.runners,{},true);
     board={};
     updateBoard(board,splits,results,3102,go,host,go.runners,{100,2},true);

@@ -30,7 +30,9 @@ struct PauseMenu
     Page page=Closed;
     int row{},count{},returnRow{};
     MainMenu actions;
-    enum Link { CreateLobby=MainMenu::itemCount, BrowseLobbies, ShowRoom, ShowPlayers, ShowOptions, ShowProfile };
+    enum Link { CreateLobby=MainMenu::itemCount, BrowseLobbies, ShowRoom, ShowPlayers, ShowOptions, ShowProfile, Opacity };
+    GhostOpacity opacity;
+    bool opacitySaveFailed{};
     int items[8]{};
     TitleMenu form;
     char lines[8][80]{},hint[96]{};
@@ -152,7 +154,12 @@ struct PauseMenu
                 if (c.take) action(MainMenu::Export);
                 action(MainMenu::Hud);
                 action(MainMenu::Details);
-                prompt="Press F6 in game to record or play a ghost.";
+                char level[40]{};
+                sprintf_s(level,"Ghost opacity   %u%%",opacity.percent);
+                add(Opacity,level);
+                prompt=opacitySaveFailed ? "Opacity changed for this session. Cannot save GhostRunSA.ini." :
+                    row==count-1 ? "Left / right changes other runners' opacity. Radar arrows stay visible." :
+                    "Press F6 in game to record or play a ghost.";
             }
             else if (page==Room)
             {
@@ -286,6 +293,7 @@ struct PauseMenu
             return 0;
         }
         const auto item=items[i];
+        if (item==Opacity) { opacity.change(direction); return 0; }
         if (direction && item!=MainMenu::Role && item!=MainMenu::Hud && item!=MainMenu::Details) return 0;
         if (page==Home) returnRow=i;
         if (item==CreateLobby || item==BrowseLobbies)

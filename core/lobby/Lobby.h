@@ -1,6 +1,7 @@
 #pragma once
 #include "Control.h"
 #include "Start.h"
+#include "core/racing/Time.h"
 #include <cstdio>
 #include <cstring>
 
@@ -186,8 +187,9 @@ public:
         else
         {
             const bool spectator=!ready || (runners & (1<<slot))==0;
-            sprintf_s(line,"%s  %02ld:%02ld.%03ld%s",spectator ? "WATCH" : ms<1000 ? "GO" : "RACE",
-                ms/60000,ms/1000%60,ms%1000,"");
+            char time[16]{};
+            formatTime(DWORD(ms),time);
+            sprintf_s(line,"%s  %s",spectator ? "WATCH" : ms<1000 ? "GO" : "RACE",time);
         }
         const Phase phase=slot ? Phase::Lobby : running ? Phase::Racing :
             runners ? Phase::Countdown : returning ? Phase::Returning :

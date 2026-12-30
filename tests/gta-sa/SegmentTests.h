@@ -476,7 +476,24 @@ inline void testPracticeStarts()
             assert(global(1398)==1 && !global(409));
             const auto start=tournament::practiceStart(plan);
             int marker=0;
-            if (plan.activity==Trucking) marker=2373;
+            if (plan.activity==Trucking)
+            {
+                marker=2373;
+                assert(start.truckLevel==1 && !global(8159) && m.truckLevels());
+                auto level=m;
+                level.field=1;
+                level.update(M::Left,0,false,{});
+                assert(level.draft.settings.truckOffset==7 && level.draft.valid());
+                level.field=2;
+                level.update(M::Right,0,false,{});
+                assert(level.draft.last==1);
+                level.draft.last=2;
+                assert(!level.draft.valid());
+                level.draft.last=1;
+                level.field=0;
+                level.update(M::Right,0,false,{});
+                assert(level.draft.activity==Courier && !level.draft.settings.truckOffset);
+            }
             if (plan.activity==RaceWin && plan.last>=24)
             {
                 marker=plan.last==24 ? 1748 : plan.last==27 ? 1745 : 1742;

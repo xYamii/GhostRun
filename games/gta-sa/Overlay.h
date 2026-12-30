@@ -41,7 +41,7 @@ class Overlay
         for (auto vertex:{p,q,u,p,u,v}) triangles[count++]=vertex;
     }
 
-    void ghostWire(const Sample& s)
+    void ghostWire(const Sample& s,DWORD color)
     {
         using Project = bool (__cdecl*)(const Position&, Position*, float*, float*, bool, bool);
         auto project = reinterpret_cast<Project>(0x70CE30);
@@ -53,7 +53,7 @@ class Overlay
         auto edge = [&](Position a, Position b) {
             Position p{}, q{};
             if (point(a,p) && point(b,q))
-                line(p.x,p.y,q.x,q.y,2.5f,cyan);
+                line(p.x,p.y,q.x,q.y,2.5f,color);
         };
         if (!s.riding)
         {
@@ -84,7 +84,7 @@ class Overlay
     }
 
     unsigned buildSurface(const Models& models, const Sample& s, const Sample& player,
-                          const D3DMATRIX& projection)
+                          const D3DMATRIX& projection,const GhostOpacity& opacity)
     {
         const Transform *a{}, *b{};
         const Mesh* mesh=models.resolve(s,a,b);
@@ -130,7 +130,7 @@ class Overlay
             const float light=.5f+.5f*dot(normal,{.36f,-.48f,.8f})/length;
             const auto color=D3DCOLOR_ARGB(unsigned(145*fade),unsigned(18+88*light),
                 unsigned(90+160*light),unsigned(126+128*light));
-            p.color=q.color=r.color=color;
+            p.color=q.color=r.color=opacity.scale(color);
             surface[n++]=p;
             surface[n++]=q;
             surface[n++]=r;
@@ -141,6 +141,7 @@ class Overlay
 public:
     // Room roster for ghost tags. Empty names fall back to P1 through P8.
     RunnerNames names{};
+    GhostOpacity remoteOpacity;
     void toggleDetails() { panel.details=!panel.details; }
     bool detailsOn() const { return panel.details; }
     void drawNewGame(IDirect3DDevice9* dev,const Segment& plan,int step)
@@ -169,6 +170,9 @@ public:
               const MenuView* view=nullptr, const Board* board=nullptr)
     {
         count = 0;
+        // A negative seat is a remote model drawn without a name tag.
+        const auto opacity=runner ? remoteOpacity : GhostOpacity{};
+        if (!opacity.percent) return;
         unsigned vertices=0;
         bool depth=false;
         if (ghost)
@@ -178,9 +182,9 @@ public:
                 projection._34==1.f && projection._43<0 && projection._33>=1.f;
             if (!depth)
                 projection={};
-            vertices=buildSurface(models,*ghost,player,projection);
+            vertices=buildSurface(models,*ghost,player,projection,opacity);
             if (!vertices)
-                ghostWire(*ghost);
+                ghostWire(*ghost,opacity.scale(cyan));
         }
         auto fill=[this](int x,int y,int w,int h,DWORD c){ rect(x,y,w,h,c); };
         const auto* main=view ? view->main : nullptr;
@@ -219,7 +223,8 @@ if (main && main->page==MainMenu::Setup && view->segment && view->segment->visib
             {
                 char label[16]{};
                 runnerLabel(names,runner-1,label);
-                panel.tag(int(std::round(screen.x)),int(std::round(screen.y)),label,fill);
+                panel.tag(int(std::round(screen.x)),int(std::round(screen.y)),label,
+                    [&](int x,int y,int w,int h,DWORD c){ fill(x,y,w,h,opacity.scale(c)); });
             }
         }
         submit(dev,vertices,depth);

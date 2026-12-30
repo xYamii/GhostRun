@@ -26,7 +26,7 @@ namespace ghost
 struct Conditions
 {
     BYTE health{}, armour{};
-    WORD reserved{};
+    BYTE reserved{}, truckOffset{}; // Protocol 37, deliveries preceding the selected level.
     Loadout items{};
 
     bool valid() const
@@ -36,7 +36,8 @@ struct Conditions
     bool custom() const { return health || armour || items!=Loadout{}; }
     bool operator==(const Conditions& b) const
     {
-        return health==b.health && armour==b.armour && reserved==b.reserved && items==b.items;
+        return health==b.health && armour==b.armour && reserved==b.reserved &&
+            truckOffset==b.truckOffset && items==b.items;
     }
     // Menu fields 3 to 5 (clock, weather, weather sync) are retired.
     static bool hidden(int field) { return field>=3 && field<=5; }
@@ -435,6 +436,9 @@ struct Segment
     }
     bool valid() const
     {
+        if (settings.truckOffset && (activity!=Trucking || source!=packSource ||
+            settings.truckOffset+last>goals[Trucking].maximum ||
+            (hash!=SaveHash{} && practiceSave(hash)!=Practice::Race))) return false;
         if (activity==Tournament)
         {
             if (!validPlaylist() || last!=1) return false;
@@ -816,13 +820,20 @@ struct SegmentMenu
 
     bool hasOrder() const { return draft.first && !draft.bigSmoke() && draft.ordered(); }
     bool tournament() const { return draft.activity==Tournament; }
+    bool truckLevels() const
+    {
+        if (draft.activity!=Trucking || draft.source!=packSource) return false;
+        const auto* item=packed();
+        return item && !guest ? item->practice==Practice::Race : practiceSave(draft.hash)==Practice::Race;
+    }
+    int goalLimit() const { return goals[draft.activity].maximum-draft.settings.truckOffset; }
     bool raceList() const { return tournament() || draft.customChiliad(); }
     bool hidden(int f) const
     {
         if (draft.newGame()) return f!=0 && f!=2 && !(draft.bigSmoke() && f==1);
         // A race list replaces Start and Goal with the Order row.
         if (tournament()) return Conditions::hidden(f) || f==1 || f==2;
-        return Conditions::hidden(f) || (draft.activity && (f==1 || (f==orderField && !draft.customChiliad())));
+        return Conditions::hidden(f) || (draft.activity && ((f==1 && !truckLevels()) || (f==orderField && !draft.customChiliad())));
     }
     void builtinLabel(char (&text)[48]) const
     {
@@ -844,7 +855,7 @@ struct SegmentMenu
     void setGoal(int number)
     {
         if (guest || locked || !draft.activity || skipped(2)) return;
-        draft.last=BYTE(std::clamp(number,1,int(goals[draft.activity].maximum)));
+        draft.last=BYTE(std::clamp(number,1,goalLimit()));
         if (const auto* start=draft.school()) draft.first=BYTE(start->save.number);
         choosePractice();
         if (draft.activity==Challenges)
@@ -1074,6 +1085,7 @@ struct SegmentMenu
                 position=std::clamp(position+9*direction,-count,-1);
             choice=position<0 ? -1-position : -1;
             draft.source=position<0 ? packSource : BYTE(position);
+            draft.settings.truckOffset=0;
             draft.hash={};
         }
         else if (field>=6) draft.settings.change(field,direction,(keys & Fast)!=0,(keys & Ctrl)!=0);
@@ -1084,6 +1096,7 @@ struct SegmentMenu
             const int current=draft.activity ? draft.activity+1 : int(draft.dlcMissions());
             const int next=(current+direction+count)%count;
             const BYTE id=next<2 ? BYTE(Story) : BYTE(next-1);
+            draft.settings.truckOffset=0;
             if (startsNewGame(id))
             {
                 if (!draft.newGame()) { savedDraft=draft; savedChoice=choice; }
@@ -1114,12 +1127,25 @@ struct SegmentMenu
             if (courier(id)) draft.last=goals[id].maximum;
             choosePractice();
         }
+        else if (field==1 && truckLevels())
+        {
+            auto& offset=draft.settings.truckOffset;
+            const int levels=goals[Trucking].maximum;
+            offset=BYTE((offset+direction+levels)%levels);
+            draft.last=BYTE((std::min)(int(draft.last),goalLimit()));
+        }
         else
         {
             if (!draft.activity && draft.order.count && (field==2 || draft.source)) return;
             const int value=field==1 ? draft.first : draft.last;
             const int next=value+direction*(keys & Fast ? 10 : 1);
-            if (draft.activity) setGoal(next);
+            if (draft.activity)
+            {
+                const bool quantity=draft.activity!=RaceWin && draft.activity!=Challenges;
+                if (quantity && value==goalLimit() && direction>0) setGoal(1);
+                else if (quantity && value==1 && direction<0) setGoal(goalLimit());
+                else setGoal(next);
+            }
             else setCheckpoint(field,next);
         }
     }

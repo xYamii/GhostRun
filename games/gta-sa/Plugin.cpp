@@ -184,7 +184,14 @@ void readFlags()
 {
     if (!networkTimer) networkTimer=SetTimer(nullptr,0,100,backgroundNetwork);
     static bool done{};
-    if (!done) { done=true; ghost::lan::Live::developmentFlags(moduleHandle); }
+    if (!done)
+    {
+        done=true;
+        ghost::lan::Live::developmentFlags(moduleHandle);
+        wchar_t path[MAX_PATH]{};
+        if (ghost::lan::RoomFiles::beside(moduleHandle,L"GhostRunSA.ini",path)) pauseMenu.opacity.load(path);
+        overlay.remoteOpacity=pauseMenu.opacity;
+    }
 }
 
 // Race list automatic launch (RaceLaunch.h), after CPad::UpdatePads in
@@ -239,6 +246,21 @@ void practiceFrame(DWORD now)
         !ghost::readAt(0xA43088,0,replayMode) || replayMode || !ghost::readAt(0xB6FC24,0,fade) || fade!=0 ||
         !ghost::readAt(0xA49960,4*409,busy) || busy || !ghost::sample(0xB7CD98,player) ||
         player.area || player.riding || player.health<=0) return;
+    if (start.resetCamera)
+    {
+        // On the first playable frame after a verified BMX/NRG load discard
+        // the cursor delta from the frontend and restore the follow camera.
+        if (freezeFrame) return;
+        auto* axis=reinterpret_cast<volatile float*>(0xB73420);
+        axis[1]=0;
+        axis[2]=0;
+        constexpr uintptr_t restore=0x50BAB0;
+        DWORD prologue{};
+        if (ghost::readAt(restore,0,prologue) && prologue==0x56DB3353)
+            reinterpret_cast<void(__thiscall*)(void*)>(restore)(reinterpret_cast<void*>(0xB6F028));
+        lanGame.placementDone(now,true);
+        return;
+    }
     lanGame.placementDone(now,applyPracticeStart(start,placePlayer));
 }
 
@@ -300,6 +322,13 @@ constexpr uintptr_t updateMouse = 0x53F3C0;
 void __fastcall menuMouse(void* pad, void*)
 {
     reinterpret_cast<void(__thiscall*)(void*)>(updateMouse)(pad);
+    if (freezeFrame && lanGame.menu.selected.ringChallenge() && !ui.open() &&
+        !*reinterpret_cast<volatile BYTE*>(0xBA67A4))
+    {
+        auto* axis=reinterpret_cast<volatile float*>(0xB73420);
+        axis[1]=0;
+        axis[2]=0;
+    }
     if (!ui.open() || *reinterpret_cast<volatile BYTE*>(0xBA67A4))
         return;
     // CMouseControllerState: seven buttons, then Z (wheel), X and Y.
@@ -1077,18 +1106,19 @@ void __fastcall pauseProcess(BYTE* manager,void*)
     }
     if (command&CmdHud) hud=!hud;
     if (command&CmdDetails) overlay.toggleDetails();
+    if (pauseMenu.opacity.percent!=overlay.remoteOpacity.percent)
+    {
+        overlay.remoteOpacity=pauseMenu.opacity;
+        wchar_t path[MAX_PATH]{};
+        pauseMenu.opacitySaveFailed=!lan::RoomFiles::beside(moduleHandle,L"GhostRunSA.ini",path) ||
+            !pauseMenu.opacity.save(path);
+    }
     // Paused GTA skips Render2dStuff. Run networking and setup here with
     // no world sample, model capture or rendering inside CGame::Process.
     lanGame.frame(moduleHandle,now,command,{},0,overlay,replay,hud,
         pauseMenu.open() ? lan::Live::Screen::GhostRun : lan::Live::Screen::Paused);
     if (lanGame.loadRequested() && dispatchLoad(manager)) return;
-    if (command&CmdStop)
-    {
-        pauseMenu.show(PauseMenu::Closed);
-        switchScreen(manager,pauseScreen);
-        manager[0x32]=1;
-        return;
-    }
+    if (command&CmdStop) pauseMenu.show(PauseMenu::Home);
     if (!pauseMenu.open()) return;
     if (pauseMenu.page==PauseMenu::Home || pauseMenu.page==PauseMenu::Players)
         lanGame.pausePlayers(now,pauseMenu.form,overlay.names);

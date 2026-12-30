@@ -359,7 +359,10 @@ inline void testMissions()
     t.ingest(deliveries,{"",false,{},33},0);
     t.ingest(deliveries,{"",true,{},34},80);
     assert(t.current().completed==1 && t.current().split==80);
-    t.ingest(deliveries,{"",false,{},35},190);
+    t.retry(90);
+    t.ingest(deliveries,{"",false,{},33},105);
+    assert(t.current().completed==1 && t.current().split==80);
+    t.ingest(deliveries,{"",false,{},34},190);
     assert(t.current().completed==2 && t.current().split==190);
     for (BYTE id=1;id<std::size(goals);++id)
     {

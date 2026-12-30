@@ -51,6 +51,17 @@ static void testPlayerSettings()
     assert(!strcmp(name.data(),"Fast Runner"));
     assert(WritePrivateProfileStringW(L"Player",L"RelayTransport",L"tcp",path));
     assert(WritePrivateProfileStringW(L"Host",L"Port",L"30001",path));
+    GhostOpacity opacity;
+    opacity.load(path);
+    assert(opacity.percent==100);
+    opacity.change(1);
+    assert(opacity.save(path));
+    GhostOpacity loaded;
+    loaded.load(path);
+    assert(!loaded.percent);
+    assert(WritePrivateProfileStringW(L"Display",L"GhostOpacity",L"101",path));
+    loaded.load(path);
+    assert(loaded.percent==100);
     t.row=1;
     t.activate(1);
     type("relay.example.org:65536");
@@ -416,11 +427,23 @@ static void testPauseMenu()
     assert(!choose(1,1) && s.draft.activity==Taxi);
     build();
     assert(p.rows()==5 && strstr(p.label(0),"New Game") && strstr(p.label(2),"Goal"));
-    assert(!choose(2,1) && s.draft.last==50 && !s.draft.settings.custom());
+    assert(!choose(2,1) && s.draft.last==1 && !s.draft.settings.custom());
+    assert(!choose(2,-1) && s.draft.last==50);
     assert(!choose(2,-1) && s.draft.last==49);
     build();
     assert(strstr(p.label(2),"49 fares") && front::Page(p.form,&p).rows[2].arrows);
     assert(choose(3)==SegmentMenu::Apply);
+    (*packs)[1].practice=Practice::Race;
+    for (int i=0;i<3;++i) { assert(!choose(1,1)); build(); }
+    assert(s.draft.activity==Trucking && s.truckLevels() && p.rows()==7);
+    assert(strstr(p.label(2),"First level   1") && strstr(p.label(3),"1 delivery"));
+    assert(!choose(2,1) && !choose(3,-1));
+    build();
+    assert(strstr(p.label(2),"First level   2") && strstr(p.label(3),"7 deliveries"));
+    assert(!choose(2,1) && s.draft.settings.truckOffset==2 && s.draft.last==6);
+    assert(!choose(3,1) && s.draft.last==1);
+    assert(choose(5)==(SegmentMenu::Apply | (s.online ? SegmentMenu::Ctrl : 0)));
+    (*packs)[1].practice=Practice::None;
     s.draft={2,1,0,RaceWin};
     build();
     assert(!choose(2) && p.form.page==TitleMenu::Picker);
@@ -445,7 +468,17 @@ static void testPauseMenu()
     assert(choose(0)==CmdStart && !choose(5) && p.page==PauseMenu::Options);
     build();
     assert(choose(0)==CmdExport && choose(1)==CmdHud && choose(2)==CmdDetails);
+    assert(strstr(p.label(3),"100%") && front::Page(p.form,&p).rows[3].arrows);
+    assert(!choose(3,1) && p.opacity.percent==0 && p.opacity.scale(0xD552F5DE)==0x0052F5DE);
+    for (int i=0;i<5;++i) assert(!choose(3,-1));
+    assert(p.opacity.percent==60 && p.opacity.scale(0xD552F5DE)==0x7F52F5DE);
+    build();
+    assert(strstr(p.label(3),"60%"));
     assert(!p.back());
+    c.racing=true;
+    build();
+    assert(choose(0)==CmdStop && p.page==PauseMenu::Home);
+    c.racing=false;
     build();
     assert(!choose(3) && p.page==PauseMenu::Results);
     feed.results=true;
@@ -682,7 +715,10 @@ int main()
                 t.describeSetup();
                 if (goal==UniqueStunts) assert(strstr(t.label(2),"69 jumps") && !strstr(t.label(1),"69/70"));
                 assert(t.editor.draft.last==goals[goal].maximum-1 && t.editor.draft.valid());
-                for (int j=0;j<26;++j) t.adjust(2,-1,true);
+                for (int j=0;j<26 && t.editor.draft.last>1;++j) t.adjust(2,-1,true);
+                t.adjust(2,-1,false);
+                assert(t.editor.draft.fullGoal());
+                t.adjust(2,1,false);
                 t.describeSetup();
                 assert(t.editor.draft.last==1 && t.editor.draft.valid() && strstr(t.label(2),"1 "));
                 if (goal==AllTags) assert(!strcmp(t.label(2),"Goal   1 tag"));
@@ -1077,7 +1113,7 @@ int main()
     main.page=MainMenu::Main;
     main.build(context);
     main.focus=int(std::find(main.items,main.items+main.count,MainMenu::Stop)-main.items);
-    assert(main.focus<main.count && main.update(KeyEnter,0,3510,context,menu)==CmdStop && !main.open());
+    assert(main.focus<main.count && main.update(KeyEnter,0,3510,context,menu)==CmdStop && main.open());
     // Mouse: rows record where they were drawn; hovering selects, a click chooses.
     {
         Hotspots spots;

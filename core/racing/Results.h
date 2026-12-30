@@ -11,15 +11,6 @@ inline const char* ordinal(unsigned place)
     static constexpr const char* names[]={"1st","2nd","3rd","4th","5th","6th","7th","8th"};
     return place>=1 && place<=8 ? names[place-1] : "-";
 }
-inline void formatTime(DWORD ms,char (&out)[16])
-{
-    sprintf_s(out,"%02lu:%02lu.%03lu",ms/60000,ms/1000%60,ms%1000);
-}
-inline void formatGap(DWORD ms,char (&out)[16])
-{
-    if (ms<60000) sprintf_s(out,"+%lu.%03lu",ms/1000,ms%1000);
-    else sprintf_s(out,"+%lu:%02lu.%03lu",ms/60000,ms/1000%60,ms%1000);
-}
 
 // Finish notices and the final table, read from the live standings. One
 // race is one clock epoch: a reset or a new countdown starts a new one.

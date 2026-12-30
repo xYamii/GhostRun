@@ -4,6 +4,30 @@
 
 namespace ghost
 {
+struct GhostOpacity
+{
+    unsigned percent=100;
+    void change(int direction)
+    {
+        percent=direction<0 ? (percent ? percent-10 : 100) : (percent==100 ? 0 : percent+10);
+    }
+    void load(const wchar_t* path)
+    {
+        const auto value=GetPrivateProfileIntW(L"Display",L"GhostOpacity",100,path);
+        percent=value<=100 ? (value+5)/10*10 : 100;
+    }
+    bool save(const wchar_t* path) const
+    {
+        wchar_t value[4]{};
+        swprintf_s(value,L"%u",percent);
+        return WritePrivateProfileStringW(L"Display",L"GhostOpacity",value,path)!=0;
+    }
+    DWORD scale(DWORD color) const
+    {
+        return (color&0xFFFFFF) | (((color>>24)*percent/100)<<24);
+    }
+};
+
 struct MenuText
 {
     static constexpr const char* prepare="Prepare slot 8";

@@ -25,19 +25,25 @@ struct PracticeStart
     Marker where{};
     int skill{};
     BYTE weekday{};
-    bool available() const { return where.z!=0; }
+    BYTE truckLevel{};
+    bool resetCamera{};
+    bool available() const { return where.z!=0 || resetCamera; }
 };
-inline PracticeStart practiceStart(const Segment& plan,bool retry=false)
+inline PracticeStart practiceStart(const Segment& plan,bool retry=false,unsigned completed=0)
 {
     if (plan.source!=packSource) return {};
     const auto save=practiceSave(plan.hash);
+    if (plan.ringChallenge() && save==(plan.last==challenge::BMX ? Practice::BMX : Practice::NRG))
+        return {{},0,0,0,true};
     if (save==Practice::Chiliad && plan.downhill() && retry)
         return {{-2312.14f,-1652.63f,483.70f}};
     if (save!=Practice::Race) return {};
     // G2373 is the trucking marker. Courier saves already start by their shops.
     switch (plan.activity)
     {
-    case Trucking: return {{-77.646f,-1136.401f,1.078f}};
+    case Trucking:
+        if (completed>=plan.last || !plan.valid()) return {};
+        return {{-77.646f,-1136.401f,1.078f},0,0,BYTE(1+plan.settings.truckOffset+completed)};
     case RaceWin: break;
     default: return {};
     }
@@ -58,10 +64,16 @@ inline PracticeStart practiceStart(const Segment& plan,bool retry=false)
 template<class Place>
 bool applyPracticeStart(const PracticeStart& start,Place place)
 {
-    if (!start.available()) return false;
+    if (!start.available() || start.resetCamera) return false;
     int level{};
     if (start.skill && !activityStat(start.skill,level)) return false;
+    // TRUCK switches on G8159 (zero-based) and increments it after delivery.
+    constexpr uintptr_t truckProgress=0xA49960+4*8159;
+    int current{};
+    if (start.truckLevel && (start.truckLevel>8 || !readAt(truckProgress,0,current) ||
+        current<0 || current>=8)) return false;
     if (!place(start.where)) return false;
+    if (start.truckLevel) *reinterpret_cast<volatile int*>(truckProgress)=start.truckLevel-1;
     if (start.weekday) *reinterpret_cast<volatile BYTE*>(0xB7014E)=start.weekday;
     if (start.skill && level<200)
         *reinterpret_cast<volatile int*>(0xB79000+4*(start.skill-120))=200;

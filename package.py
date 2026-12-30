@@ -37,6 +37,10 @@ SETTINGS_INI = """; Optional manual settings. GhostRun > Player settings saves t
 [Player]
 Name=Player
 
+[Display]
+; Percentage of normal opacity for other runners, in steps of 10.
+GhostOpacity=100
+
 [Host]
 ; For Internet browsing set the same updated relay on every PC.
 ;Relay=relay.example.com:29571
@@ -64,7 +68,7 @@ Slot=1
 
 def install_text(release, proto, asi_hash, with_pack):
     pack_line = ("Copy V1.grpack, SideMissions.grpack and RaceStarts.grpack beside the ASI.\n"
-                 "   Replace the previous RaceStarts.grpack to get all three courier saves."
+                 "   You can keep all three packs from 0.0.16-alfa."
                  if with_pack else
                  "This ZIP omits all save packs. Guests receive the selected save from the host.")
     return f"""GhostRunSA {release}  p{proto}-{asi_hash[:8]}
@@ -219,8 +223,9 @@ Alternative race setup during gameplay
    Enter the first mission normally at GO.
 
 During a race
+Use Esc > GhostRun > Ghost and display > Ghost opacity to dim other runners.
 Reset race reloads the same segment for all runners. Stop race releases
-controls for free roam and keeps the room open. After a race finishes,
+controls for free roam and keeps the menu open. After a race finishes,
 the host can choose a new segment immediately. After a failed mission,
 reload the same slot 8 to continue with the same clock and splits.
 A different save or New Game moves you to WATCH.

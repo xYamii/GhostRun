@@ -370,6 +370,7 @@ static void testActivityReads()
     const auto stunts=Segment::fresh(UniqueStunts);
     const Route stuntRoute(stunts);
     assert(stuntRoute.count==70 && jumps.tick(0,1,stunts,stuntRoute,0,true,false).completed==68);
+    assert(jumps.currentSub().done==70 && jumps.currentSub().total==70);
     stats[145-120]=69;
     assert(jumps.tick(50,1,stunts,stuntRoute,50,true,false).completed==stuntRoute.count);
     stats[144-120]=69;
@@ -388,6 +389,26 @@ static void testActivityReads()
     assert(!observeGoal(UniqueStunts,obs));
     stats[144-120]=71;
     assert(!observeGoal(UniqueStunts,obs));
+    {
+        BYTE entries[70][0x44]{},flags[70]{};
+        struct Pool { BYTE* objects; BYTE* flags; int size; } pool{entries[0],flags,70};
+        auto& address=*reinterpret_cast<Pool**>(0xA9A888);
+        address=&pool;
+        for (int i=0;i<70;++i) entries[i][0x40]=entries[i][0x41]=BYTE(i<69);
+        stats[144-120]=stats[145-120]=69;
+        assert(jumps.tick(300,3,stunts,stuntRoute,0,true,false).completed==69);
+        assert(jumps.currentSub().done==69);
+        entries[69][0x41]=1;
+        flags[10]=0x80;
+        assert(jumps.tick(350,3,stunts,stuntRoute,50,true,false).completed==69);
+        flags[10]=0;
+        assert(jumps.tick(400,3,stunts,stuntRoute,100,true,false).completed==70);
+        assert(jumps.current().split==100);
+        stats[144-120]=70;
+        stats[145-120]=68;
+        assert(observeGoal(UniqueStunts,obs) && obs.value==70);
+        address=nullptr;
+    }
     puts("Unique stunts require 69 successful landings and all 70 discoveries in either order");
     tags=99;
     stats[231-120]=stats[241-120]=stats[243-120]=50;
@@ -445,6 +466,28 @@ static void testStadiumStarts()
     plan.last=27;
     assert(applyPracticeStart(practiceStart(plan),place) && day==3);
     drive=bike=day=0;
+    plan.activity=Trucking;
+    plan.last=3;
+    plan.settings.truckOffset=5;
+    auto& completed=*reinterpret_cast<int*>(0xA49960+4*8159);
+    assert(!applyPracticeStart(practiceStart(plan),[](Marker){return false;}) && !completed);
+    for (unsigned i=0;i<3;++i)
+    {
+        assert(applyPracticeStart(practiceStart(plan,i!=0,i),place));
+        assert(completed==5+int(i));
+    }
+    assert(!practiceStart(plan,true,3).available());
+    completed=0;
+    plan.settings.truckOffset=0;
+    plan.activity=Challenges;
+    for (BYTE goal:{challenge::BMX,challenge::NRG})
+    {
+        plan.last=goal;
+        plan.hash=reader.records[goal+1].hash;
+        assert(practiceStart(plan).resetCamera && practiceStart(plan,true).resetCamera);
+        plan.hash[0]^=1;
+        assert(!practiceStart(plan).available());
+    }
     puts("Stadium practice markers, weekday and minimum skills passed");
 }
 
@@ -1817,6 +1860,46 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
         auto* globals=reinterpret_cast<int*>(0xA49960);
         auto& state=*reinterpret_cast<int*>(0xA48960+4*native::raceState);
         auto advanceFrame=[&] { t+=50; step(hostGame,t,0); };
+        {
+            host.show(TitleMenu::Room);
+            title(TitleMenu::Edit);
+            host.editor.draft={2,3,0,Trucking};
+            host.editor.choosePractice();
+            assert(host.editor.truckLevels());
+            for (int i=0;i<5;++i) host.adjust(2,1,false);
+            title(TitleMenu::Publish);
+            assert(host.solo() && strstr(host.routeName,"Trucking L6 (3)"));
+            auto& deliveries=*reinterpret_cast<int*>(0xB79000+4*(161-120));
+            deliveries=0;
+            t+=50;
+            title(TitleMenu::Solo);
+            assert(hostGame.takeLoadRequest(true));
+            hostGame.restarting(t+1);
+            hostGame.loaded(t+10,true);
+            assert(!hostGame.pendingPlacement().available());
+            for (int i=0;i<70;++i) advanceFrame();
+            for (int level=6;level<=8;++level)
+            {
+                assert(hostGame.pendingPlacement().truckLevel==level);
+                hostGame.placementDone(t,true);
+                advanceFrame();
+                assert(!hostGame.pendingPlacement().available());
+                ++deliveries;
+                advanceFrame();
+                assert(hostGame.standings.rows[0].progress.completed==level-5);
+                if (level==7)
+                {
+                    hostGame.restarting(t+1);
+                    deliveries=0;
+                    hostGame.loaded(t+10,true);
+                    advanceFrame();
+                }
+            }
+            assert(!hostGame.pendingPlacement().available() && hostGame.feed.results);
+            deliveries=0;
+            for (int i=0;i<5;++i) advanceFrame();
+            puts("Trucking levels 6-8, return between deliveries and slot 8 retry passed");
+        }
         for (int id=19;id<=24;++id)
         {
             host.show(TitleMenu::Room);
