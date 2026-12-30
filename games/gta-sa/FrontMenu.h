@@ -91,7 +91,11 @@ struct Page
                 const float y=(missions || list || back>6) ? 101.f : back>4 ? 114.f : 128.f;
                 r.box={34,y+i*step,572,step-5};
             }
-            if (profile) r.mark=Mark::Edit;
+            if (profile)
+            {
+                if (i<T::lookRow) r.mark=Mark::Edit;
+                else r.arrows=true;
+            }
             else if (home)
             {
                 if (i<2) r.mark=i ? Mark::List : Mark::Plus;
@@ -99,7 +103,7 @@ struct Page
                 else r.mark=i==2 ? Mark::Flag : Mark::Next;
                 if (i<2) strcpy_s(r.value,i ? "Find a race" : "Host a race");
                 else if ((p && p->items[i]==P::ShowProfile) || (!p && i==3))
-                    strcpy_s(r.value,"Nickname / Relay");
+                    strcpy_s(r.value,"Nickname / Ghost");
             }
             else if (directory)
             {

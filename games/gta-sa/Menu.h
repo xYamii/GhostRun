@@ -1,5 +1,6 @@
 #pragma once
 #include "Segment.h"
+#include "Characters.h"
 #include "core/ui/ActionMenu.h"
 #include <algorithm>
 #include <cmath>
@@ -76,20 +77,40 @@ struct HudStyle
     }
 };
 
-// The colour other runners see on your ghost, name tag and radar arrow.
-// Auto keeps the colour of your seat in the room.
-struct GhostColor
+// How other runners see you: the character, and the colour of your ghost,
+// name tag and radar arrow. Auto keeps the colour of your seat in the room.
+struct GhostLook
 {
-    enum Field { Hue, Saturation, Brightness, Count };
-    inline static constexpr const wchar_t* keys[]{L"GhostHue",L"GhostSaturation",L"GhostBrightness"};
-    inline static constexpr int minimum[]{0,0,40},maximum[]{360,100,100};
-    int values[Count]{360,70,100};
+    enum Field { Character, Hue, Saturation, Brightness, Emotes, Count };
+    inline static constexpr const wchar_t* keys[]{L"GhostCharacter",L"GhostHue",L"GhostSaturation",L"GhostBrightness",L"ShowNsfwEmotes"};
+    inline static constexpr const char* labels[]{"My ghost","My ghost colour","Saturation","Brightness","NSFW emotes"};
+    inline static constexpr int minimum[]{0,0,0,40,0},maximum[]{characterCount-1,360,100,100,1};
+    int values[Count]{0,360,70,100,0};
+    bool operator==(const GhostLook& o) const { return !memcmp(values,o.values,sizeof(values)); }
+    static bool stepsByOne(int field) { return field==Character || field==Emotes; }
+    // Hidden unless this player opts in.
+    bool showNsfw() const { return values[Emotes]!=0; }
+    int character() const { return values[Character]; }
+    void describe(int field,char (&value)[24]) const
+    {
+        if (field==Character) strcpy_s(value,characters[character()].label);
+        else if (field==Emotes) strcpy_s(value,showNsfw() ? "Shown" : "Hidden");
+        else if (automatic()) strcpy_s(value,field==Hue ? "Auto" : "-");
+        else if (field==Hue) sprintf_s(value,"%d/36",values[Hue]/10+1);
+        else sprintf_s(value,"%d%%",values[field]);
+    }
+    const char* hint(int field) const
+    {
+        return field==Character ? "Others see this instead of CJ." :
+            field==Emotes ? "Hidden: ghosts vanish during those emotes." :
+            automatic() ? "Auto uses your seat's colour in the room." : "This is how other runners see you.";
+    }
     bool automatic() const { return values[Hue]==360; }
     void change(int field,int direction)
     {
-        if (field!=Hue && automatic()) return;
+        if ((field==Saturation || field==Brightness) && automatic()) return;
         int& v=values[field];
-        v+=direction<0 ? -10 : 10;
+        v+=(direction<0 ? -1 : 1)*(stepsByOne(field) ? 1 : 10);
         if (v>maximum[field]) v=minimum[field];
         if (v<minimum[field]) v=maximum[field];
     }
@@ -97,8 +118,8 @@ struct GhostColor
     {
         for (int i=0;i<Count;++i)
         {
-            const int v=int(GetPrivateProfileIntW(L"Display",keys[i],GhostColor{}.values[i],path));
-            values[i]=v>=minimum[i] && v<=maximum[i] && v%10==0 ? v : GhostColor{}.values[i];
+            const int v=int(GetPrivateProfileIntW(L"Display",keys[i],GhostLook{}.values[i],path));
+            values[i]=v>=minimum[i] && v<=maximum[i] && (stepsByOne(i) || v%10==0) ? v : GhostLook{}.values[i];
         }
     }
     bool save(const wchar_t* path) const

@@ -272,7 +272,8 @@ class Live : private RoomFiles
     void sign(State& s) const
     {
         s.name=me;
-        setWireColor(s,ghostColor);
+        setWireColor(s,ghostColor,nsfwGesture);
+        setWireCharacter(s,ghostCharacter);
     }
     void capture(uintptr_t entity, Sample actor)
     {
@@ -359,6 +360,7 @@ class Live : private RoomFiles
             s.palette=cache.storePose(pose,count);
             s.blend=fraction;
         }
+        characterModels.dress(cache,s,peer.character);
     }
     static void listReferences(HMODULE self,TitleMenu& t)
     {
@@ -1012,6 +1014,11 @@ public:
     using RoomFiles::say;
     // Your own ghost colour for other runners, or 0 for the seat colour.
     DWORD ghostColor{};
+    // Your own character for other runners, or 0 for CJ.
+    int ghostCharacter{};
+    CharacterStore characterModels;
+    // Your current gesture is marked Nsfw, and whether you see those of others.
+    bool nsfwGesture{},showNsfw{};
     Board standings;
     mutable ListProgress progress;
     SegmentMenu menu;
@@ -1095,6 +1102,9 @@ public:
         try
         {
             if (t.page==TitleMenu::Profile) settingsFrame(self,t.profile);
+            // Read other runners' characters here, not during a race.
+            for (const auto& peer:net.tracks)
+                if (peer.active(now)) characterModels.get(peer.character);
             if (t.page==TitleMenu::Directory)
             {
                 if (!browseFrame(self,t.browser))
@@ -1966,7 +1976,7 @@ public:
                 }
                 if (!sameRoom(viewer.area,viewerDoor,peer.current.actor.area,peer.current.door)) continue;
                 if (!native) markers.add(peer.pose(now),i,peer.color);
-                if (!overlay.remoteOpacity.percent) continue;
+                if (!overlay.remoteOpacity.percent || (!showNsfw && peer.nsfw(now))) continue;
                 if (!bounded(peer.current.actor.position+viewer.position*-1,drawRange)) continue;
                 IDirect3DDevice9* device{};
                 if (!readAt(0xC97C28,0,device) || !device) continue;

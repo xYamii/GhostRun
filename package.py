@@ -1,8 +1,10 @@
 """Bundle a tested GhostRunSA build for another PC. Reads local files only.
 
-The full folder and ZIP hold the ASI, verified V1, SideMissions and RaceStarts packs, checksums,
-the standalone pack tool, sample configs and manual installation steps. Room
-INIs from room.py are never included: send each guest their own file.
+Every run writes two ZIPs: the full one with the verified V1, SideMissions and
+RaceStarts packs, and a no-pack one. Both hold the ASI, checksums, sample
+configs and manual installation steps, but no executable. GhostRunPack.exe is
+a separate download, written to its own folder only when the tool has changed.
+Room INIs from room.py are never included: send each guest their own file.
 """
 import argparse
 import hashlib
@@ -46,11 +48,15 @@ HudOpacity=100
 HudBackground=100
 ; 0 top left, 1 top right, 2 bottom right, 3 bottom left.
 HudCorner=0
+; Your character for other runners. 0 CJ, 1 Big Smoke, then in menu order.
+GhostCharacter=0
 ; Your ghost colour for other runners. Hue 0-350 or 360 for the seat colour,
 ; saturation 0-100, brightness 40-100. Steps of 10.
 GhostHue=360
 GhostSaturation=70
 GhostBrightness=100
+; 1 shows ghosts during emotes marked NSFW, 0 hides them.
+ShowNsfwEmotes=0
 
 [Host]
 ; For Internet browsing set the same updated relay on every PC.
@@ -163,6 +169,8 @@ GTA starts New Game or loads slot 8. The countdown waits for everyone.
 Back to main menu keeps the room connected.
 
 Custom packs
+GhostRunPack.exe is a separate, optional download on the release page.
+You only need it to make your own packs, not to play.
 Drag a folder onto GhostRunPack.exe or double-click it to pick a folder.
 Use one .b save per entry. Optional GTA F3 (.rep) and GhostRun (.grr)
 files should have the same base name, e.g. Ryder.b, Ryder.rep, Ryder.grr.
@@ -237,7 +245,8 @@ Alternative race setup during gameplay
 During a race
 Use Esc > GhostRun > Ghost and display > Ghost opacity to dim other runners.
 The same menu adjusts HUD size, opacity, background and screen corner.
-F6 > Adjust HUD and ghost colour changes them live and picks your colour.
+F6 > Adjust HUD and ghost changes them live and picks how others see you.
+Player settings has the same ghost character and colour in the lobby.
 Ghost colours match the arrows on the radar and full map.
 On foot outside missions after your finish, hold F7. Scroll or press
 Up / Down to switch pages. Choose a gesture with the mouse or Left / Right
@@ -287,10 +296,6 @@ def build(output, include_pack):
         practice = (HERE / "build/RaceStarts.grpack").read_bytes()
         verify_practice(practice)
         files["RaceStarts.grpack"] = practice
-    tool = (HERE / "build" / "Release" / "GhostRunPack.exe").read_bytes()
-    if tool[:2] != b"MZ":
-        raise ValueError("build/Release/GhostRunPack.exe is not a PE file")
-    files["GhostRunPack.exe"] = tool
     files["RELEASE_NOTES.md"] = (HERE / "games/gta-sa/RELEASE_NOTES.md").read_bytes()
     files["README.md"] = (HERE / "games/gta-sa/README.md").read_bytes()
     files["GhostRunLAN.example.ini"] = EXAMPLE_INI.encode()
@@ -316,9 +321,34 @@ def build(output, include_pack):
     return folder
 
 
+def build_tool(output):
+    """Write the pack tool under its own hash. Return None if it is already there.
+
+    GhostRunPack.vcxproj links with /Brepro, so rebuilding the same sources in
+    the same checkout gives the same bytes and no new release asset.
+    """
+    tool = (HERE / "build" / "Release" / "GhostRunPack.exe").read_bytes()
+    if tool[:2] != b"MZ":
+        raise ValueError("build/Release/GhostRunPack.exe is not a PE file")
+    path = Path(output) / f"GhostRunPack-{sha256(tool)[:8]}" / "GhostRunPack.exe"
+    if path.exists():
+        if path.read_bytes() != tool:
+            raise ValueError(f"{path} does not match its folder name")
+        print(f"Tool     unchanged, keep the released GhostRunPack.exe ({path.parent.name})")
+        return None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(tool)
+    print(f"Tool     CHANGED, release this one too: {path}")
+    return path
+
+
+def release_all(output):
+    folders = [build(output, include_pack) for include_pack in (True, False)]
+    return folders, build_tool(output)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--output", type=Path, default=HERE / "dist")
-    parser.add_argument("--no-pack", action="store_true", help="Leave out all save packs")
     args = parser.parse_args()
-    build(args.output, not args.no_pack)
+    release_all(args.output)

@@ -36,6 +36,29 @@ struct TitleMenu
                   ToggleRole, Start, Reset, Stop, Solo };
     LobbyBrowser browser;
     PlayerSettings profile;
+    // Ghost settings below the nickname and relay, when the plugin has them.
+    static constexpr int lookRow=2;
+    GhostLook* look{};
+    mutable char lookLine[80]{};
+    int profileRows() const { return lookRow+(look ? int(GhostLook::Count) : 0); }
+    const char* profileLabel(int i) const
+    {
+        if (!look || i<lookRow) return profile.label(i);
+        char value[24]{};
+        look->describe(i-lookRow,value);
+        sprintf_s(lookLine,"%s   %s",GhostLook::labels[i-lookRow],value);
+        return lookLine;
+    }
+    const char* profileHint(int i) const
+    {
+        return look && i>=lookRow && i<profileRows() && !profile.editing() ? look->hint(i-lookRow) : profile.hint(i);
+    }
+    void profileInput(int i,int direction)
+    {
+        if (i<0 || i>=profileRows() || profile.editing()) return;
+        if (i>=lookRow) look->change(i-lookRow,direction ? direction : 1);
+        else if (!direction) profile.begin(i);
+    }
     MissionPicker picker;
     bool allowGhost=true;
     char playerSummary[64]{},segmentSummary[64]{},roomSummary[80]{};
@@ -222,6 +245,7 @@ struct TitleMenu
         if (page==Picker) return picker.rows();
         if (page==MoreWeapons) return int(std::size(loadoutSlots))-firstSlots+1;
         if (page==ConditionsPage || page==OrderPage) return 9;
+        if (page==Profile) return profileRows()+1;
         return 3;
     }
     // Extra space before secondary actions on sparse native pages.
@@ -324,11 +348,11 @@ struct TitleMenu
     }
     const char* prompt() const
     {
-        if (page==Profile) return profile.hint(row);
+        if (page==Profile) return profileHint(row);
         if (page==Directory) return browser.hint();
         if (*status) return status;
         if (page==Private) return "Private rooms stay out of the public list.";
-        if (page==Home) return row==3 ? "Change your nickname and relay." : "Host a race or find a lobby on your network.";
+        if (page==Home) return row==3 ? "Change your nickname, relay and ghost." : "Host a race or find a lobby on your network.";
         if (page==Join) return "Only join trusted hosts. Shared saves and replays download automatically.";
         if (page>=Setup) return setupHint();
         if (page==Players) return "A plus marks a ready player.";
@@ -337,7 +361,7 @@ struct TitleMenu
         {
             switch (roomItem(row))
             {
-            case ProfileAction: return "Change your nickname and relay.";
+            case ProfileAction: return "Change your nickname, relay and ghost.";
             case RoleAction: return "Host only starts races without taking part.";
             case CopyAction: return "Copy the private invite to the clipboard.";
             case LeaveAction: return "Disconnect from this lobby.";
@@ -357,7 +381,7 @@ struct TitleMenu
         if (i<0 || i>=rows()) return "";
         if (i==rows()-1) return page==Room || page==Home ? "Main menu" : "Back";
         if (page==Home) return i==0 ? "Create lobby" : i==1 ? "Browse lobbies" : i==2 ? "Private rooms" : "Player settings";
-        if (page==Profile) return profile.label(i);
+        if (page==Profile) return profileLabel(i);
         if (page==Private) return i ? "Join with code" : "Create private room";
         if (page==Directory) return browser.label(i);
         if (page==Join) return i ? "Join room" : code.empty() && !waiting ? "Paste room code" : "Room code   ********";
@@ -383,6 +407,7 @@ struct TitleMenu
     void adjust(int i,int direction,bool fast,bool ctrl=false)
     {
         if (i<0 || i>=rows()-1) return;
+        if (page==Profile) { profileInput(i,direction); return; }
         if (page==Picker) { picker.turn(direction); row=picker.visible() ? 1 : 0; return; }
         if (page==Setup && setupItem(i)==7) return;
         i=setupItem(i);
@@ -550,7 +575,7 @@ struct TitleMenu
             }
             else show(i==2 ? Private : Profile);
         }
-        else if (page==Profile) profile.begin(i);
+        else if (page==Profile) profileInput(i,0);
         else if (page==Private)
         {
             if (!i) return Create;

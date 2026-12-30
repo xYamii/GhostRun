@@ -12,6 +12,7 @@ constexpr DWORD ink=rgba(45,24,24),tangerine=rgba(255,154,83),cream=rgba(255,240
     peach=rgba(255,195,151),muted=rgba(205,179,164),sage=rgba(167,217,169),
     honey=rgba(255,210,119),coral=rgba(255,139,125),line=rgba(255,192,146,63);
 enum Face { Gothic, Body, Menu };
+constexpr int colorRow=TitleMenu::lookRow+GhostLook::Hue;
 
 // Small single-colour, pixel-aligned menu symbols. Merge horizontal runs
 // into strips so no texture dictionary or external icon font is needed.
@@ -156,6 +157,13 @@ void draw(Canvas& c,const Page& page,const char* version)
     c.text(605,406,397,12,Body,muted,hint,true);
     if (room && page.back<=6)
         c.text(35,369,565,13,Body,peach,summary);
+    else if (page.profile && t.look)
+    {
+        // A swatch between the arrows of the colour row.
+        const DWORD color=t.look->argb();
+        const Rect b=page.rows[colorRow].box;
+        if (color) c.rect({b.x+b.w-230,b.y+8,96,b.h-16},rgba(BYTE(color>>16),BYTE(color>>8),BYTE(color)));
+    }
     else if (page.profile)
     {
         c.text(46,262,536,14,Body,peach,"Nickname   1 to 12 characters, no parentheses");

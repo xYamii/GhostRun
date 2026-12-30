@@ -171,7 +171,7 @@ public:
         });
         submit(dev,0,false);
     }
-    void drawEditor(IDirect3DDevice9* dev,const DisplayEditor& editor,const GhostColor& color)
+    void drawEditor(IDirect3DDevice9* dev,const DisplayEditor& editor,const GhostLook& color)
     {
         D3DVIEWPORT9 port{};
         if (FAILED(dev->GetViewport(&port)) || !port.Width || !port.Height) return;

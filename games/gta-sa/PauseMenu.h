@@ -33,7 +33,7 @@ struct PauseMenu
     enum Link { CreateLobby=MainMenu::itemCount, BrowseLobbies, ShowRoom, ShowPlayers, ShowOptions, ShowProfile, Opacity, Style };
     GhostOpacity opacity;
     HudStyle style;
-    GhostColor color;
+    GhostLook look;
     bool displaySaveFailed{};
     int items[8]{};
     TitleMenu form;
@@ -81,9 +81,9 @@ struct PauseMenu
             "F6 in game for recording and playback";
         if (page==Profile)
         {
-            count=2;
-            for (int i=0;i<count;++i) strcpy_s(lines[i],form.profile.label(i));
-            prompt=form.profile.hint(row);
+            count=form.profileRows();
+            for (int i=0;i<count;++i) strcpy_s(lines[i],form.profileLabel(i));
+            prompt=form.profileHint(row);
         }
         else if (page==Directory)
         {
@@ -169,7 +169,7 @@ struct PauseMenu
                 prompt=displaySaveFailed ? "Changed for this session. Cannot save GhostRunSA.ini." :
                     row>=0 && row<count && items[row]==Opacity ? "Left / right changes other runners' opacity. Radar arrows stay visible." :
                     row>=0 && row<count && items[row]>=Style ? "Left / right adjusts it. F6 in game shows changes live." :
-                    "Pick your ghost colour in game: F6 > Adjust HUD.";
+                    "Your own ghost is under Player settings.";
             }
             else if (page==Room)
             {
@@ -232,7 +232,7 @@ struct PauseMenu
                 }
                 add(ShowOptions,"Ghost and display");
                 add(ShowProfile,"Player settings");
-                if (row==count-1) prompt="Change your nickname and relay.";
+                if (row==count-1) prompt="Change your nickname, relay and ghost.";
             }
         }
         strcpy_s(hint,prompt);
@@ -268,7 +268,7 @@ struct PauseMenu
         if (page==Results || page==Players) return 0;
         if (page==Profile)
         {
-            if (!direction) form.profile.begin(i);
+            form.profileInput(i,direction);
             return 0;
         }
         if (page==Directory)

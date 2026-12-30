@@ -41,12 +41,12 @@ public:
     static constexpr int editorWidth=330,editorHeight=74+26*DisplayEditor::Count;
     template<class Rect>
     void drawEditor(const DisplayEditor& editor,const HudStyle& style,const GhostOpacity& opacity,
-                    const GhostColor& color,Rect rect)
+                    const GhostLook& color,Rect rect)
     {
         if (!editor.open || !normal.init(14) || !clock.init(17)) return;
         rect(0,0,editorWidth,editorHeight,0xF40D1621);
         rect(0,0,editorWidth,2,mint);
-        clock.draw(14,20,"HUD and ghost colour",white,rect);
+        clock.draw(14,20,"HUD and ghost",white,rect);
         for (int i=0;i<DisplayEditor::Count;++i)
         {
             const int y=38+26*i;
@@ -63,13 +63,13 @@ public:
             // The whole hue range, with a taller block at the selection.
             for (int hue=0;hue<36;++hue)
             {
-                const bool here=color.values[GhostColor::Hue]==hue*10;
-                rect(128+3*hue,y+(here ? 3 : 8),3,here ? 18 : 8,GhostColor::shade(hue*10,
-                    color.values[GhostColor::Saturation],color.values[GhostColor::Brightness]));
+                const bool here=color.values[GhostLook::Hue]==hue*10;
+                rect(128+3*hue,y+(here ? 3 : 8),3,here ? 18 : 8,GhostLook::shade(hue*10,
+                    color.values[GhostLook::Saturation],color.values[GhostLook::Brightness]));
             }
         }
-        const char* hint=editor.row==DisplayEditor::Hue && color.automatic() ? "Auto uses your seat's colour in the room." :
-            editor.row>=DisplayEditor::Hue && editor.row<DisplayEditor::Done ? "This is how other runners see you." :
+        const char* hint=editor.row>=DisplayEditor::Character && editor.row<DisplayEditor::Done ?
+            color.hint(editor.row-DisplayEditor::Character) :
             "Arrows change values. Backspace closes.";
         normal.draw(14,editorHeight-18,hint,muted,rect);
     }
@@ -92,10 +92,12 @@ public:
         for (int i=0;i<GestureWheel::count;++i)
         {
             const float a=i*step,left=a-step*.48f,right=a+step*.48f;
-            const bool chosen=wheel.choice==i;
-            arc(left,right,76,chosen ? 172.f : 165.f,chosen ? mint : 0xED102331,16);
+            const auto* text=wheel.label(i);
+            const bool chosen=text && wheel.choice==i;
+            arc(left,right,76,chosen ? 172.f : 165.f,chosen ? mint : text ? 0xED102331 : 0x70102331,16);
+            if (!text) continue;
             arc(left,right,76,79,chosen ? white : 0xFF376374,16);
-            label(clock,int(121*std::sin(a)),int(-121*std::cos(a)),gestures[wheel.index(i)].label,chosen ? 0xFF0D1621 : white);
+            label(clock,int(121*std::sin(a)),int(-121*std::cos(a)),text,chosen ? 0xFF0D1621 : white);
         }
         arc(0,step*GestureWheel::count,0,71,0xF40D1621,64);
         char heading[32]{};

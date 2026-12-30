@@ -86,7 +86,7 @@ struct TestGestures
     inline static int requests{},model{},ped{},blends{},owner{};
     static bool available() { return known; }
     static void request(int id) { ++requests; model=id; }
-    static bool playPed(uintptr_t,int id) { ped=id; return true; }
+    static uintptr_t playPed(uintptr_t,int id) { ped=id; return 1; }
     static uintptr_t find(const char* clip,uintptr_t block)
     {
         static int hierarchy[4];
@@ -94,7 +94,13 @@ struct TestGestures
         hierarchy[3]=owner;
         return exists ? uintptr_t(hierarchy) : 0;
     }
-    static bool blend(uintptr_t,uintptr_t) { ++blends; return true; }
+    static uintptr_t blend(uintptr_t,uintptr_t) { ++blends; return 2; }
+    inline static int loops{},stops{};
+    inline static bool alive=true;
+    static uintptr_t hierarchy(uintptr_t association) { return association*16; }
+    static uintptr_t playing(uintptr_t,uintptr_t clip) { return alive ? clip/16 : 0; }
+    static void loop(uintptr_t) { ++loops; }
+    static void stop(uintptr_t) { ++stops; }
 };
 
 static void testGestureStreaming()
@@ -160,6 +166,46 @@ static void testGestureStreaming()
     assert(step(7000)==P::Failed);
     player.select(GestureWheel::total,1,7000);
     assert(!player.waiting());
+    // Loops: repeat until stopped once, by F7 or by losing control.
+    {
+        const int dance=int(std::find_if(std::begin(gestures),std::end(gestures),
+            [](const Gesture& g) { return g.flags&Loop; })-std::begin(gestures));
+        assert(dance<GestureWheel::total && !T::loops && !T::stops);
+        P loop;
+        loop.ped=1;
+        loop.active=dance;
+        loop.clip=32;
+        loop.track<T>(1,true,false);
+        assert(loop.looping() && !T::stops);
+        loop.track<T>(1,true,true);
+        loop.track<T>(1,true,true);
+        assert(!loop.looping() && loop.active==dance && T::stops==1);
+        T::alive=false;
+        loop.track<T>(1,true,false);
+        assert(loop.active<0);
+        T::alive=true;
+        loop.active=dance;
+        loop.stopping=false;
+        loop.track<T>(1,false,false);
+        assert(T::stops==2);
+        loop.track<T>(2,true,false);
+        assert(loop.active<0);
+        // A one-shot gesture is never cut short.
+        loop.select(0,1,0);
+        assert(loop.update<T>(1,true,0)==P::Played && loop.active==0 && !loop.looping() && !T::loops);
+        loop.track<T>(1,true,true);
+        assert(T::stops==2 && loop.active==0);
+        // The game's structures: walk the list, loop, then fade out.
+        alignas(4) BYTE associations[2][0x40]{};
+        GestureCalls::loop(uintptr_t(associations[0]));
+        auto& flags=*reinterpret_cast<WORD*>(associations[0]+0x2E);
+        assert(flags==2);
+        flags=0x18;
+        GestureCalls::loop(uintptr_t(associations[0]));
+        assert(flags==0x12);
+        GestureCalls::stop(uintptr_t(associations[0]));
+        assert(flags==0x16 && *reinterpret_cast<float*>(associations[0]+0x1C)==-4.f);
+    }
     blocks=0;
     memset(block,0,32);
     puts("Streamed gestures: load, reuse, timeout, replacement and cancel passed");
@@ -964,6 +1010,7 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     overlay.remoteOpacity.percent=0;
     // A chosen colour reaches the radar arrow without disturbing the name.
     guestGame.ghostColor=0xFF12AB34;
+    guestGame.nsfwGesture=true;
     for (int i=0;i<15;++i)
     {
         t+=50;
@@ -972,6 +1019,7 @@ static void testRoomCodeInGame(const Sample& viewer,uintptr_t ped)
     }
     assert(markers.count==1 && markers.items[0].color==0xFF12AB34 && !strcmp(overlay.names[1].data(),"Kacper"));
     guestGame.ghostColor=0;
+    guestGame.nsfwGesture=false;
     for (int i=0;i<15;++i)
     {
         t+=50;
@@ -2411,13 +2459,30 @@ static void testDoors()
     // The colour travels behind the longest name and is stripped on arrival.
     assert(cleanName("ABCDEFGHIJKL",12,s.name) && !lan::wireColor(s));
     const auto name=s.name;
-    lan::setWireColor(s,0xFF80FF01);
-    assert(lan::valid(s) && lan::wireColor(s)==0xFF80FF01 && !strcmp(s.name.data(),"ABCDEFGHIJKL"));
+    lan::setWireColor(s,0xFF80FF02);
+    assert(lan::valid(s) && lan::wireColor(s)==0xFF80FF02 && !lan::wireNsfw(s) && !strcmp(s.name.data(),"ABCDEFGHIJKL"));
     lan::setWireColor(s,0);
     assert(s.name==name);
     s.name[12]='M';
     assert(!lan::valid(s));
     s.name={};
+    // So does the character, without changing the door it is packed with.
+    lan::setWireCharacter(s,31);
+    assert(lan::valid(s) && lan::wireCharacter(s)==31);
+    lan::Track track;
+    track.update(s,1,1);
+    assert(track.character==31 && track.current.door==7 && !track.nsfw(1));
+    // A marked gesture is flagged with or without a colour, then expires.
+    for (DWORD tint:{0u,0xFF80FF02u})
+    {
+        lan::setWireColor(s,tint,true);
+        assert(lan::valid(s) && lan::wireNsfw(s) && lan::wireColor(s)==tint);
+    }
+    track.update(s,2,1000);
+    assert(track.nsfw(1000) && track.nsfw(1499) && !track.nsfw(1502) && !track.current.name[15]);
+    s.name={};
+    lan::setWireCharacter(s,0);
+    assert(s.door==7);
     s.actor.area=0;
     assert(!lan::valid(s));
     s.actor.area=10;

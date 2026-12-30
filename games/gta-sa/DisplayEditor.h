@@ -7,14 +7,14 @@ namespace ghost
 // The caller applies changes every frame and saves them once on close.
 struct DisplayEditor
 {
-    enum Row { Size, Opacity, Background, Corner, Ghosts, Hue, Saturation, Brightness, Done, Count };
-    static_assert(int(Ghosts)==int(HudStyle::Count) && int(Brightness)-int(Hue)+1==int(GhostColor::Count));
+    enum Row { Size, Opacity, Background, Corner, Ghosts, Character, Hue, Saturation, Brightness, Emotes, Done, Count };
+    static_assert(int(Ghosts)==int(HudStyle::Count) && int(Emotes)-int(Character)+1==int(GhostLook::Count));
     bool open{};
     int row{};
 
-    bool previewsGhost() const { return open && row>=Ghosts && row<Done; }
+    bool previewsGhost() const { return open && row>=Ghosts && row<Emotes; }
     // Expects keys with repeat already applied. False once it closes.
-    bool update(unsigned pressed,HudStyle& style,GhostOpacity& opacity,GhostColor& color)
+    bool update(unsigned pressed,HudStyle& style,GhostOpacity& opacity,GhostLook& look)
     {
         if (!open) return false;
         if ((pressed&(KeyBack|KeyMenu)) || ((pressed&KeyEnter) && row==Done)) return open=false;
@@ -23,21 +23,19 @@ struct DisplayEditor
         if (!direction || row==Done) return true;
         if (row<Ghosts) style.change(row,direction);
         else if (row==Ghosts) opacity.change(direction);
-        else color.change(row-Hue,direction);
+        else look.change(row-Character,direction);
         return true;
     }
-    static void describe(int row,const HudStyle& style,const GhostOpacity& opacity,const GhostColor& color,
+    static void describe(int row,const HudStyle& style,const GhostOpacity& opacity,const GhostLook& look,
                          const char*& name,char (&value)[24])
     {
-        static constexpr const char* ghosts[]={"Other ghosts","My ghost colour","Saturation","Brightness","Done"};
-        name=row<Ghosts ? HudStyle::labels[row] : ghosts[row-Ghosts];
+        name=row<Ghosts ? HudStyle::labels[row] : row==Ghosts ? "Other ghosts" :
+            row==Done ? "Done" : GhostLook::labels[row-Character];
         value[0]=0;
         if (row==Corner) strcpy_s(value,HudStyle::corners[style.values[row]]);
         else if (row<Ghosts) sprintf_s(value,"%d%%",style.values[row]);
         else if (row==Ghosts) sprintf_s(value,"%u%%",opacity.percent);
-        else if (row!=Done && color.automatic()) strcpy_s(value,row==Hue ? "Auto" : "-");
-        else if (row==Hue) sprintf_s(value,"%d/36",color.values[GhostColor::Hue]/10+1);
-        else if (row!=Done) sprintf_s(value,"%d%%",color.values[row-Hue]);
+        else if (row!=Done) look.describe(row-Character,value);
     }
 };
 }

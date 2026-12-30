@@ -50,7 +50,24 @@ void applyDisplay()
 {
     overlay.remoteOpacity=pauseMenu.opacity;
     overlay.style=pauseMenu.style;
-    lanGame.ghostColor=pauseMenu.color.argb();
+    lanGame.ghostColor=pauseMenu.look.argb();
+    lanGame.ghostCharacter=pauseMenu.look.character();
+    lanGame.showNsfw=pauseMenu.look.showNsfw();
+}
+// The menus change the same settings. Save each step there.
+void applyLook()
+{
+    static ghost::GhostLook applied;
+    static bool loaded{};
+    if (loaded && applied==pauseMenu.look) return;
+    applied=pauseMenu.look;
+    lanGame.ghostColor=applied.argb();
+    lanGame.ghostCharacter=applied.character();
+    lanGame.showNsfw=applied.showNsfw();
+    wchar_t path[MAX_PATH]{};
+    if (loaded) pauseMenu.displaySaveFailed=!ghost::lan::RoomFiles::beside(moduleHandle,L"GhostRunSA.ini",path) ||
+        !applied.save(path);
+    loaded=true;
 }
 void closeEditor()
 {
@@ -59,7 +76,7 @@ void closeEditor()
     bool saved=ghost::lan::RoomFiles::beside(moduleHandle,L"GhostRunSA.ini",path);
     if (saved)
     {
-        saved=pauseMenu.opacity.save(path) && pauseMenu.color.save(path);
+        saved=pauseMenu.opacity.save(path) && pauseMenu.look.save(path);
         for (int i=0;i<ghost::HudStyle::Count;++i) saved=pauseMenu.style.save(i,path) && saved;
     }
     pauseMenu.displaySaveFailed=!saved;
@@ -110,7 +127,7 @@ void drawPlayback(DWORD now, const ghost::Sample& viewer, bool showHud)
         overlay.draw(device,replay,now,viewer,&target,false,models,nullptr,0,nullptr,nullptr,nullptr,lanGame.ghostColor);
     overlay.draw(device,replay,now,viewer,visible ? &pose : nullptr,showHud,models,lanGame.label(),0,lanGame.raceLabel(),&view,&lanGame.standings,
         lanGame.ghostColor);
-    if (displayEditor.open) overlay.drawEditor(device,displayEditor,pauseMenu.color);
+    if (displayEditor.open) overlay.drawEditor(device,displayEditor,pauseMenu.look);
     if (wheel.open) overlay.drawWheel(device,wheel);
 }
 
@@ -227,9 +244,11 @@ void readFlags()
         {
             pauseMenu.opacity.load(path);
             pauseMenu.style.load(path);
-            pauseMenu.color.load(path);
+            pauseMenu.look.load(path);
         }
         applyDisplay();
+        applyLook();
+        titleMenu.look=pauseMenu.form.look=&pauseMenu.look;
     }
 }
 
@@ -519,15 +538,21 @@ void __cdecl drawFrame()
         (!uiContext.racing || (uiContext.running && lanGame.feed.banner)) && freeToGesture(s);
     const int direction=(pressed&KeyRight) ? 1 : (pressed&KeyLeft) ? -1 : 0;
     const int pageStep=(pressed&KeyDown) ? 1 : (pressed&KeyUp) ? -1 : -mouseWheel;
+    wheel.hideNsfw=!pauseMenu.look.showNsfw();
+    const bool stopLoop=f7 && !wheel.held;
     const int gesture=wheel.update((f7 || wheel.open) && canGesture,f7,direction,mouseX,mouseY,pageStep);
     if (gesture>=0) gesturePlayer.select(gesture,entity,now);
     if (gesturePlayer.update(entity,canGesture,now)==GesturePlayer::Failed)
         lanGame.say(now,"This animation is not available.");
+    if (gesturePlayer.active>=0)
+        gesturePlayer.track(entity,(!uiContext.racing || (uiContext.running && lanGame.feed.banner)) &&
+            freeToGesture(s),stopLoop,wheel.hideNsfw);
+    lanGame.nsfwGesture=gesturePlayer.nsfw();
     // The editor takes the menu keys. F9 and F10 keep working.
     const unsigned menuKeys=displayEditor.open ? pressed&(KeyReady|KeyStart) : pressed;
     if (displayEditor.open)
     {
-        if (!displayEditor.update(ui.repeat(pressed,held,now),pauseMenu.style,pauseMenu.opacity,pauseMenu.color)) closeEditor();
+        if (!displayEditor.update(ui.repeat(pressed,held,now),pauseMenu.style,pauseMenu.opacity,pauseMenu.look)) closeEditor();
         applyDisplay();
     }
     static bool wasOpen{};
@@ -574,11 +599,12 @@ void __cdecl drawFrame()
     IDirect3DDevice9* device{};
     if (displayEditor.previewsGhost() && readAt(0xC97C28,0,device) && device)
     {
-        // A still copy of the player beside them, in the colour being picked.
+        // The player's ghost beside them, as other runners will see it.
         static Models preview;
         Sample copy=s;
         preview.beginLiveFrame();
         preview.capture(entity,copy);
+        lanGame.characterModels.dress(preview,copy,lanGame.ghostCharacter);
         copy.position=copy.position+copy.right*(s.riding ? 4.f : 2.f);
         overlay.draw(device,replay,now,s,&copy,false,preview,nullptr,0,nullptr,nullptr,nullptr,
             lanGame.ghostColor ? lanGame.ghostColor : Overlay::runnerColor(1),
@@ -996,7 +1022,7 @@ void __fastcall titleProcess(BYTE* manager,void*)
         const auto e=menuEvent(manager,titleMenu);
         if (e.back) action=titleMenu.activate(titleMenu.rows()-1);
         else if (e.activate) action=titleMenu.activate(e.row);
-        else if (e.direction && before>=TitleMenu::Setup)
+        else if (e.direction && (before>=TitleMenu::Setup || before==TitleMenu::Profile))
             titleMenu.adjust(e.row,e.direction,GetAsyncKeyState(VK_SHIFT)<0,GetAsyncKeyState(VK_CONTROL)<0);
         else if (e.start && before==TitleMenu::Room && titleMenu.host)
             action=titleMenu.solo() ? TitleMenu::Solo : titleMenu.canStart ? TitleMenu::Start : TitleMenu::None;
@@ -1011,7 +1037,7 @@ void __fastcall titleProcess(BYTE* manager,void*)
         {
             titleMenu.row=selected-1;
             if (before==TitleMenu::Directory) titleMenu.browser.row=titleMenu.row;
-            if ((pressed&(KeyLeft|KeyRight)) && before>=TitleMenu::Setup)
+            if ((pressed&(KeyLeft|KeyRight)) && (before>=TitleMenu::Setup || before==TitleMenu::Profile))
                 titleMenu.adjust(titleMenu.row,(pressed&KeyRight) ? 1 : -1,
                     GetAsyncKeyState(VK_SHIFT)<0,GetAsyncKeyState(VK_CONTROL)<0);
             else if (activated>=0) action=titleMenu.activate(activated);
@@ -1023,6 +1049,7 @@ void __fastcall titleProcess(BYTE* manager,void*)
         }
     }
     else if (nativePages && screen==34 && (pressed&KeyMenu)) titleMenu.open();
+    applyLook();
     lanGame.titleFrame(moduleHandle,GetTickCount(),titleMenu,action);
     checkNativeLoad(manager);
     if (lanGame.loadRequested())
@@ -1185,6 +1212,7 @@ void __fastcall pauseProcess(BYTE* manager,void*)
     }
     if (command&CmdHud) hud=!hud;
     if (command&CmdDetails) overlay.toggleDetails();
+    applyLook();
     if (pauseMenu.opacity.percent!=overlay.remoteOpacity.percent)
     {
         overlay.remoteOpacity=pauseMenu.opacity;

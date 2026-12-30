@@ -62,9 +62,9 @@ static void testPlayerSettings()
     assert(WritePrivateProfileStringW(L"Display",L"GhostOpacity",L"101",path));
     loaded.load(path);
     assert(loaded.percent==100);
-    GhostColor color,savedColor;
-    color.values[GhostColor::Hue]=200;
-    color.values[GhostColor::Brightness]=40;
+    GhostLook color,savedColor;
+    color.values[GhostLook::Hue]=200;
+    color.values[GhostLook::Brightness]=40;
     assert(color.save(path));
     savedColor.load(path);
     assert(savedColor.argb()==color.argb() && color.argb());
@@ -100,6 +100,42 @@ static void testPlayerSettings()
     type("relay.example.org:29571");
     form.finishEdit(true);
     assert(!form.editing() && strstr(t.label(1),"relay.example.org:29571"));
+    // The same page sets the ghost, from the title screen or a lobby.
+    {
+        GhostLook look;
+        t.look=&look;
+        assert(t.rows()==8 && !look.showNsfw() && strstr(t.label(6),"Hidden"));
+        front::Page page(t);
+        assert(page.rows[0].mark==front::Mark::Edit && !page.rows[1].arrows && page.rows[2].arrows && page.rows[5].arrows);
+        assert(!strcmp(page.rows[2].label,"My ghost") && !strcmp(page.rows[2].value,"CJ"));
+        t.adjust(2,1,false);
+        assert(look.character()==1 && strstr(t.label(2),"Big Smoke"));
+        t.activate(2);
+        assert(look.character()==2 && !form.editing());
+        t.adjust(3,-1,false);
+        assert(look.argb() && strstr(t.label(3),"36/36"));
+        t.adjust(6,1,false);
+        assert(look.showNsfw() && strstr(t.label(6),"Shown"));
+        t.adjust(0,1,false);
+        assert(!form.editing());
+        t.row=2;
+        assert(strstr(t.prompt(),"instead of CJ"));
+        assert(look.save(path));
+        GhostLook again;
+        again.load(path);
+        assert(again==look);
+        PauseMenu paused;
+        paused.form.look=&look;
+        paused.show(PauseMenu::Profile);
+        MenuContext context;
+        SegmentMenu setup;
+        FinishFeed none;
+        paused.build(context,setup,none,nullptr,nullptr,0);
+        assert(paused.rows()==8 && strstr(paused.label(2),"Sweet"));
+        paused.input(2,-1,false,false,setup,0);
+        assert(look.character()==1);
+        t.look=nullptr;
+    }
     t.back();
     assert(t.page==TitleMenu::Home && t.row==3);
 
@@ -988,21 +1024,21 @@ int main()
     };
     static Hud hud;
     {
-        static_assert(GestureWheel::total==36);
         DisplayEditor editor;
         HudStyle style;
         GhostOpacity opacity;
-        GhostColor color;
+        GhostLook color;
         assert(!editor.update(KeyRight,style,opacity,color) && style.values[0]==100);
         editor.open=true;
         assert(editor.update(KeyRight,style,opacity,color) && style.values[HudStyle::Size]==110);
         for (int row=0;row<DisplayEditor::Count;++row)
         {
             editor.row=row;
-            assert(editor.previewsGhost()==(row>=DisplayEditor::Ghosts && row<DisplayEditor::Done));
+            color.values[GhostLook::Character]=row%characterCount;
+            assert(editor.previewsGhost()==(row>=DisplayEditor::Ghosts && row<DisplayEditor::Emotes));
             for (bool automatic:{true,false})
             {
-                color.values[GhostColor::Hue]=automatic ? 360 : 200;
+                color.values[GhostLook::Hue]=automatic ? 360 : 200;
                 int drawn=0;
                 hud.drawEditor(editor,style,opacity,color,[&](int x,int y,int w,int h,DWORD) {
                     assert(x>=0 && y>=0 && x+w<=Hud::editorWidth && y+h<=Hud::editorHeight);
@@ -1015,14 +1051,20 @@ int main()
         color={};
         editor.row=DisplayEditor::Saturation;
         editor.update(KeyRight,style,opacity,color);
-        assert(!color.argb() && color.values[GhostColor::Saturation]==70);
+        assert(!color.argb() && color.values[GhostLook::Saturation]==70);
         editor.row=DisplayEditor::Hue;
         editor.update(KeyRight,style,opacity,color);
-        assert(color.values[GhostColor::Hue]==0 && color.argb()==0xFFFF4D4D);
+        assert(color.values[GhostLook::Hue]==0 && color.argb()==0xFFFF4D4D);
         editor.update(KeyLeft,style,opacity,color);
         assert(color.automatic());
-        assert(GhostColor::shade(120,100,100)==0xFF00FF00 && GhostColor::shade(240,100,100)==0xFF0000FF &&
-            GhostColor::shade(0,0,100)==0xFFFFFFFF && GhostColor::shade(60,100,40)==0xFF666600);
+        assert(GhostLook::shade(120,100,100)==0xFF00FF00 && GhostLook::shade(240,100,100)==0xFF0000FF &&
+            GhostLook::shade(0,0,100)==0xFFFFFFFF && GhostLook::shade(60,100,40)==0xFF666600);
+        assert(editor.update(KeyUp,style,opacity,color) && editor.row==DisplayEditor::Character);
+        editor.update(KeyRight,style,opacity,color);
+        assert(color.character()==1 && !strcmp(characters[1].label,"Big Smoke"));
+        editor.update(KeyLeft,style,opacity,color);
+        editor.update(KeyLeft,style,opacity,color);
+        assert(color.character()==characterCount-1);
         assert(editor.update(KeyUp,style,opacity,color) && editor.row==DisplayEditor::Ghosts);
         editor.update(KeyLeft,style,opacity,color);
         assert(opacity.percent==90);
@@ -1044,12 +1086,62 @@ int main()
             assert(menu.update(KeyEnter,KeyEnter,0,context,segment)==CmdAdjust && !menu.open());
         }
     }
+    {
+        // A gap in the middle and a short last page: 0 _ 2 3 4 5 | 6 7 _ _ _ _
+        constexpr Gesture sparse[]={{1,"A"},{},{3,"C"},{4,"D"},{5,"E"},{6,"F"},{7,"G"},{8,"H"}};
+        GestureWheel gaps;
+        gaps.items=sparse;
+        gaps.size=int(std::size(sparse));
+        gaps.update(true,true,1,0,0);
+        assert(gaps.choice==0);
+        gaps.update(true,true,1,0,0);
+        assert(gaps.choice==2);
+        gaps.update(true,true,-1,0,0);
+        assert(gaps.choice==0);
+        // Changing to a page where the selected place is empty clears it.
+        gaps.update(true,true,-1,0,0);
+        assert(gaps.choice==5);
+        gaps.update(true,true,0,0,0,1);
+        assert(gaps.page==1 && gaps.choice<0);
+        gaps.update(true,true,-1,0,0);
+        assert(gaps.choice==1);
+        gaps.update(true,true,1,0,0);
+        assert(gaps.choice==0);
+        // Pointing at an empty place selects nothing and draws no label.
+        gaps.update(true,true,0,0,100);
+        assert(gaps.choice<0);
+        int bright=0;
+        hud.drawWheel(gaps,[](int,int,int,int,DWORD) {},
+            [&](float,float,float,float,float,float,float,float,DWORD color) { bright+=color==0xFF76F1D9; });
+        assert(!bright && gaps.update(true,false,0,0,0)<0 && !gaps.open);
+        gaps.update(true,true,1,0,0);
+        assert(gaps.update(true,false,0,0,0)==6);
+        // Hidden gestures leave their place empty until the player allows them.
+        constexpr Gesture marked[]={{1,"A"},{2,"B",nullptr,nullptr,Loop|Nsfw},{3,"C"}};
+        GestureWheel filtered;
+        filtered.items=marked;
+        filtered.size=int(std::size(marked));
+        for (bool hide:{true,false})
+        {
+            filtered.hideNsfw=hide;
+            assert(!filtered.label(1)==hide);
+            filtered.update(true,true,1,0,0);
+            filtered.update(true,true,1,0,0);
+            assert(filtered.update(true,false,0,0,0)==(hide ? 2 : 1));
+        }
+        // A page with nothing on it cannot select or hang.
+        gaps.size=6;
+        gaps.update(true,true,1,0,0);
+        assert(gaps.page==1 && gaps.choice<0 && gaps.update(true,false,0,0,0)<0);
+    }
     GestureWheel wheel;
     assert(wheel.update(true,true,0,0,0)<0 && wheel.open && wheel.choice<0);
     for (int slot=0;slot<GestureWheel::total;++slot)
     {
         const int i=slot%GestureWheel::count;
         const auto& item=gestures[slot];
+        if (slot && !i) wheel.update(true,true,0,0,0,1);
+        if (!item.label) continue;
         assert(item.block ? item.clip && item.id<0 && strlen(item.block)<16 : item.id>=0 && !item.clip);
         for (int j=0;j<slot;++j)
         {
@@ -1057,7 +1149,6 @@ int main()
             assert(!item.block ? other.block || item.id!=other.id :
                 !other.block || _stricmp(item.block,other.block) || _stricmp(item.clip,other.clip));
         }
-        if (slot && !i) wheel.update(true,true,0,0,0,1);
         const float a=i*GestureWheel::step;
         wheel.update(true,true,0,100*std::sin(a),-100*std::cos(a));
         assert(wheel.choice==i && wheel.index(i)==slot);
@@ -1078,7 +1169,7 @@ int main()
     wheel.update(true,true,0,0,0,-1);
     assert(wheel.page==GestureWheel::pages-1 && wheel.update(true,false,0,0,0)<0);
     wheel.update(true,true,-1,0,0);
-    assert(wheel.choice==GestureWheel::count-1);
+    assert(wheel.label(wheel.choice) && wheel.index(wheel.choice)==GestureWheel::total-1);
     wheel.update(true,true,1,0,0,1);
     assert(wheel.choice==0 && !wheel.page);
     assert(wheel.update(false,true,0,0,0)<0 && !wheel.open);

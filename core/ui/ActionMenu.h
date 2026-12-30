@@ -88,7 +88,7 @@ public:
             "Join copied room code","Create new room","Reconnect to last room","Demo room (solo test)",
             "Cancel connecting","Copy room code","Role","Leave room",
             "Segment setup",Text::prepare,"Ready","Start countdown","Finish now","Reset race","Stop race","Show results",
-            "Record ghost","Save reference replay","Play last take","HUD","Details","Adjust HUD and ghost colour"
+            "Record ghost","Save reference replay","Play last take","HUD","Details","Adjust HUD and ghost"
         };
         static_assert(std::size(names)==itemCount);
         name=names[item];

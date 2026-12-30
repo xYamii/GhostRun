@@ -26,8 +26,10 @@ packs. You can keep the packs and INI files from 0.0.16-alfa.
   runners and their name tags in 10% steps. At 0% the radar arrows remain.
 - In the same menu, adjust the size, opacity, background and corner of the
   live clock and standings. The settings persist in `GhostRunSA.ini`.
-- **F6 > Adjust HUD and ghost colour** changes the HUD live during gameplay.
-- Pick your own ghost colour there, with hue, saturation and brightness.
+- **F6 > Adjust HUD and ghost** changes the HUD live during gameplay.
+- Appear to others as Big Smoke or one of 30 more characters. Choose
+  **My ghost** there or in **Player settings**, also from the lobby.
+- Pick your own ghost colour in the same places, with hue, saturation and brightness.
   Other runners see it on your ghost, name tag and radar arrow. **Auto**
   keeps the seat colour.
 - Each runner's ghost and name tag match their arrow on the radar and
@@ -36,7 +38,10 @@ packs. You can keep the packs and INI files from 0.0.16-alfa.
   with the mouse or Left / Right. Release F7 to play it. Backspace cancels.
   Scroll or press Up / Down to switch between six pages: **Gestures**,
   **Casual**, **Reactions**, **Memes**, **Finish** and **Party**. All 36
-  gestures use the game's own animations.
+  gestures use the game's own animations. Dances repeat until F7 or another
+  gesture. Each player chooses whether to see gestures marked NSFW.
+- The ZIPs no longer contain GhostRunPack.exe. It is a separate, optional
+  download for making your own packs, updated only when it changes.
 - **Stop race** keeps the menu open. Numeric goals wrap from the maximum
   to 1 with Right and from 1 to the maximum with Left.
 - The clock, splits, gaps and results show hours starting at 1:00:00.000.

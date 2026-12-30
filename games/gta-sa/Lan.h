@@ -142,18 +142,31 @@ inline void setWireLeg(State& s,BYTE leg) { s.progress.reserved[0]=leg; }
 inline BYTE wireTest(const State& s) { return s.progress.reserved[1]; }
 inline void setWireTest(State& s,BYTE test) { s.progress.reserved[1]=test; }
 // The runner's chosen ghost colour rides behind the name's terminator as RGB.
-// Zero means the seat colour. lan::Track strips it before names are compared.
+// Zero means the seat colour. The lowest blue bit instead marks a gesture
+// tagged Nsfw, so that viewers can hide it. lan::Track strips it before names are compared.
 constexpr size_t wireColorAt=nameLength+1;
 static_assert(wireColorAt+3==std::tuple_size<RunnerName>::value);
 inline DWORD wireColor(const State& s)
 {
     DWORD rgb=0;
     for (size_t i=wireColorAt;i<s.name.size();++i) rgb=rgb<<8 | BYTE(s.name[i]);
+    rgb&=~1u;
     return rgb ? rgb|0xFF000000 : 0;
 }
-inline void setWireColor(State& s,DWORD color)
+inline bool wireNsfw(const State& s) { return s.name.back()&1; }
+inline void setWireColor(State& s,DWORD color,bool nsfw=false)
 {
+    color=(color&~1u) | DWORD(nsfw);
     for (size_t i=s.name.size();i-->wireColorAt;color>>=8) s.name[i]=char(color&255);
+}
+// The chosen character uses the five bits a door index never needs. Like
+// the colour it stays out of the track, where doors are compared directly.
+constexpr int doorBits=11;
+static_assert(maxDoor<(1<<doorBits));
+inline int wireCharacter(const State& s) { return s.door>>doorBits; }
+inline void setWireCharacter(State& s,int character)
+{
+    s.door=WORD((s.door&((1<<doorBits)-1)) | character<<doorBits);
 }
 static_assert(sizeof(Datagram)==1400 && sizeof(SaveChunk)==sizeof(State));
 static_assert(sizeof(SharedChunk)==sizeof(State));
@@ -170,13 +183,14 @@ inline bool validPose(const Pose& p)
 inline bool valid(const State& s)
 {
     const auto& c=s.control;
+    const int door=s.door&((1<<doorBits)-1);
     if (!validControl(c,s.presence)) return false;
     const bool organizer=s.presence==Presence::Organizer;
     if (s.signal>RunSignal::Retrying || (s.loadMask && (s.signal!=RunSignal::None ||
         !c.epoch || c.runners || !c.segment.first || bool(s.loadMask&1)==organizer)) ||
         (s.signal==RunSignal::Stop && (!c.epoch || c.runners)) ||
         (s.signal==RunSignal::Retrying && (!c.ready || !s.holding || !c.epoch || s.presence!=Presence::World)) ||
-        (s.signal==RunSignal::Failed && c.ready) || s.door>maxDoor || (s.door && !s.actor.area) ||
+        (s.signal==RunSignal::Failed && c.ready) || door>maxDoor || (door && !s.actor.area) ||
         !c.segment.valid() || c.request>saves::chunks ||
         (c.segment.source && c.segment.hash==SaveHash{}) ||
         (c.segment.newGame() && (c.files.length || c.request)) ||
@@ -208,7 +222,7 @@ inline bool valid(const State& s)
     if (s.presence!=Presence::World)
     {
         const Pose empty{};
-        return s.holding==1 && !s.entering && !s.count && !s.door && !c.countdownAck &&
+        return s.holding==1 && !s.entering && !s.count && !door && !c.countdownAck &&
             (!c.runners || organizer) && (!c.ready || s.presence==Presence::Title) &&
             !memcmp(&s.actor,&empty,sizeof(Pose)) && !memcmp(&s.target,&empty,sizeof(Pose));
     }
@@ -243,6 +257,8 @@ struct Track : VehicleTrack<PeerHistory<State>>
 {
     BYTE schoolTest{};
     DWORD color{};  // chosen ghost colour, or 0 for the seat colour
+    DWORD nsfwAt{};     // last snapshot marked Nsfw, or 0
+    int character{};    // index into characters, 0 for CJ
     BYTE leg{};     // wireLeg of the latest accepted snapshot
     void update(State s,uint64_t time,DWORD now)
     {
@@ -251,9 +267,14 @@ struct Track : VehicleTrack<PeerHistory<State>>
         schoolTest=wireTest(s);
         setWireTest(s,0);
         color=wireColor(s);
+        if (wireNsfw(s)) nsfwAt=now|1;
         setWireColor(s,0);
+        character=wireCharacter(s);
+        setWireCharacter(s,0);
         VehicleTrack::update(s,time,now);
     }
+    // Outlast the fade-out and the blend from the last marked pose.
+    bool nsfw(DWORD now) const { return nsfwAt && LONG(now-nsfwAt)<500; }
     bool urgent(const State& next) const
     {
         return next.signal==RunSignal::Retrying && current.signal!=RunSignal::Retrying &&

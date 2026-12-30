@@ -193,13 +193,18 @@ replay export, HUD, Details and **Ghost opacity**. Press Left or Right to
 adjust other runners and their name tags in 10% steps. The default 100%
 keeps the usual translucent look. At 0% only the radar arrows remain.
 To see changes as you make them, press **F6** in game and choose **Adjust HUD
-and ghost colour**. The live HUD stays on screen while you change it with the
+and ghost**. The live HUD stays on screen while you change it with the
 arrow keys. Backspace closes and saves. Movement is blocked while it is open,
 and the race clock keeps running.
 
-**My ghost colour** in the same panel picks how other runners see you: your
-ghost, name tag and radar arrow. Choose one of 36 hues, then adjust
-**Saturation** and **Brightness**. A still copy of your character beside you shows
+**My ghost** in the same panel picks the character other runners see instead of
+CJ, such as Big Smoke, Sweet or Tenpenny. It follows your own movements. GhostRun
+reads the shape from each viewer's `models\gta3.img`, so ghosts stay
+untextured and your own character does not change. Viewers without that model see CJ.
+
+**My ghost colour** sets your ghost, name tag and radar arrow. Choose one of
+36 hues, then adjust **Saturation** and **Brightness**. Both are also under
+**Player settings**, on the title screen and in a lobby. A still copy of your character beside you shows
 the result. **Auto** uses the colour of your seat in the room. Your own
 replay takes the chosen colour too. Two runners may pick the same colour.
 
@@ -253,6 +258,10 @@ The wheel remembers your last page. All 36 gestures use built-in GTA animations.
 scratch and more. **Reactions** includes a dodge, cowering and flinching.
 **Memes**, **Finish** and **Party** add laughs, celebrations and dances. Their
 animations load from your game on first use, so the first try can take a moment.
+Dances and a few others repeat until you press F7 or pick another gesture.
+**NSFW emotes** in Player settings is **Hidden** by default. Other ghosts then
+disappear while they play a gesture marked `Nsfw`, and those gestures leave
+your own wheel.
 These are visual effects only. Try them on foot in free roam
 or after your finish, once the game gives you control outside a mission.
 The wheel closes during a load, a countdown or a native replay.
@@ -564,7 +573,7 @@ The names `V1.grpack` and `SideMissions.grpack` are reserved for the built-in ca
    `.rep` and/or `.grr` there regardless of name, so you can keep
    `GTASAsf1.b` and `replay.rep`. Only the folder and its direct subfolders
    are scanned. Use up to 256 saves per pack.
-2. Drag the folder onto **GhostRunPack.exe** from either ZIP, or double-click
+2. Drag the folder onto **GhostRunPack.exe** (a separate download on the release page), or double-click
    the tool and choose a folder. Check the preview and pick a new filename.
    The tool verifies each entry after writing. Drop an existing pack onto
    the tool to check it again. The tool runs independently of GTA.
@@ -1055,19 +1064,22 @@ in DxWnd after changing the game integration.
 
 Run `python package.py` after building the plugin and preparing all three
 packs in `build/`. It verifies their contents against the catalogues and
-writes `dist/GhostRunSA-p<protocol>-<hash>` plus a ZIP. The supplied saves
-are packaged unchanged. Distribute this one ZIP. It also includes
-the ASI, GhostRunPack.exe, SHA256SUMS.txt, example INIs, README.md,
-RELEASE_NOTES.md and INSTALL.txt.
+writes two ZIPs to `dist`: `GhostRunSA-p<protocol>-<hash>.zip` with the
+supplied saves unchanged, and `-no-pack.zip` for players who already have
+them. Both include the ASI, SHA256SUMS.txt, example INIs, README.md,
+RELEASE_NOTES.md and INSTALL.txt. Neither contains an executable.
+
+GhostRunPack.exe is a separate release file. The script writes it to
+`dist/GhostRunPack-<hash>` and says **CHANGED** only when that build is new.
+Otherwise the last released copy is still current. The hash is stable when
+you rebuild in the same checkout.
 Close GTA and back up your previous files before copying the update by hand.
 To restore the previous build, close GTA and copy those backups back.
 
 The Release build also builds GhostRunPack.exe. GridTests runs it to
 test sharing between two local clients. `test_pack.py` checks pairing,
 bad inputs and damaged packs. `test_package.py` uses both Release binaries
-and the built-in packs to verify the release ZIP and its checksums.
-The optional `--no-pack` flag is available for local testing without the
-built-in saves.
+and the built-in packs to verify both ZIPs, their checksums and the separate tool.
 
 Run `python catalogue.py` for V1 and `python catalogue.py --side` for the
 Zero, Cesar and Heist folders in `games/gta-sa/nmg save`. Use `--saves PATH`
