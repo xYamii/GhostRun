@@ -232,8 +232,9 @@ During a race
 Use Esc > GhostRun > Ghost and display > Ghost opacity to dim other runners.
 The same menu adjusts HUD size, opacity, background and screen corner.
 Ghost colours match the arrows on the radar and full map.
-On foot outside missions after your finish, hold F7, choose a gesture
-with the mouse or Left / Right and release F7. Backspace cancels.
+On foot outside missions after your finish, hold F7. Scroll or press
+Up / Down to switch pages. Choose a gesture with the mouse or Left / Right
+and release F7. Backspace cancels.
 Reset race reloads the same segment for all runners. Stop race releases
 controls for free roam and keeps the menu open. After a race finishes,
 the host can choose a new segment immediately. After a failed mission,

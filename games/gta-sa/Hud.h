@@ -59,14 +59,18 @@ public:
             const bool chosen=wheel.choice==i;
             arc(left,right,76,chosen ? 172.f : 165.f,chosen ? mint : 0xED102331,16);
             arc(left,right,76,79,chosen ? white : 0xFF376374,16);
-            label(clock,int(121*std::sin(a)),int(-121*std::cos(a)),gestures[i].label,chosen ? 0xFF0D1621 : white);
+            label(clock,int(121*std::sin(a)),int(-121*std::cos(a)),gestures[wheel.index(i)].label,chosen ? 0xFF0D1621 : white);
         }
         arc(0,step*GestureWheel::count,0,71,0xF40D1621,64);
-        label(normal,0,-20,"GESTURES",mint);
+        char heading[32]{};
+        sprintf_s(heading,"%s   %d/%d",gesturePages[wheel.page],wheel.page+1,GestureWheel::pages);
+        label(normal,0,-20,heading,mint);
         label(clock,0,0,wheel.choice<0 ? "Select" : "Release F7",white);
         label(normal,0,21,"Backspace  Cancel",muted);
-        rect(-107,181,214,24,0xED102331);
-        label(normal,0,193,"Mouse   /   Left and right arrows",white);
+        rect(-170,181,340,24,0xED102331);
+        rect(-15,186,1,14,0xFF376374);
+        label(normal,-93,193,"Mouse or Left / Right",white);
+        label(normal,78,193,"Pages   Wheel / Up / Down",mint);
     }
 
     template<class Rect>

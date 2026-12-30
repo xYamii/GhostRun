@@ -979,11 +979,15 @@ int main()
     static Hud hud;
     GestureWheel wheel;
     assert(wheel.update(true,true,0,0,0)<0 && wheel.open && wheel.choice<0);
-    for (int i=0;i<GestureWheel::count;++i)
+    for (int slot=0;slot<GestureWheel::total;++slot)
     {
+        const int i=slot%GestureWheel::count;
+        const auto& item=gestures[slot];
+        for (int j=0;j<slot;++j) assert(item.id!=gestures[j].id);
+        if (slot && !i) wheel.update(true,true,0,0,0,1);
         const float a=i*GestureWheel::step;
         wheel.update(true,true,0,100*std::sin(a),-100*std::cos(a));
-        assert(wheel.choice==i);
+        assert(wheel.choice==i && wheel.index(i)==slot);
         unsigned spansDrawn{},highlight{};
         hud.drawWheel(wheel,[&](int x,int y,int width,int height,DWORD) {
             assert(x>=-180 && x+width<=180 && y>=-180 && y+height<=210);
@@ -992,13 +996,18 @@ int main()
             if (color==0xFF76F1D9) ++highlight;
         });
         assert(spansDrawn>100 && highlight==16);
-        assert(wheel.update(true,false,0,0,0)==i && !wheel.open);
+        assert(wheel.update(true,false,0,0,0)==slot && !wheel.open);
         assert(wheel.update(true,false,0,0,0)<0);
     }
+    assert(wheel.page==GestureWheel::pages-1);
+    wheel.update(true,true,0,0,0,1);
+    assert(!wheel.page && wheel.choice<0);
+    wheel.update(true,true,0,0,0,-1);
+    assert(wheel.page==GestureWheel::pages-1 && wheel.update(true,false,0,0,0)<0);
     wheel.update(true,true,-1,0,0);
     assert(wheel.choice==GestureWheel::count-1);
-    wheel.update(true,true,1,0,0);
-    assert(wheel.choice==0);
+    wheel.update(true,true,1,0,0,1);
+    assert(wheel.choice==0 && !wheel.page);
     assert(wheel.update(false,true,0,0,0)<0 && !wheel.open);
     assert(wheel.update(true,true,1,0,0)<0 && !wheel.open);
     assert(wheel.update(true,false,0,0,0)<0);

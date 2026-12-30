@@ -28,7 +28,8 @@ packs. You can keep the packs and INI files from 0.0.16-alfa.
   full map. Arrows keep updating while the pause map is open.
 - On foot in free roam or after finishing, hold **F7** and select a gesture
   with the mouse or Left / Right. Release F7 to play it. Backspace cancels.
-  All six gestures use the game's own animations.
+  Scroll or press Up / Down to switch between **Gestures**, **Casual**
+  and **Reactions**. All 18 gestures use the game's own animations.
 - **Stop race** keeps the menu open. Numeric goals wrap from the maximum
   to 1 with Right and from 1 to the maximum with Left.
 - The clock, splits, gaps and results show hours starting at 1:00:00.000.

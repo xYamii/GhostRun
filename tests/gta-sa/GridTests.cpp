@@ -77,7 +77,7 @@ static void testGestureGuards()
     controls=0;
     assert(freeToGesture(player));
     // The test process has no GTA animation manager.
-    assert(!playGesture(0,-1) && !playGesture(0,0) && !playGesture(0,GestureWheel::count));
+    assert(!playGesture(0,-1) && !playGesture(0,0) && !playGesture(0,GestureWheel::total));
 }
 
 static void testChallenges()

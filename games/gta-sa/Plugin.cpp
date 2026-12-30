@@ -487,7 +487,8 @@ void __cdecl drawFrame()
         !freezeFrame && !lanGame.blockingMovement() && !lanGame.loadRequested() && !uiContext.preparing &&
         (!uiContext.racing || (uiContext.running && lanGame.feed.banner)) && freeToGesture(s);
     const int direction=(pressed&KeyRight) ? 1 : (pressed&KeyLeft) ? -1 : 0;
-    const int gesture=wheel.update(allowGesture,f7,direction,mouseX,mouseY);
+    const int pageStep=(pressed&KeyDown) ? 1 : (pressed&KeyUp) ? -1 : -mouseWheel;
+    const int gesture=wheel.update(allowGesture,f7,direction,mouseX,mouseY,pageStep);
     if (gesture>=0) playGesture(entity,gesture);
     static bool wasOpen{};
     if (ui.open())

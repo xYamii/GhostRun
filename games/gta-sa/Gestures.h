@@ -8,27 +8,35 @@ namespace ghost
 // Default PED group, partial, non-looping clips that fade out on finish.
 // The game already owns both the animation data and the associations.
 struct Gesture { int id; const char* label; };
+inline constexpr const char* gesturePages[]={"GESTURES","CASUAL","REACTIONS"};
 inline constexpr Gesture gestures[]={
-    {13,"Taxi"}, {166,"Chat 1"}, {144,"Taunt"}, {165,"Look back"}, {164,"Shove"}, {168,"Chat 3"}
+    // Keep the original wheel positions on the first page.
+    {13,"Taxi"}, {166,"Chat 1"}, {144,"Taunt"}, {165,"Look back"}, {164,"Shove"}, {168,"Chat 3"},
+    {167,"Chat 2"}, {145,"Pick up"}, {146,"Hang up"}, {135,"Scratch"}, {153,"Door"}, {4,"Look out"},
+    {143,"Cower"}, {35,"Flinch R"}, {38,"Hit wall"}, {184,"Gut hit"}, {126,"Dodge"}, {33,"Flinch L"}
 };
 
 struct GestureWheel
 {
-    static constexpr int count=int(std::size(gestures));
+    static constexpr int count=6, pages=int(std::size(gesturePages)), total=int(std::size(gestures));
+    static_assert(count*pages==total);
     static constexpr float step=6.2831853f/count;
     bool open{},held{};
-    int choice=-1;
+    int page{},choice=-1;
     float x{},y{};
 
+    // Remember the last page, never the selection, between uses.
+    int index(int sector) const { return page*count+sector; }
     void cancel() { open=false; choice=-1; x=y=0; }
     // Cancel until key-up when another UI, a load, or a race takes over.
-    int update(bool allowed,bool down,int direction,float dx,float dy)
+    int update(bool allowed,bool down,int direction,float dx,float dy,int scroll=0)
     {
         const bool start=down && !held;
         held=down;
         if (!allowed) cancel();
         else if (start) open=true;
         if (!open) return -1;
+        if (down && scroll) page=(page+pages+(scroll>0 ? 1 : -1))%pages;
         if (direction)
         {
             choice=choice<0 ? (direction>0 ? 0 : count-1) : (choice+count+direction)%count;
@@ -44,7 +52,7 @@ struct GestureWheel
             choice=length<8 ? -1 : (int(std::round(std::atan2(x,-y)/step))+count)%count;
         }
         if (down) return -1;
-        const int result=choice;
+        const int result=choice<0 ? -1 : index(choice);
         cancel();
         return result;
     }
@@ -63,7 +71,7 @@ inline bool freeToGesture(const Sample& player)
 // the game thread. Reject an incompatible hook, group or unloaded clump.
 inline bool playGesture(uintptr_t ped,int choice)
 {
-    if (choice<0 || choice>=GestureWheel::count) return false;
+    if (choice<0 || choice>=GestureWheel::total) return false;
     constexpr uintptr_t blend=0x4D4610;
     constexpr BYTE entry[]={0x83,0xEC,0x14,0x8B,0x4C,0x24,0x18,0x8B,0x15,0x34,0xEA,0xB4,0x00};
     BYTE code[sizeof(entry)]{},type{};

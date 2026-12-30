@@ -229,7 +229,7 @@ GTA keeps its native F3 replay control.
 | --- | --- |
 | Esc | Open GTA's pause menu, or go back one page |
 | F6 | Open or close the quick menu, or close the results table |
-| Hold F7 | Choose a gesture with the mouse or Left / Right. Release F7 to play or press Backspace to cancel |
+| Hold F7 | Scroll or press Up / Down to change pages. Choose with the mouse or Left / Right. Release F7 to play or press Backspace to cancel |
 | Up / Down | Select a row |
 | Enter | Choose the selected row |
 | Left / Right | Change a value. Hold Shift for larger steps |
@@ -237,7 +237,10 @@ GTA keeps its native F3 replay control.
 | F9 | Ready or unready during gameplay |
 | F10 | Start solo, or start a multiplayer countdown when all runners are ready |
 
-The six gestures use built-in GTA animations. Try them on foot in free roam
+The wheel remembers your last page. All 18 gestures use built-in GTA animations.
+**Gestures** keeps the original six. **Casual** adds phone gestures, a
+scratch and more. **Reactions** includes a dodge, cowering and flinching.
+These are visual effects only. Try them on foot in free roam
 or after your finish, once the game gives you control outside a mission.
 The wheel closes during a load, a countdown or a native replay.
 
