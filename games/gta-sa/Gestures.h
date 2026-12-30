@@ -26,7 +26,7 @@ inline constexpr Gesture gestures[]={
     {-1,"Winner","OTB","wtchrace_win"}, {-1,"Rage quit","OTB","wtchrace_lose"}, {-1,"Come on","OTB","wtchrace_cmon"},
     {-1,"Clap","DANCING","bd_clap"}, {-1,"Wave","ON_LOOKERS","wave_loop"}, {-1,"Bring it","RIOT","RIOT_challenge"},
     {-1,"Freestyle","RAPPING","RAP_A_Loop",Loop}, {-1,"Mic drop","RAPPING","RAP_C_Loop",Loop}, {-1,"Groove","DANCING","dnce_M_a",Loop},
-    {-1,"Boogie","DANCING","dnce_M_d",Loop}, {-1,"G-Funk","GFUNK","Dance_G5",Loop}, {-1,"Club","DANCING","DAN_Loop_A",Loop}
+    {-1,"Boogie","DANCING","dnce_M_d",Loop}, {-1,"G-Funk","GFUNK","Dance_G5",Loop}, {-1,"Blowjob sit", "BLOWJOBZ", "BJ_Couch_Loop_W", Loop|Nsfw}
 };
 
 struct GestureWheel
