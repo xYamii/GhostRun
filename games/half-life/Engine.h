@@ -61,14 +61,23 @@ struct Engine
     int argumentCount() const { return at<int(*)()>(38)(); }
     const char* argument(int index) const { return at<const char*(*)(int)>(39)(index); }
     bool playingDemo() const { return static_cast<int(* const*)()>(table[85])[1]()!=0; }
-    int screenHeight() const
+    const char* setting(const char* name) const { return at<const char*(*)(const char*)>(16)(name); }
+    void screen(int& width,int& height) const
     {
-        struct { int size,width,height,flags,fontHeight; short widths[256]; } screen{sizeof(screen)};
-        at<int(*)(void*)>(12)(&screen);
-        return screen.height;
+        struct { int size,width,height,flags,fontHeight; short widths[256]; } info{sizeof(info)};
+        at<int(*)(void*)>(12)(&info);
+        width=info.width;
+        height=info.height;
     }
     void color(float r,float g,float b) const { at<void(*)(float,float,float)>(28)(r,g,b); }
     int text(int x,int y,const char* line) const { return at<int(*)(int,int,const char*)>(27)(x,y,line); }
+    void measure(const char* line,int& width,int& height) const { at<void(*)(const char*,int*,int*)>(29)(line,&width,&height); }
+    // False when the point is behind the camera. x and y run from -1 to 1.
+    bool project(Position point,Position& out) const
+    {
+        const auto triangles=static_cast<void* const*>(table[82]);
+        return !reinterpret_cast<int(*)(float*,float*)>(triangles[12])(&point.x,&out.x);
+    }
     const char* level() const { return at<const char*(*)()>(74)(); }
 };
 

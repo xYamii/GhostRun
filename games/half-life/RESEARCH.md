@@ -1,7 +1,7 @@
 # Half-Life research
 
-Notes for a GhostRun port, 2026-12-31. Steps 1 to 3 of the suggested order are
-done: see [README.md](README.md). First races are private, with up to 8 players.
+Notes for a GhostRun port, 2026-12-31. Steps 1 to 4 of the suggested order are
+done, and live ghosts from step 5: see [README.md](README.md). First races are private, with up to 8 players.
 
 Evidence labels:
 
@@ -142,6 +142,22 @@ second. At 1,468 bytes each that is **11.5 Mbit/s of upload from one player's
 PC**, and 980 packets/s against the relay's limit of 1,000. If the host's game
 stalls during a load, everyone's ghosts stall. In Half-Life that is constant.
 
+### What was built
+
+`Topics` in `relay.py`, `core/network/Topics.h` and `Live.h`. It follows the model
+below, with these differences:
+
+- There is no host at all. Everyone with the room code is equal.
+- The relay keeps the last value per player and stream, not per topic, so a runner
+  who changes map leaves nothing behind on the old one.
+- Topic rooms have their own packets on the same port. Relay version 1 is unchanged.
+- A new address must return a cookie before the relay sends it anything large, so
+  a forged address cannot aim a room's traffic at someone else.
+- Not built yet: `control` (ready, GO), neighbouring maps, spectators, map hashes.
+
+Eight simulated runners passed over UDP, TCP and the fallback, with loads, a frozen
+game and a relay restart. On loopback, a level change showed after about 60 ms.
+
 ### Proposed model
 
 The relay fans out directly. The host only controls the race setup and GO.
@@ -221,7 +237,7 @@ the same port.
 2. **Ghost test** (done): draw `player.mdl` at a fixed point, then save, load,
    record a demo and play it back.
 3. **Local ghosts** (done): record and replay a run across maps with epochs.
-4. **Relay version 2**: topics, last values and simulated clients that load,
+4. **Relay version 2** (done): topics, last values and simulated clients that load,
    stall and change maps. This needs no game and can run in parallel.
 5. **Two-player race**: presence, live ghosts, GO, splits and finish.
 6. **Neighbouring maps, spectators and larger rooms.**

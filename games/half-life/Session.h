@@ -27,6 +27,8 @@ class Session
     std::wstring ghostFile;
     Library::Choice choice=Library::Choice::Automatic;
     double lastWall{}, elapsed{};
+    uint32_t runs{};
+    bool won{};
     bool running{}, startAsked{}, stopAsked{}, storage{true};
     bool haveGap{};
     int gap{};
@@ -45,6 +47,8 @@ class Session
         elapsed=0;
         haveGap=false;
         running=true;
+        won=false;
+        ++runs;
         storage=library.begin();
         loadGhost(f.map);
         char text[128];
@@ -56,6 +60,7 @@ class Session
     {
         const auto name=library.finish(run,full);
         running=false;
+        won=full;
         char text[128];
         if (name.empty()) sprintf_s(text,"run ended, but it could not be saved");
         else sprintf_s(text,"run saved: %ls",name.c_str());
@@ -115,6 +120,8 @@ public:
     uint32_t epoch() const { return loads.epoch; }
     DWORD time() const { return now(); }
     const Run& current() const { return run; }
+    uint32_t runNumber() const { return runs; }
+    bool finished() const { return won && !running; }
     std::string news() { std::string out; out.swap(message); return out; }
 
     // "REC 1:02.3   ghost c1a0d   +0.4". A minus means you are ahead.

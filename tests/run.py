@@ -68,6 +68,11 @@ def test_hl(client):
     run(*FLAGS, f"/I{ROOT}", f"/I{HL}", ROOT / "tests/half-life/Tests.cpp", "/Fe:HlTests.exe",
         "/Fo:HlTests.obj", cwd=BUILD)
     run(BUILD / "HlTests.exe", *([Path(client).resolve()] if client else []), cwd=BUILD)
+    run(*FLAGS, f"/I{ROOT}", f"/I{HL}", ROOT / "tests/half-life/LiveTests.cpp", "/Fe:LiveTests.exe",
+        "/Fo:LiveTests.obj", cwd=BUILD)
+    run(BUILD / "LiveTests.exe", cwd=BUILD)
+    run(sys.executable, "tools/relay/test_relay.py")
+    run(sys.executable, "tools/relay/topics_e2e.py")
 
 
 if __name__ == "__main__":

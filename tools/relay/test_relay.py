@@ -336,6 +336,143 @@ class RelayTests(unittest.TestCase):
         self.assertGreater(self.relay.dropped, 0)
 
 
+class TopicTests(unittest.TestCase):
+    A, B, C = (bytes([c]) * 8 for c in b"ABC")
+
+    def setUp(self):
+        self.clock = Clock()
+        self.relay = Relay(clock=self.clock)
+        self.token = secrets.token_bytes(16)
+        self.cookies = {}
+        self.sequence = 0
+
+    def address(self, who):
+        return (f"203.0.113.{who}", 5000 + who)
+
+    def subscribe(self, who, *topics, token=None, client=None, address=None, cookie=None):
+        token = token or self.token
+        address = address or self.address(who)
+        client = client or bytes([who]) * 8
+        room = relay.hashlib.sha256(b"ghostrun topic room" + token).digest()[:16]
+        head = relay.TOPIC_UP.pack(b"GRTU", 1, relay.UP_SUBSCRIBE, 0,
+                                   cookie or self.cookies.get((address, client), bytes(8)))
+        return self.relay.handle(head + relay.SUBSCRIBE.pack(room, token, client) + b"".join(topics), address)
+
+    def join(self, who, *topics, **options):
+        address = options.get("address") or self.address(who)
+        client = options.get("client") or bytes([who]) * 8
+        [(challenge, to)] = self.subscribe(who, *topics, **options)
+        self.assertEqual((challenge[5], to, len(challenge)), (relay.DOWN_CHALLENGE, address, 16))
+        self.cookies[address, client] = challenge[8:]
+        return self.subscribe(who, *topics, **options)
+
+    def publish(self, who, topic, stream=0, sequence=None, cookie=None, body=b"sealed"):
+        if sequence is None:
+            self.sequence += 1
+            sequence = self.sequence
+        address = self.address(who)
+        head = relay.TOPIC_UP.pack(b"GRTU", 1, relay.UP_PUBLISH, 0,
+                                   cookie or self.cookies.get((address, bytes([who]) * 8), bytes(8)))
+        packet = relay.UPDATE.pack(topic, sequence, stream, bytes(3)) + body
+        return packet, self.relay.handle(head + packet, address)
+
+    def kinds(self, replies):
+        return [payload[5] for payload, _ in replies]
+
+    def test_updates_reach_subscribers_only(self):
+        for who, topic in ((1, self.A), (2, self.A), (3, self.B)):
+            self.assertEqual(self.kinds(self.join(who, topic)), [relay.DOWN_WELCOME])
+        body, sent = self.publish(1, self.A)
+        self.assertEqual(sent, [(relay.TOPIC_DOWN.pack(b"GRTD", 1, relay.DOWN_UPDATE, 0, 0) + body, self.address(2))])
+        self.subscribe(3, self.A, self.B)
+        self.assertEqual({to for _, to in self.publish(1, self.A)[1]}, {self.address(2), self.address(3)})
+        # A room with another code hears nothing.
+        self.join(4, self.A, token=secrets.token_bytes(16))
+        self.assertEqual(len(self.publish(1, self.A)[1]), 2)
+
+    def test_last_values_follow_the_runner(self):
+        self.join(1)
+        self.publish(1, self.A, stream=0)
+        self.publish(1, self.B, stream=1)
+        newest, _ = self.publish(1, self.C, stream=1)       # changed map
+        got = self.join(2, self.A, self.B, self.C)
+        self.assertEqual(self.kinds(got), [relay.DOWN_WELCOME] + 2 * [relay.DOWN_UPDATE])
+        self.assertEqual(got[2][0][8:], newest)
+        self.assertEqual(self.kinds(self.subscribe(2, self.A, self.B, self.C)), [relay.DOWN_WELCOME])
+        self.subscribe(2, self.A)
+        self.assertEqual(self.kinds(self.subscribe(2, self.A, self.C)), [relay.DOWN_WELCOME, relay.DOWN_UPDATE])
+
+    def test_late_updates_are_dropped(self):
+        self.join(1)
+        self.join(2, self.A)
+        self.assertTrue(self.publish(1, self.A, sequence=5)[1])
+        self.assertFalse(self.publish(1, self.A, sequence=5)[1])
+        self.assertFalse(self.publish(1, self.A, sequence=4)[1])
+        self.assertTrue(self.publish(1, self.A, stream=1, sequence=4)[1])
+
+    def test_addresses_must_prove_themselves(self):
+        self.join(1)
+        self.assertEqual(self.kinds(self.subscribe(2, self.A, cookie=bytes(range(8)))), [relay.DOWN_CHALLENGE])
+        self.publish(2, self.A)
+        self.assertEqual(self.publish(1, self.A)[1], [])
+        self.join(2, self.A)
+        self.assertFalse(self.publish(1, self.A, sequence=900, cookie=b"x" * 8)[1])     # spoofed address
+        self.assertTrue(self.publish(1, self.A)[1])
+
+    def test_room_holds_eight(self):
+        for who in range(1, 9):
+            self.assertEqual(self.kinds(self.join(who, self.A)), [relay.DOWN_WELCOME])
+        self.assertEqual(len(self.publish(1, self.A)[1]), 7)
+        self.assertEqual(self.kinds(self.join(9, self.A)), [relay.DOWN_FULL])
+        leave = relay.TOPIC_UP.pack(b"GRTU", 1, relay.UP_LEAVE, 0, self.cookies[self.address(4), bytes([4]) * 8])
+        self.assertEqual(self.relay.handle(leave, self.address(4)), [])
+        self.assertEqual(self.kinds(self.subscribe(9, self.A)), [relay.DOWN_WELCOME, relay.DOWN_UPDATE])
+        self.clock.now += relay.SEAT_IDLE + 1
+        self.assertEqual(self.kinds(self.join(10, self.A)), [relay.DOWN_WELCOME])
+        self.relay.expire(self.clock.now)
+        [room] = self.relay.topics.rooms.values()
+        self.assertEqual(sum(m is not None for m in room.members), 1)
+        self.assertEqual(len(self.relay.topics.addresses), 1)
+        self.clock.now += relay.SEAT_IDLE + 1
+        self.relay.expire(self.clock.now)
+        self.assertFalse(self.relay.topics.rooms or self.relay.topics.addresses)
+
+    def test_address_changes(self):
+        client, other = bytes([1]) * 8, ("198.51.100.1", 9)
+        self.join(1, self.A)
+        self.join(2, self.A)
+        self.assertEqual(self.join(1, self.A, address=other), [])       # the old address is still active
+        self.clock.now += relay.REBIND_IDLE
+        self.subscribe(2, self.A)
+        self.assertEqual(self.kinds(self.subscribe(1, self.A, address=other)), [relay.DOWN_WELCOME])
+        self.assertEqual([to for _, to in self.publish(2, self.A)[1]], [other])
+        self.relay.topics.disconnected(other)
+        self.assertEqual(self.publish(2, self.A)[1], [])
+        third = ("198.51.100.1", 10)
+        self.assertEqual(self.kinds(self.join(1, self.A, address=third, client=client)), [relay.DOWN_WELCOME])
+
+    def test_limits(self):
+        self.join(1)
+        self.join(2, self.A)
+        sent = sum(len(self.publish(1, self.A)[1]) for _ in range(500))
+        self.assertLess(sent, relay.TOPIC_BURST + 1)
+        for n in range(20):
+            self.join(3, client=bytes([50 + n]) * 8, address=("192.0.2.1", 100 + n), token=secrets.token_bytes(16))
+        owned = [r for r in self.relay.topics.rooms.values() if r.owner == "192.0.2.1"]
+        self.assertEqual(len(owned), relay.ROOMS_PER_IP)
+
+    def test_fuzz(self):
+        self.join(1, self.A)
+        random.seed(4)
+        for _ in range(5000):
+            self.clock.now += 1
+            data = b"GRTU" + bytes([random.choice((1, 1, 1, 2)), random.randrange(5), 0, 0]) + \
+                random.choice((bytes(8), self.cookies[self.address(1), bytes([1]) * 8])) + \
+                random.randbytes(random.randrange(620))
+            for payload, _ in self.relay.handle(data, self.address(random.choice((1, 2)))):
+                self.assertTrue(payload.startswith(b"GRTD"))
+
+
 class TcpServerTests(unittest.TestCase):
     """The real TCP listener: framing, bad frames and a stream reply."""
 
