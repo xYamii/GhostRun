@@ -5,12 +5,18 @@
 #include <initializer_list>
 #include <vector>
 #include "core/ui/Font.h"
-#include "Pose.h"
+#include "Model.h"
 #include "Telemetry.h"
 
 namespace ghost::bm
 {
-struct GhostView { Camera camera; Pose pose,player; };
+struct GhostView
+{
+    Camera camera;
+    Pose pose,player;
+    const Model *model{},*playerModel{};        // null: draw the simple figure
+    IDirect3DTexture9* (*texture)(unsigned)=GameAssets::texture;
+};
 
 // The injection notice. It has no setting to hide it: a recording must always
 // show that GhostRun was loaded.
@@ -92,11 +98,43 @@ class Overlay
             {Chest,LArm,14},{LArm,LElbow,11},{LElbow,LHand,9},{Chest,RArm,14},{RArm,RElbow,11},{RElbow,RHand,9},
             {Pelvis,LLeg,18},{LLeg,LKnee,16},{LKnee,LAnkle,12},{LAnkle,LToe,9},
             {Pelvis,RLeg,18},{RLeg,RKnee,16},{RKnee,RAnkle,12},{RAnkle,RToe,9}};
-        const auto& joints=pose.joints;
-        for (const auto& l:limbs) limb(camera,joints[l.from],joints[l.to],l.size*scale,border,value);
-        const Vec up=joints[Head]-joints[Neck];
+        for (const auto& l:limbs) limb(camera,pose.joint(l.from),pose.joint(l.to),l.size*scale,border,value);
+        const Vec head=pose.joint(Head),up=head-pose.joint(Neck);
         const float n=length(up);
-        limb(camera,joints[Head],joints[Head]+(n>.1f ? up*(10/n) : Vec{0,10,0}),20*scale,border,value);
+        limb(camera,head,head+(n>.1f ? up*(10/n) : Vec{0,10,0}),20*scale,border,value);
+    }
+
+    // The player stays visible wherever the ghost is. In first person the
+    // camera is inside the player's head, so there is nothing to cut out.
+    static bool thirdPerson(const GhostView& view)
+    {
+        return length(view.player.joint(Head)-view.camera.view.position)>60;
+    }
+    static bool touching(const GhostView& view) { return length(view.pose.origin()-view.player.origin())<150; }
+
+    ModelRenderer renderer;
+
+    // Real model. False if anything is missing, so the figure can be drawn.
+    bool character(IDirect3DDevice9* device,const D3DSURFACE_DESC& size,const GhostView& view)
+    {
+        IDirect3DSurface9* depth{};
+        if (!view.model || !view.playerModel || !view.pose.animated || !view.player.animated ||
+            FAILED(device->CreateDepthStencilSurface(size.Width,size.Height,D3DFMT_D24S8,size.MultiSampleType,
+                size.MultiSampleQuality,TRUE,&depth,nullptr))) return false;
+        bool drawn=false;
+        if (SUCCEEDED(device->SetDepthStencilSurface(depth)) &&
+            SUCCEEDED(device->Clear(0,nullptr,D3DCLEAR_ZBUFFER|D3DCLEAR_STENCIL,0,1,0)) && SUCCEEDED(device->BeginScene()))
+        {
+            drawn=renderer.draw(device,view.camera,*view.model,view.pose,
+                thirdPerson(view) ? view.playerModel : nullptr,view.player,touching(view) ? 0x60 : 0xC8,view.texture);
+            drawn=SUCCEEDED(device->EndScene()) && drawn;
+        }
+        device->SetTexture(0,nullptr);
+        device->SetDepthStencilSurface(nullptr);
+        depth->Release();
+        const D3DVIEWPORT9 whole{0,0,size.Width,size.Height,0,1};
+        device->SetViewport(&whole);
+        return drawn;
     }
 
     void figure(const GhostView& view,int width,int height)
@@ -108,11 +146,9 @@ class Overlay
         const float border=height/540.f+1;
         body(view.camera,view.pose,.7f,border,Edge);
         body(view.camera,view.pose,.7f,0,Body);
-        // The player stays visible wherever the ghost is. In first person the
-        // camera is inside the player's head, so there is nothing to cut out.
-        if (length(view.player.joints[Head]-view.camera.view.position)>60)
+        if (thirdPerson(view))
             body(view.camera,view.player,1.35f,border,Empty);
-        const DWORD fade=length(view.pose.origin-view.player.origin)<150 ? 0x50000000 : 0x98000000;
+        const DWORD fade=touching(view) ? 0x50000000 : 0x98000000;
         for (int y=0;y<rows;++y)
             for (int x=0;x<columns;)
             {
@@ -135,7 +171,7 @@ class Overlay
             {D3DRS_BLENDOP,D3DBLENDOP_ADD},{D3DRS_SRCBLEND,D3DBLEND_SRCALPHA},
             {D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA},{D3DRS_CULLMODE,D3DCULL_NONE},
             {D3DRS_FILLMODE,D3DFILL_SOLID},{D3DRS_SHADEMODE,D3DSHADE_FLAT},{D3DRS_FOGENABLE,FALSE},
-            {D3DRS_LIGHTING,FALSE},{D3DRS_STENCILENABLE,FALSE},{D3DRS_SCISSORTESTENABLE,FALSE},
+            {D3DRS_LIGHTING,FALSE},{D3DRS_SPECULARENABLE,FALSE},{D3DRS_STENCILENABLE,FALSE},{D3DRS_SCISSORTESTENABLE,FALSE},
             {D3DRS_CLIPPLANEENABLE,0},{D3DRS_SRGBWRITEENABLE,FALSE},{D3DRS_COLORWRITEENABLE,15}};
         for (const auto& s:states) device->SetRenderState(s.name,s.value);
         const struct { D3DTEXTURESTAGESTATETYPE name; DWORD value; } stages[]={
@@ -148,6 +184,8 @@ class Overlay
     }
 
 public:
+    bool modelDrawn{};                          // the last ghost was the real model
+
     // Draws on the finished back buffer. Everything created here is released
     // before returning, so the game can reset the device at any time.
     bool draw(IDirect3DSwapChain9* chain,const char* build,const GameState& game,const FrameRate& rate,
@@ -164,12 +202,13 @@ public:
             SUCCEEDED(device->CreateStateBlock(D3DSBT_ALL,&saved)))
         {
             device->GetDepthStencilSurface(&depth);
-            count=0;
-            if (ghost) figure(*ghost,int(size.Width),int(size.Height));
-            layout(int(size.Height),build,game,rate,ghostStatus);
             if (SUCCEEDED(device->SetRenderTarget(0,back)))
             {
                 device->SetDepthStencilSurface(nullptr);
+                count=0;
+                modelDrawn=ghost && character(device,size,*ghost);
+                if (ghost && !modelDrawn) figure(*ghost,int(size.Width),int(size.Height));
+                layout(int(size.Height),build,game,rate,ghostStatus);
                 if (SUCCEEDED(device->BeginScene()))
                 {
                     submit(device);

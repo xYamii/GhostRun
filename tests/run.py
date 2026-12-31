@@ -51,13 +51,14 @@ def test_vc(exe):
     run(BUILD / "VcTests.exe", *([exe] if exe else []), cwd=BUILD)
 
 
-def test_bm(image):
+def test_bm(image, level):
     run("msbuild", "GhostRunBM.vcxproj", "/p:Configuration=Release",
         "/p:Platform=Win32", "/verbosity:minimal")
     run(*FLAGS, f"/I{ROOT}", f"/I{BM}", ROOT / "tests/hitman-bm/Tests.cpp", "/Fe:BmTests.exe",
         "/Fo:BmTests.obj", cwd=BUILD)
     run(BUILD / "BmTests.exe", BUILD / "Release/hitman-bm/dinput8.dll",
-        *([Path(image).resolve()] if image else []), cwd=BUILD)
+        *(["--image", Path(image).resolve()] if image else []),
+        *(["--level", Path(level).resolve()] if level else []), cwd=BUILD)
 
 
 if __name__ == "__main__":
@@ -67,16 +68,17 @@ if __name__ == "__main__":
     parser.add_argument("--vc-exe", help="Japanese gta-vc.exe to check the hook addresses against")
     parser.add_argument("--bm", action="store_true", help="Run the core and Hitman: Blood Money tests")
     parser.add_argument("--bm-image", help="Unpacked Steam image to check the Blood Money signatures against")
+    parser.add_argument("--bm-level", help="Unpacked level files, without extension, to draw 47's real model from")
     args = parser.parse_args()
     BUILD.mkdir(exist_ok=True)
     test_core()
     if args.bm:
-        test_bm(args.bm_image)
+        test_bm(args.bm_image, args.bm_level)
         raise SystemExit
     if not args.core:
         test_vc(args.vc_exe)
     if not args.core and not args.vc:
-        test_bm(args.bm_image)
+        test_bm(args.bm_image, args.bm_level)
         for pack in ("V1.grpack", "SideMissions.grpack", "RaceStarts.grpack"):
             if not (BUILD / pack).is_file():
                 raise SystemExit(f"Full SA tests need the release {pack} in build/. See README.md.")

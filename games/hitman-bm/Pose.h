@@ -17,7 +17,16 @@ inline float length(Vec a) { return std::sqrt(dot(a,a)); }
 struct Transform
 {
     Vec z,y,x,position;
-    Vec out(Vec v) const { return x*v.x+y*v.y+z*v.z+position; }
+    Vec turn(Vec v) const { return x*v.x+y*v.y+z*v.z; }
+    Vec out(Vec v) const { return turn(v)+position; }
+    Transform operator*(const Transform& child) const
+    {
+        return {turn(child.z),turn(child.y),turn(child.x),out(child.position)};
+    }
+    Transform inverse() const
+    {
+        return {{x.z,y.z,z.z},{x.y,y.y,z.y},{x.x,y.x,z.x},in({})};
+    }
     Vec in(Vec v) const { v=v-position; return {dot(v,x),dot(v,y),dot(v,z)}; }
     bool valid() const
     {
@@ -32,11 +41,16 @@ enum Joint { Pelvis,Chest,Neck,Head,LArm,LElbow,LHand,RArm,RElbow,RHand,
     LLeg,LKnee,LAnkle,LToe,RLeg,RKnee,RAnkle,RToe,jointCount };
 inline constexpr BYTE jointBones[jointCount]={0,3,4,5,15,16,17,21,22,23,6,7,8,9,10,11,12,13};
 
+inline constexpr int poseBones=26;              // the body; fingers and face follow it
+
 struct Pose
 {
-    Vec origin{};
-    Vec joints[jointCount]{};                   // world positions
+    Transform root{};                           // model to world
+    Transform bones[poseBones]{};               // in model space, by SDK bone ID
     bool animated{};                            // false: bones unreadable, standing figure instead
+    DWORD mesh{};                               // handle of the worn model, 0 if unknown
+    Vec origin() const { return root.position; }
+    Vec joint(int j) const { return root.out(bones[jointBones[j]].position); }
 };
 
 inline bool pointerAt(uintptr_t at,uintptr_t& value) { return readAt(at,&value,sizeof(value)) && value; }
@@ -52,32 +66,26 @@ inline bool worldTransform(uintptr_t geometry,Transform& result)
         if (!parent) return true;
         Transform t;
         if (!readAt(parent,&t,sizeof(t)) || !t.valid()) return false;
-        const Vec p=t.position;
-        result.position=t.out(result.position);
-        t.position={};
-        result.x=t.out(result.x); result.y=t.out(result.y); result.z=t.out(result.z);
-        t.position=p;
+        result=t*result;
         geometry=parent;
     }
     return false;
 }
 
-inline bool readBones(uintptr_t player,const Transform& root,Pose& pose)
+inline bool readBones(uintptr_t player,Pose& pose)
 {
     uintptr_t animation{},toId{},toIndex{},bones{};
-    BYTE index[26]{};
+    BYTE index[poseBones]{};
     if (!pointerAt(player+hitman::model,animation) || !pointerAt(animation+model::indexToId,toId) ||
         !pointerAt(animation+model::idToIndex,toIndex) || !pointerAt(animation+model::bones,bones) ||
         !readAt(toIndex,index,sizeof(index))) return false;
-    for (int j=0;j<jointCount;++j)
+    for (int id=0;id<poseBones;++id)
     {
-        const BYTE id=jointBones[j],i=index[id];
         WORD back{};
-        Transform bone;
-        if (i>=model::boneCount || !readAt(toId+i*2,&back,2) || back!=id ||
-            !readAt(bones+i*sizeof(bone),&bone,sizeof(bone)) || !bone.valid() ||
+        Transform& bone=pose.bones[id];
+        if (index[id]>=model::boneCount || !readAt(toId+index[id]*2,&back,2) || back!=id ||
+            !readAt(bones+index[id]*sizeof(bone),&bone,sizeof(bone)) || !bone.valid() ||
             length(bone.position)>400) return false;
-        pose.joints[j]=root.out(bone.position);
     }
     return true;
 }
@@ -86,18 +94,21 @@ inline bool readBones(uintptr_t player,const Transform& root,Pose& pose)
 inline bool readPlayer(Pose& pose,uintptr_t gameDataAt=data::gameData)
 {
     uintptr_t gameData{},player{},table{},geometry{};
-    Transform root;
     if (!pointerAt(gameDataAt,gameData) || !pointerAt(gameData+game::player,player) ||
         !pointerAt(player,table) || table!=data::hitmanTable ||
-        !pointerAt(player+hitman::geometry,geometry) || !worldTransform(geometry,root)) return false;
-    pose.origin=root.position;
-    pose.animated=readBones(player,root,pose);
+        !pointerAt(player+hitman::geometry,geometry) || !worldTransform(geometry,pose.root)) return false;
+    pose.mesh=0;
+    for (int depth=0;depth<3 && geometry && !pose.mesh;++depth)
+        if (!readAt(geometry+geom::mesh,&pose.mesh,sizeof(pose.mesh)) ||
+            !readAt(geometry+geom::parent,&geometry,sizeof(geometry))) break;
+    pose.animated=readBones(player,pose);
     if (!pose.animated)
     {
         static constexpr Vec standing[jointCount]={{0,95,0},{0,135,0},{0,152,0},{0,162,0},
             {-20,145,0},{-24,116,0},{-24,90,4},{20,145,0},{24,116,0},{24,90,4},
             {-10,92,0},{-10,50,2},{-10,9,0},{-10,3,14},{10,92,0},{10,50,2},{10,9,0},{10,3,14}};
-        for (int j=0;j<jointCount;++j) pose.joints[j]=root.out(standing[j]);
+        for (auto& bone:pose.bones) bone={{0,0,1},{0,1,0},{1,0,0},{0,95,0}};
+        for (int j=0;j<jointCount;++j) pose.bones[jointBones[j]].position=standing[j];
     }
     return true;
 }

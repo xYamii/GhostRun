@@ -13,9 +13,10 @@ namespace ghost::bm
 class Take
 {
 public:
-    struct Sample { DWORD time; Vec origin; short joints[jointCount][3]; };
-    static constexpr DWORD interval=50,longestGap=250,maxSamples=20*60*120;
-    static constexpr float precision=16;        // steps per centimetre
+    struct Bone { short turn[3],place[3]; };
+    struct Sample { DWORD time; Vec place; Bone root; Bone bones[poseBones]; DWORD animated,mesh; };
+    static constexpr DWORD interval=50,longestGap=250,maxSamples=20*60*60;   // an hour, 25 MB
+    static constexpr float precision=64;        // steps per centimetre
     int mission=-1;
     std::vector<Sample> samples;
 
@@ -30,17 +31,15 @@ public:
     void add(DWORD time,const Pose& pose)
     {
         if (samples.size()>=maxSamples || (!samples.empty() && time<samples.back().time+interval)) return;
-        Sample s{time,pose.origin,{}};
-        for (int j=0;j<jointCount;++j)
-        {
-            const Vec d=(pose.joints[j]-pose.origin)*precision;
-            const float axes[]={d.x,d.y,d.z};
-            for (int a=0;a<3;++a)
-            {
-                if (!(std::abs(axes[a])<32767)) return;
-                s.joints[j][a]=short(std::lround(axes[a]));
-            }
-        }
+        Sample s{};
+        s.time=time;
+        s.place=pose.root.position;
+        s.animated=pose.animated;
+        s.mesh=pose.mesh;
+        Transform root=pose.root;
+        root.position={};
+        if (!pack(root,s.root)) return;
+        for (int i=0;i<poseBones;++i) if (!pack(pose.bones[i],s.bones[i])) return;
         samples.push_back(s);
     }
     bool at(DWORD time,Pose& pose) const
@@ -50,13 +49,14 @@ public:
         if (next==samples.begin()) return false;
         const Sample& a=*(next-1);
         if (time-a.time>longestGap || (next==samples.end() && time!=a.time)) return false;
-        unpack(a,pose);
-        if (next==samples.end() || next->time-a.time>longestGap || length(next->origin-a.origin)>300) return true;
-        Pose b;
-        unpack(*next,b);
-        const float f=float(time-a.time)/float(next->time-a.time);
-        pose.origin=pose.origin+(b.origin-pose.origin)*f;
-        for (int j=0;j<jointCount;++j) pose.joints[j]=pose.joints[j]+(b.joints[j]-pose.joints[j])*f;
+        const bool blend=next!=samples.end() && next->time-a.time<=longestGap && length(next->place-a.place)<=300;
+        const Sample& b=blend ? *next : a;
+        const float f=blend ? float(time-a.time)/float(b.time-a.time) : 0;
+        pose.root=mix(a.root,b.root,f);
+        pose.root.position=a.place+(b.place-a.place)*f;
+        for (int i=0;i<poseBones;++i) pose.bones[i]=mix(a.bones[i],b.bones[i],f);
+        pose.animated=a.animated!=0;
+        pose.mesh=a.mesh;
         return true;
     }
 
@@ -79,7 +79,7 @@ public:
         std::vector<Sample> read(header.count);
         memcpy(read.data(),bytes.data()+sizeof(header),read.size()*sizeof(Sample));
         for (size_t i=0;i<read.size();++i)
-            if (!(length(read[i].origin)<1e6f) || (i && read[i].time<=read[i-1].time)) return false;
+            if (!(length(read[i].place)<1e6f) || (i && read[i].time<=read[i-1].time)) return false;
         mission=header.mission;
         samples.swap(read);
         return true;
@@ -87,16 +87,55 @@ public:
 
 private:
     struct Header { DWORD magic; int mission; DWORD count,size; };
-    static constexpr DWORD magic=0x31474247;    // GBG1
-    static void unpack(const Sample& s,Pose& pose)
+    static constexpr DWORD magic=0x32474247;    // GBG2. GBG1 held joints only
+    struct Turn { float x,y,z,w; };
+
+    // Unit quaternion with w kept positive, so three numbers are enough.
+    static bool pack(const Transform& t,Bone& out)
     {
-        pose.origin=s.origin;
-        pose.animated=true;
-        for (int j=0;j<jointCount;++j)
-            pose.joints[j]=s.origin+Vec{float(s.joints[j][0]),float(s.joints[j][1]),float(s.joints[j][2])}*(1/precision);
+        const float m[3][3]={{t.x.x,t.y.x,t.z.x},{t.x.y,t.y.y,t.z.y},{t.x.z,t.y.z,t.z.z}};
+        float q[4];
+        const float trace=m[0][0]+m[1][1]+m[2][2];
+        if (trace>0)
+        {
+            const float s=std::sqrt(trace+1)*2;
+            q[3]=s/4; q[0]=(m[2][1]-m[1][2])/s; q[1]=(m[0][2]-m[2][0])/s; q[2]=(m[1][0]-m[0][1])/s;
+        }
+        else
+        {
+            const int i=m[0][0]>m[1][1] && m[0][0]>m[2][2] ? 0 : m[1][1]>m[2][2] ? 1 : 2,j=(i+1)%3,k=(i+2)%3;
+            const float s=std::sqrt(1+m[i][i]-m[j][j]-m[k][k])*2;
+            q[i]=s/4; q[3]=(m[k][j]-m[j][k])/s; q[j]=(m[j][i]+m[i][j])/s; q[k]=(m[k][i]+m[i][k])/s;
+        }
+        const float n=std::sqrt(q[0]*q[0]+q[1]*q[1]+q[2]*q[2]+q[3]*q[3]);
+        if (!(n>.5f && n<2)) return false;
+        const float place[]={t.position.x*precision,t.position.y*precision,t.position.z*precision};
+        for (int a=0;a<3;++a)
+        {
+            if (!(std::abs(place[a])<32767)) return false;
+            out.turn[a]=short(std::lround(q[a]/(q[3]<0 ? -n : n)*32767));
+            out.place[a]=short(std::lround(place[a]));
+        }
+        return true;
+    }
+    static Turn turn(const Bone& b)
+    {
+        const float x=b.turn[0]/32767.f,y=b.turn[1]/32767.f,z=b.turn[2]/32767.f,rest=1-x*x-y*y-z*z;
+        return {x,y,z,rest>0 ? std::sqrt(rest) : 0};
+    }
+    static Transform mix(const Bone& from,const Bone& to,float f)
+    {
+        const Turn a=turn(from),b=turn(to);
+        const float g=a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w<0 ? -f : f;
+        float x=a.x*(1-f)+b.x*g,y=a.y*(1-f)+b.y*g,z=a.z*(1-f)+b.z*g,w=a.w*(1-f)+b.w*g;
+        const float n=std::sqrt(x*x+y*y+z*z+w*w);
+        if (n>.0001f) { x/=n; y/=n; z/=n; w/=n; } else { x=y=z=0; w=1; }
+        const auto place=[&](int i) { return (from.place[i]*(1-f)+to.place[i]*f)/precision; };
+        return {{2*(x*z+w*y),2*(y*z-w*x),1-2*(x*x+y*y)},{2*(x*y-w*z),1-2*(x*x+z*z),2*(y*z+w*x)},
+            {1-2*(y*y+z*z),2*(x*y+w*z),2*(x*z-w*y)},{place(0),place(1),place(2)}};
     }
 };
-static_assert(sizeof(Take::Sample)==124);
+static_assert(sizeof(Take::Sample)==348);
 
 // One new file per recording, so nothing is ever overwritten. The names sort
 // by date and the newest one is played.
@@ -216,16 +255,16 @@ public:
     {
         return shown && game.mission>=0 && ghost.mission==game.mission && ghost.at(game.milliseconds,out);
     }
-    void status(char (&text)[96],const GameState& game,const Pose* player) const
+    void status(char (&text)[128],const GameState& game,const Pose* player,const char* record,const char* show) const
     {
         const DWORD ms=recording.duration();
         if (noticeFrames) strcpy_s(text,notice);
-        else if (armed && recording.mission<0) strcpy_s(text,"REC starts with the level   F6 cancel");
-        else if (armed) sprintf_s(text,"REC %02u:%02u.%u%s   F6 stop and save",ms/60000,ms/1000%60,ms/100%10,
-            player && !player->animated ? " (no bones)" : "");
+        else if (armed && recording.mission<0) sprintf_s(text,"REC starts with the level   %s cancel",record);
+        else if (armed) sprintf_s(text,"REC %02u:%02u.%u%s   %s stop and save",ms/60000,ms/1000%60,ms/100%10,
+            player && !player->animated ? " (no bones)" : "",record);
         else if (game.mission>=0 && ghost.mission==game.mission)
-            sprintf_s(text,"F6 record   F7 %s ghost",shown ? "hide" : "show");
-        else strcpy_s(text,"F6 record");
+            sprintf_s(text,"%s record   %s %s ghost",record,show,shown ? "hide" : "show");
+        else sprintf_s(text,"%s record",record);
     }
 };
 }

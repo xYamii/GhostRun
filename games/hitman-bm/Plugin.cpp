@@ -2,6 +2,7 @@
 #include "Address.h"
 #include "Direct3D.h"
 #include "Ghost.h"
+#include "Keys.h"
 #include "Overlay.h"
 #include "Version.h"
 #include <shlobj.h>
@@ -47,13 +48,21 @@ std::wstring ghostFolder()
 }
 
 // True once per key press, and only while the game window has the focus.
-bool pressed(int key,bool& held)
+bool pressed(const ghost::bm::Key& key,bool& held)
 {
     DWORD process{};
     GetWindowThreadProcessId(GetForegroundWindow(),&process);
-    const bool down=GetAsyncKeyState(key)<0,hit=down && !held && process==GetCurrentProcessId();
+    const bool down=key.down(),hit=down && !held && process==GetCurrentProcessId();
     held=down;
     return hit;
+}
+
+std::wstring beside(const wchar_t* name)
+{
+    wchar_t path[MAX_PATH]{};
+    const DWORD length=GetModuleFileNameW(self,path,MAX_PATH);
+    std::wstring file(path,length<MAX_PATH ? length : 0);
+    return file.substr(0,file.find_last_of(L'\\')+1)+name;
 }
 
 bool bufferSize(IDirect3DSwapChain9* chain,D3DSURFACE_DESC& size)
@@ -79,20 +88,32 @@ void frame(IDirect3DSwapChain9* chain)
 
     using namespace ghost::bm;
     static GhostSession session(ghostFolder());
+    static KeySettings keys(beside(L"GhostRunBM.ini"));
+    static Wardrobe playerClothes,ghostClothes;
+    static const GameAssets assets;
     static bool recordKey=false,ghostKey=false;
+    keys.refresh(GetTickCount64());
     const GameState game=observe();
     Pose player;
     const bool playing=game.mission>=0 && readPlayer(player);
-    if (pressed(VK_F6,recordKey)) session.toggleRecording();
-    if (pressed(VK_F7,ghostKey)) session.toggleGhost();
+    if (pressed(keys.record,recordKey)) session.toggleRecording();
+    if (pressed(keys.show,ghostKey)) session.toggleGhost();
     session.update(game,playing ? &player : nullptr);
-    char status[96]{};
-    session.status(status,game,playing ? &player : nullptr);
     GhostView view{};
     D3DSURFACE_DESC size{};
     const bool visible=playing && session.pose(game,view.pose) && bufferSize(chain,size) &&
         readCamera(view.camera,int(size.Width),int(size.Height));
     view.player=player;
+    if (visible)
+    {
+        view.playerModel=playerClothes.get(assets,player.mesh,game.mission);
+        view.model=ghostClothes.get(assets,view.pose.mesh,game.mission);
+        if (!view.model) view.model=view.playerModel;   // clothes this level load does not have
+    }
+    char status[128]{};
+    session.status(status,game,playing ? &player : nullptr,keys.record.name,keys.show.name);
+    if (!keys.valid) strcat_s(status,"   (check GhostRunBM.ini)");
+    else if (visible && !overlay.modelDrawn) strcat_s(status,"   (simple figure)");
     overlay.draw(chain,build.text,game,rate,status,visible ? &view : nullptr);
 }
 }

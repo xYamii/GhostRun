@@ -53,6 +53,10 @@ project owner, 2026-12-31).
 | Level control | game data `+0xA48` | Live |
 | Profile block | game data `+0xA60` | Live |
 | Difficulty (0 Rookie, 3 Professional) | profile `+0x5C04` | Live |
+| `g_pRenderDll` | `[0x8ABA30]`, textures `+0x14`, materials `+0x1C`, mesh data `+0x20` | Static |
+| Mesh handle to address table | `0x8C2E08`, 40,960 entries | Static |
+| Mesh handle of an object | geometry `+0x68` | Static |
+| `ZTextureManagerD3D` vtable | `0x762E3C`, textures from `+4`, 0x44 bytes each, Direct3D object `+0x2C` | Static |
 | Per-frame `RunMainOnce` | `0x4547C0` | Static |
 | `ZSavePC` vtable | `0x7A188C` | Static |
 | `ZHM3Actor` vtable | `0x795334` | Static |
@@ -227,8 +231,23 @@ proxying `d3d9.dll`, which other wrappers commonly use.
 2. **Own Direct3D 9 draw.** Capture 47's mesh and skin it in the plugin. Gameplay
    is untouched, but shaders, depth and lost devices become our work.
 
-Try option 1 first and fall back to option 2. Use 47's own current mesh at
-first; disguises can follow.
+The plugin uses option 2. It only reads the game, so the ghost cannot affect
+guards or saves. The mesh and material data stay in memory after loading, in the
+same layout as the level's `.PRM` and `.MAT` files:
+
+- A mesh header has type 7. Its property table leads to the skeleton: 99 bones for
+  47, their parents and rest positions. Its object table lists the parts.
+- 47's parts are weighted meshes. Detail bit 1 marks the closest version, which has
+  1,919 vertices and 2,663 triangles in M00.
+- A vertex is 52 bytes: position, three weights (the fourth is the rest up to 1),
+  four bone numbers times three, normal, color, texture position, tangents.
+- Bone numbers count within the part's own palette, a list of runs of skeleton
+  bones measured in floats.
+- Indices are triangle lists, each with its length in front.
+- The texture is the material's enabled `mapDiffuse`.
+
+A bone moves the mesh by its current transform times the inverse of its rest
+transform.
 
 ## Suggested order
 

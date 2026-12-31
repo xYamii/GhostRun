@@ -1,11 +1,13 @@
 #undef NDEBUG
 #include "Direct3D.h"
 #include "Ghost.h"
+#include "Keys.h"
 #include "Overlay.h"
 #include <cassert>
 #include <cmath>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <vector>
 #pragma comment(lib,"d3d9.lib")
@@ -33,19 +35,21 @@ static void testRate()
     }
 }
 
+static Transform identity(Vec at) { return {{0,0,1},{0,1,0},{1,0,0},at}; }
+
 static Pose standing(Vec at)
 {
     Pose p;
-    p.origin=at;
+    p.root=identity(at);
     p.animated=true;
+    p.mesh=77;
+    for (auto& bone:p.bones) bone=identity({0,95,0});
     static constexpr Vec shape[jointCount]={{0,95,0},{0,135,0},{0,152,0},{0,162,0},
         {-20,145,0},{-34,118,5},{-30,96,22},{20,145,0},{34,118,-5},{30,94,-14},
         {-10,92,0},{-11,50,14},{-11,10,20},{-11,4,34},{10,92,0},{11,50,-4},{11,14,-24},{11,4,-14}};
-    for (int j=0;j<jointCount;++j) p.joints[j]=at+shape[j];
+    for (int j=0;j<jointCount;++j) p.bones[jointBones[j]].position=shape[j];
     return p;
 }
-
-static Transform identity(Vec at) { return {{0,0,1},{0,1,0},{1,0,0},at}; }
 
 static void testCamera()
 {
@@ -65,6 +69,253 @@ static void testCamera()
     assert(turned.valid() && length(p-q)<.001f);
     assert(!c.set(identity({}),0,1,area) && !Transform{}.valid());
 }
+
+static void testKeys()
+{
+    Key k;
+    assert(Key::parse(L"f9",k) && k.code==VK_F9 && !strcmp(k.name,"F9"));
+    assert(Key::parse(L" ctrl + Shift+k ",k) && k.code=='K' && k.ctrl && k.shift && !k.alt && !strcmp(k.name,"Ctrl+Shift+K"));
+    assert(Key::parse(L"numpad5",k) && k.code==VK_NUMPAD5 && Key::parse(L"pageup",k) && k.code==VK_PRIOR);
+    assert(Key::parse(L"F",k) && k.code=='F' && Key::parse(L"F24",k) && k.code==VK_F24);
+    for (const wchar_t* bad:{L"",L"F0",L"F25",L"F9x",L"Ctrl+",L"Numpad",L"Numpad10",L"banana",L"\u0141"}) assert(!Key::parse(bad,k));
+
+    wchar_t temp[MAX_PATH]{};
+    GetTempPathW(MAX_PATH,temp);
+    const std::wstring file=std::wstring(temp)+L"GhostRunBM-"+std::to_wstring(GetCurrentProcessId())+L".ini";
+    ULONGLONG now=1;
+    const auto save=[&](const char* text) {
+        std::ofstream(file,std::ios::binary)<<text;
+        const HANDLE h=CreateFileW(file.c_str(),FILE_WRITE_ATTRIBUTES,0,nullptr,OPEN_EXISTING,0,nullptr);
+        const FILETIME stamp{DWORD(now),0x01D00000};    // a new time even within one clock step
+        assert(SetFileTime(h,nullptr,nullptr,&stamp));
+        CloseHandle(h);
+        now+=1000;
+    };
+    {
+        KeySettings keys(file);                     // writes the file with the defaults
+        keys.refresh(now);
+        assert(keys.valid && keys.record.code==VK_F9 && keys.show.code==VK_F10);
+        save("[Keys]\r\nRecord=Ctrl+R\r\nShowGhost=Home\r\n");
+        keys.refresh(now);
+        assert(keys.valid && !strcmp(keys.record.name,"Ctrl+R") && keys.show.code==VK_HOME);
+        save("[Keys]\r\nRecord=banana\r\nShowGhost=Home\r\n");
+        keys.refresh(now);
+        assert(!keys.valid && keys.record.code==VK_F9 && keys.show.code==VK_HOME);
+        save("[Keys]\r\nRecord=F8\r\nShowGhost=F8\r\n");
+        keys.refresh(now);
+        assert(!keys.valid && keys.record.code==VK_F9 && keys.show.code==VK_F10);
+        save("[Keys]\r\nRecord=F5\r\n");
+        KeySettings again(file);                    // an existing file is kept
+        again.refresh(now);
+        assert(again.valid && again.record.code==VK_F5 && again.show.code==VK_F10);
+    }
+    assert(DeleteFileW(file.c_str()));
+}
+
+static Transform rotation(Vec axis,float angle,Vec at)
+{
+    const auto turn=[&](Vec v) {
+        const Vec cross{axis.y*v.z-axis.z*v.y,axis.z*v.x-axis.x*v.z,axis.x*v.y-axis.y*v.x};
+        return v*std::cos(angle)+cross*std::sin(angle)+axis*(dot(axis,v)*(1-std::cos(angle)));
+    };
+    return {turn({0,0,1}),turn({0,1,0}),turn({1,0,0}),at};
+}
+static float difference(const Transform& a,const Transform& b)
+{
+    return length(a.x-b.x)+length(a.y-b.y)+length(a.z-b.z);
+}
+
+static void testRotations()
+{
+    const Vec axes[]={{1,0,0},{0,1,0},{0,0,1},{.6f,.8f,0},{-.48f,.6f,.64f}};
+    for (const Vec& axis:axes)
+        for (float angle=-3.1f;angle<=3.15f;angle+=.31f)
+        {
+            Pose p=standing({12345,-678,90}),out;
+            p.root=rotation(axis,angle,p.origin());
+            p.bones[9]=rotation(axis,-angle,{1,2,3});
+            const Transform none=p.root*p.root.inverse();
+            assert(difference(none,identity({}))<.001f && length(none.position)<.01f);
+            Take take;
+            take.add(0,p);
+            assert(take.at(0,out) && difference(out.root,p.root)<.012f && difference(out.bones[9],p.bones[9])<.012f);
+            assert(length(out.bones[9].position-p.bones[9].position)<.02f && length(out.origin()-p.origin())<.01f);
+            // Between two samples the bones stay rigid and turn the short way.
+            Pose q=p;
+            q.root=rotation(axis,angle+.2f,p.origin());
+            take.add(50,q);
+            assert(take.at(25,out) && out.root.valid() && difference(out.root,rotation(axis,angle+.1f,{}))<.015f);
+        }
+}
+
+// A square post on two bones, in the game's own file layout.
+struct FakeAssets : Assets
+{
+    std::map<DWORD,std::vector<BYTE>> blocks;
+    std::vector<BYTE> materials;
+    static bool copy(const std::vector<BYTE>& from,size_t offset,void* out,size_t size)
+    {
+        if (offset>from.size() || size>from.size()-offset) return false;
+        memcpy(out,from.data()+offset,size);
+        return true;
+    }
+    bool mesh(DWORD handle,size_t offset,void* out,size_t size) const override
+    {
+        const auto found=blocks.find(handle);
+        return found!=blocks.end() && copy(found->second,offset,out,size);
+    }
+    bool material(size_t offset,void* out,size_t size) const override { return copy(materials,offset,out,size); }
+    template<class T> static void set(std::vector<BYTE>& to,size_t at,T value)
+    {
+        if (to.size()<at+sizeof(T)) to.resize(at+sizeof(T));
+        memcpy(&to[at],&value,sizeof(T));
+    }
+    FakeAssets()
+    {
+        const DWORD head[]={7<<16,0,0,1,2,2,3};
+        for (int i=0;i<7;++i) set(blocks[1],i*4,head[i]);
+        set(blocks[2],0,DWORD(0)); set(blocks[2],4,DWORD(4));
+        set(blocks[3],0,DWORD(5)); set(blocks[3],4,DWORD(6));
+        blocks[4].resize(80);
+        set(blocks[4],0,DWORD(28)); set(blocks[4],4,DWORD(7)); set(blocks[4],8,DWORD(8)); set(blocks[4],32,DWORD(9));
+        for (int i=0;i<28;++i)
+        {
+            set(blocks[7],i*64+12,DWORD(i ? i-1 : -1)); set(blocks[7],i*64+63,BYTE(0));
+            set(blocks[8],i*48,identity({0,i*5.f,0}));
+        }
+        for (int i=0;i<26;++i) set(blocks[9],i,BYTE(i+1));      // bone 0 is the ground, 27 has no recorded pose
+        for (DWORD object:{5,6})
+        {
+            auto& b=blocks[object];
+            b.resize(64);
+            b[2]=8; b[12]=3; b[14]=object==5 ? 1 : 2; b[15]=1;  // the second one is only for far away
+            set(b,0x12,WORD(3)); set(b,0x28,DWORD(10)); set(b,0x38,DWORD(2)); set(b,0x3C,DWORD(11));
+        }
+        set(blocks[10],0,DWORD(12));
+        const DWORD shape[]={8,13,24,14},runs[]={12,12,12,27*12};
+        for (int i=0;i<4;++i) { set(blocks[12],i*4,shape[i]); set(blocks[11],i*4,runs[i]); }
+        for (int i=0;i<8;++i)
+        {
+            auto& v=blocks[13];
+            const float x=i&1 ? 10.f : -10.f,y=i&2 ? 140.f : 0.f,z=i&4 ? 10.f : -10.f;
+            set(v,i*52,Vec{x,y,z}); set(v,i*52+12,Vec{i&2 ? 0.f : 1.f,i&2 ? 1.f : 0.f,0});
+            set(v,i*52+24,DWORD(3<<8)); set(v,i*52+28,DWORD(0x80FF80)); set(v,i*52+36,x); set(v,i*52+51,BYTE(0));
+        }
+        const WORD indices[]={2,12,0,1,2,1,3,2,4,5,6,5,7,6,12,0,4,2,4,6,2,1,5,3,5,7,3};
+        for (int i=0;i<27;++i) set(blocks[14],i*2,indices[i]);
+        const auto tag=[](const char* t) { return DWORD(t[0])<<24|DWORD(t[1])<<16|DWORD(t[2])<<8|DWORD(t[3]); };
+        const auto property=[&](size_t at,const char* name,DWORD data,DWORD size,DWORD type) {
+            set(materials,at,tag(name)); set(materials,at+4,data); set(materials,at+8,size); set(materials,at+12,type);
+        };
+        materials.resize(400);
+        set(materials,4,DWORD(16)); set(materials,16+3*4,DWORD(64)); set(materials,64+28,DWORD(100));
+        property(100,"INST",120,1,3); property(120,"BIND",140,1,3); property(140,"TEXT",160,3,3);
+        property(160,"NAME",220,10,1); property(176,"ENAB",1,1,2); property(192,"TXID",42,1,2);
+        memcpy(&materials[220],"mapDiffuse",11);
+    }
+};
+
+static void testModel()
+{
+    FakeAssets good;
+    Model model;
+    assert(model.load(good,1) && model.parts.size()==1);
+    const auto& part=model.parts[0];
+    assert(part.vertices.size()==8 && part.indices.size()==24 && part.texture==42);
+    assert(part.vertices[0].bone[0]==1 && part.vertices[2].bone[1]==27 && part.vertices[2].weight[1]==1);
+
+    // The rest pose must give the mesh back, moved by the root. Then the last
+    // recorded bone turns and everything below it follows.
+    Pose pose;
+    pose.root=identity({1000,0,0});
+    pose.animated=true;
+    for (int i=0;i<poseBones;++i) pose.bones[i]=identity({0,(i+1)*5.f,0});
+    std::vector<Transform> skin;
+    std::vector<Model::Drawn> drawn;
+    model.bend(pose,skin);
+    Model::place(part,skin,{0,1,0},{0,100,-300},0,255,drawn);
+    for (int i=0;i<8;++i) assert(length(drawn[i].place-part.vertices[i].place-Vec{1000,0,0})<.01f && drawn[i].color>>24==255);
+    pose.bones[25]=rotation({0,0,1},3.14159265f/2,{0,130,0});
+    model.bend(pose,skin);
+    Model::place(part,skin,{0,1,0},{0,100,-300},0,255,drawn);
+    assert(length(drawn[0].place-Vec{990,0,-10})<.01f && length(drawn[2].place-Vec{990,120,-10})<.01f);
+
+    // Damaged or half-loaded data is refused, not drawn.
+    const auto refused=[&](DWORD block,size_t at,auto value) {
+        FakeAssets bad;
+        FakeAssets::set(bad.blocks[block],at,value);
+        assert(!model.load(bad,1) || model.parts.empty());
+    };
+    refused(1,2,WORD(6)); refused(1,12,DWORD(0)); refused(1,20,DWORD(100000)); refused(4,0,DWORD(5000));
+    refused(7,64*5+12,DWORD(9)); refused(9,3,BYTE(200)); refused(11,4,DWORD(400*12)); refused(12,0,DWORD(9));
+    refused(13,24,BYTE(6)); refused(13,12,5.f); refused(13,0,NAN); refused(14,4,WORD(8)); refused(14,2,WORD(3000));
+    for (const auto& block:good.blocks)
+    {
+        FakeAssets bad;
+        bad.blocks.erase(block.first);
+        assert(block.first==6 || !model.load(bad,1));
+        bad=FakeAssets();
+        bad.blocks[block.first].resize(block.second.size()/2);
+        assert(block.first==6 || !model.load(bad,1));
+    }
+    assert(!model.load(GameAssets(),1) && !model.load(GameAssets(),0x80000010) && !GameAssets::texture(5));
+}
+
+// Unpacked level files, when they are given: 47 himself, with his textures.
+struct LevelAssets : Assets
+{
+    std::vector<char> prm,mat,tex;
+    explicit LevelAssets(const std::string& stem)
+    {
+        const auto read=[&](const char* type) {
+            std::ifstream file(stem+type,std::ios::binary);
+            return std::vector<char>{std::istreambuf_iterator<char>(file),{}};
+        };
+        prm=read(".PRM"); mat=read(".MAT"); tex=read(".TEX");
+        assert(!prm.empty() && !mat.empty() && !tex.empty());
+    }
+    template<class T> static T get(const std::vector<char>& from,size_t at)
+    {
+        T value;
+        assert(at+sizeof(T)<=from.size());
+        memcpy(&value,&from[at],sizeof(T));
+        return value;
+    }
+    static bool copy(const std::vector<char>& from,size_t at,void* out,size_t size)
+    {
+        if (at>from.size() || size>from.size()-at) return false;
+        memcpy(out,&from[at],size);
+        return true;
+    }
+    DWORD count() const { return get<DWORD>(prm,4); }
+    bool mesh(DWORD handle,size_t offset,void* out,size_t size) const override
+    {
+        if (!handle || handle>=count()) return false;
+        const size_t entry=get<DWORD>(prm,0)+handle*16;
+        const DWORD at=get<DWORD>(prm,entry),length=get<DWORD>(prm,entry+4);
+        return offset<=length && size<=length-offset && copy(prm,at+offset,out,size);
+    }
+    bool material(size_t offset,void* out,size_t size) const override { return copy(mat,offset,out,size); }
+    IDirect3DTexture9* texture(IDirect3DDevice9* device,unsigned id) const
+    {
+        size_t at=get<DWORD>(tex,get<DWORD>(tex,0)+id*4);
+        const DWORD size=get<DWORD>(tex,at+16),width=size>>16,height=size&0xFFFF;
+        if (get<DWORD>(tex,at+4)!=0x52474241) return nullptr;   // plain RGBA only
+        at+=36+strlen(&tex[at+36])+5;
+        IDirect3DTexture9* made{};
+        assert(SUCCEEDED(device->CreateTexture(width,height,1,0,D3DFMT_A8R8G8B8,D3DPOOL_MANAGED,&made,nullptr)));
+        D3DLOCKED_RECT area{};
+        made->LockRect(0,&area,nullptr,0);
+        for (DWORD y=0;y<height;++y)
+            for (DWORD x=0;x<width;++x)
+            {
+                const DWORD c=get<DWORD>(tex,at+(size_t(y)*width+x)*4);
+                reinterpret_cast<DWORD*>(static_cast<BYTE*>(area.pBits)+y*area.Pitch)[x]=(c&0xFF00FF00)|(c&255)<<16|(c>>16&255);
+            }
+        made->UnlockRect(0);
+        return made;
+    }
+};
 
 // Lays out the game's objects in memory and reads them back.
 template<class T> static void put(uintptr_t at,const T& value) { memcpy(reinterpret_cast<void*>(at),&value,sizeof(value)); }
@@ -87,12 +338,13 @@ static void testReading()
         put(toIndex+id,BYTE(id*3+1)); put(toId+(id*3+1)*2,WORD(id));
         put(bones+(id*3+1)*48,identity({0,float(id),10}));
     }
+    put(hero+geom::mesh,DWORD(1234));               // the innermost object without a mesh is skipped
     Pose pose;
-    assert(readPlayer(pose,dataAt) && pose.animated);
-    assert(length(pose.origin-Vec{1005,20,300})<.01f);
-    assert(length(pose.joints[Head]-Vec{1015,25,300})<.01f && length(pose.joints[RToe]-Vec{1015,33,300})<.01f);
+    assert(readPlayer(pose,dataAt) && pose.animated && pose.mesh==1234);
+    assert(length(pose.origin()-Vec{1005,20,300})<.01f);
+    assert(length(pose.joint(Head)-Vec{1015,25,300})<.01f && length(pose.joint(RToe)-Vec{1015,33,300})<.01f);
     put(toId+(5*3+1)*2,WORD(9));                    // a mapping that disagrees is not trusted
-    assert(readPlayer(pose,dataAt) && !pose.animated && length(pose.joints[Head]-Vec{1005,182,300})<.01f);
+    assert(readPlayer(pose,dataAt) && !pose.animated && length(pose.joint(Head)-Vec{1005,182,300})<.01f);
     put(cam,data::cameraTable); put(cam+camera::geometry,camGeom); put(cam+camera::fieldOfView,1.f);
     put(cam+camera::aspect,.75f);
     const int area[]={0,0,1600,1200};
@@ -131,7 +383,8 @@ static void testGhost()
         for (DWORD t:{0u,1234u,4900u})
         {
             assert(s.pose({1,t,false},out));
-            assert(length(out.origin-walk(t).origin)<.2f && length(out.joints[LHand]-walk(t).joints[LHand])<.3f);
+            assert(length(out.origin()-walk(t).origin())<.2f && length(out.joint(LHand)-walk(t).joint(LHand))<.3f);
+            assert(out.animated && out.mesh==77);
         }
         assert(!s.pose({1,9000,false},out) && !s.pose({2,1000,false},out));
         s.toggleGhost();
@@ -139,7 +392,7 @@ static void testGhost()
     }
     GhostSession next(folder);                      // a new game session finds the file
     next.update({1,0,false},nullptr);
-    assert(next.pose({1,2000,false},out) && length(out.origin-walk(2000).origin)<.2f);
+    assert(next.pose({1,2000,false},out) && length(out.origin()-walk(2000).origin())<.2f);
     next.toggleRecording();
     run(next,0,500);
     next.toggleRecording();                         // too short: the old ghost stays
@@ -179,7 +432,7 @@ static void frame(IDirect3DSwapChain9* chain)
     assert(view.camera.set(identity({0,150,-450}),1.1693707f,1,area));
     view.pose=standing({40,0,0});
     view.player=standing({-15,0,-170});         // partly in front of the ghost
-    assert(overlay.draw(chain,"GhostRunBM test",shownState,rate,"REC 00:12.3   F6 stop and save",&view));
+    assert(overlay.draw(chain,"GhostRunBM test",shownState,rate,"REC 00:12.3   F9 stop and save",&view));
 }
 
 // The game's own instructions around Present, up to its device-lost test.
@@ -225,16 +478,25 @@ static HRESULT STDMETHODCALLTYPE rivalPresent(IDirect3DSwapChain9* chain,const R
     return result;
 }
 
-static void testDrawing(int width,int height)
+static void saveImage(const char* name,const std::vector<DWORD>& image,int width,int height)
+{
+    BITMAPFILEHEADER file{0x4D42,DWORD(54+image.size()*4),0,0,54};
+    BITMAPINFOHEADER info{40,width,-height,1,32,BI_RGB,0,0,0,0,0};
+    std::ofstream out(name,std::ios::binary);
+    out.write(reinterpret_cast<char*>(&file),14).write(reinterpret_cast<char*>(&info),40)
+       .write(reinterpret_cast<const char*>(image.data()),std::streamsize(image.size()*4));
+}
+
+static IDirect3DDevice9* makeDevice(int width,int height,D3DPRESENT_PARAMETERS& settings,D3DMULTISAMPLE_TYPE smooth=D3DMULTISAMPLE_NONE)
 {
     const HWND window=CreateWindowW(L"STATIC",L"",WS_POPUP,0,0,width,height,nullptr,nullptr,nullptr,nullptr);
     auto* direct=Direct3DCreate9(D3D_SDK_VERSION);
     assert(direct);
-    D3DPRESENT_PARAMETERS settings{};
     settings.BackBufferWidth=width;
     settings.BackBufferHeight=height;
     settings.BackBufferFormat=D3DFMT_X8R8G8B8;
-    settings.SwapEffect=D3DSWAPEFFECT_COPY;
+    settings.SwapEffect=smooth ? D3DSWAPEFFECT_DISCARD : D3DSWAPEFFECT_COPY;
+    settings.MultiSampleType=smooth;
     settings.hDeviceWindow=window;
     settings.Windowed=TRUE;
     settings.EnableAutoDepthStencil=TRUE;
@@ -242,6 +504,14 @@ static void testDrawing(int width,int height)
     settings.PresentationInterval=D3DPRESENT_INTERVAL_IMMEDIATE;
     IDirect3DDevice9* device{};
     assert(SUCCEEDED(direct->CreateDevice(0,D3DDEVTYPE_HAL,window,D3DCREATE_HARDWARE_VERTEXPROCESSING,&settings,&device)));
+    direct->Release();
+    return device;
+}
+
+static void testDrawing(int width,int height)
+{
+    D3DPRESENT_PARAMETERS settings{};
+    auto* device=makeDevice(width,height,settings);
     for (int pass=0;pass<2;++pass)              // second pass after a Reset
     {
         IDirect3DSwapChain9* chain{};
@@ -291,11 +561,7 @@ static void testDrawing(int width,int height)
         {
             char name[40]{};
             sprintf_s(name,"bm-overlay-%d.bmp",height);
-            BITMAPFILEHEADER file{0x4D42,DWORD(54+image.size()*4),0,0,54};
-            BITMAPINFOHEADER info{40,width,-height,1,32,BI_RGB,0,0,0,0,0};
-            std::ofstream out(name,std::ios::binary);
-            out.write(reinterpret_cast<char*>(&file),14).write(reinterpret_cast<char*>(&info),40)
-               .write(reinterpret_cast<char*>(image.data()),std::streamsize(image.size()*4));
+            saveImage(name,image,width,height);
         }
         assert(cyan>width*height/400);
         Camera camera;
@@ -304,7 +570,7 @@ static void testDrawing(int width,int height)
         for (int j=0;j<jointCount;++j)          // nothing is drawn over the player
         {
             float x,y;
-            camera.project(camera.view.in(standing({-15,0,-170}).joints[j]),x,y);
+            camera.project(camera.view.in(standing({-15,0,-170}).joint(j)),x,y);
             if (x>=0 && x<width && y>=0 && y<height) assert((image[size_t(y)*width+size_t(x)]&0xFFFFFF)==0x204060);
         }
         assert(amber>100 && (image.back()&0xFFFFFF)==0x204060);
@@ -313,8 +579,147 @@ static void testDrawing(int width,int height)
         assert(SUCCEEDED(device->Reset(&settings)));    // fails if the overlay kept anything
     }
     assert(!device->Release());
-    direct->Release();
-    DestroyWindow(window);
+    DestroyWindow(settings.hDeviceWindow);
+}
+
+static std::map<unsigned,IDirect3DTexture9*> loaded;
+
+// One overlay frame with the real renderer. Returns the picture.
+static std::vector<DWORD> drawModel(IDirect3DDevice9* device,int width,int height,const GhostView& view)
+{
+    IDirect3DSwapChain9* chain{};
+    IDirect3DSurface9 *back{},*flat{},*copy{};
+    assert(SUCCEEDED(device->GetSwapChain(0,&chain)) && SUCCEEDED(chain->GetBackBuffer(0,D3DBACKBUFFER_TYPE_MONO,&back)));
+    device->Clear(0,nullptr,D3DCLEAR_TARGET,0xFF204060,1,0);
+    device->SetRenderState(D3DRS_STENCILENABLE,FALSE);
+    device->SetRenderState(D3DRS_COLORWRITEENABLE,15);
+    D3DMATRIX lens{},after{};
+    lens._11=5;
+    device->SetTransform(D3DTS_PROJECTION,&lens);
+    assert(overlay.draw(chain,"GhostRunBM test",shownState,rate,"F9 record",&view));
+    DWORD stencil=1,write=0;
+    device->GetRenderState(D3DRS_STENCILENABLE,&stencil);
+    device->GetRenderState(D3DRS_COLORWRITEENABLE,&write);
+    device->GetTransform(D3DTS_PROJECTION,&after);
+    assert(!stencil && write==15 && !memcmp(&lens,&after,sizeof(lens)));
+    assert(SUCCEEDED(device->CreateRenderTarget(width,height,D3DFMT_X8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&flat,nullptr)));
+    assert(SUCCEEDED(device->StretchRect(back,nullptr,flat,nullptr,D3DTEXF_NONE)));
+    assert(SUCCEEDED(device->CreateOffscreenPlainSurface(width,height,D3DFMT_X8R8G8B8,D3DPOOL_SYSTEMMEM,&copy,nullptr)));
+    assert(SUCCEEDED(device->GetRenderTargetData(flat,copy)));
+    D3DLOCKED_RECT pixels{};
+    assert(SUCCEEDED(copy->LockRect(&pixels,nullptr,D3DLOCK_READONLY)));
+    std::vector<DWORD> image(size_t(width)*height);
+    for (int y=0;y<height;++y)
+        memcpy(&image[size_t(y)*width],static_cast<BYTE*>(pixels.pBits)+y*pixels.Pitch,size_t(width)*4);
+    copy->UnlockRect();
+    for (IUnknown* object:{static_cast<IUnknown*>(copy),static_cast<IUnknown*>(flat),static_cast<IUnknown*>(back),
+        static_cast<IUnknown*>(chain)}) object->Release();
+    return image;
+}
+
+static void testModelDrawing(D3DMULTISAMPLE_TYPE smooth)
+{
+    const int width=800,height=600;
+    D3DPRESENT_PARAMETERS settings{};
+    auto* device=makeDevice(width,height,settings,smooth);
+    Model model;
+    assert(model.load(FakeAssets(),1));
+    GhostView view{};
+    const float area[4]={0,0,float(width),float(height)};
+    assert(view.camera.set(identity({0,70,-450}),1.1693707f,1,area));
+    view.model=view.playerModel=&model;
+    view.texture=[](unsigned) -> IDirect3DTexture9* { return nullptr; };
+    for (Pose* p:{&view.pose,&view.player})
+    {
+        p->animated=true;
+        for (int i=0;i<poseBones;++i) p->bones[i]=identity({0,(i+1)*5.f,0});
+    }
+    view.pose.root=identity({0,0,0});
+    view.player.root=identity({0,-60,-200});            // in front, over the lower half
+    const auto at=[&](const std::vector<DWORD>& image,Vec p) {
+        float x,y;
+        view.camera.project(view.camera.view.in(p),x,y);
+        return image[size_t(y)*width+size_t(x)]&0xFFFFFF;
+    };
+    for (int pass=0;pass<2;++pass)
+    {
+        const auto image=drawModel(device,width,height,view);
+        assert(overlay.modelDrawn);
+        assert(at(image,{0,130,-10})!=0x204060);        // the ghost
+        assert(at(image,{0,40,-10})==0x204060);         // the player in front of it stays clean
+        assert(at(image,{60,130,-10})==0x204060);
+        assert(SUCCEEDED(device->Reset(&settings)));    // nothing of ours is left in the device
+    }
+    view.model=nullptr;                                 // no mesh: the simple figure
+    view.pose=standing({0,0,0});
+    drawModel(device,width,height,view);
+    assert(!overlay.modelDrawn);
+    assert(!device->Release());
+    DestroyWindow(settings.hDeviceWindow);
+}
+
+static void testLevel(const char* stem)
+{
+    const LevelAssets level(stem);
+    int found=0;
+    for (DWORD handle=1;handle<level.count();++handle)
+    {
+        DWORD head[7]{},properties[2]{},skeleton[20]{};
+        if (!level.mesh(handle,0,head,sizeof(head)) || head[0]>>16!=7 || !(head[3]&1) ||
+            !level.mesh(head[4],0,properties,8) || !level.mesh(properties[1],0,skeleton,80) || skeleton[0]!=99) continue;
+        Model model;
+        assert(model.load(level,handle));
+        size_t vertices=0,triangles=0;
+        for (const auto& p:model.parts) { vertices+=p.vertices.size(); triangles+=p.indices.size()/3; }
+        printf("Player mesh %lu: %zu parts, %zu vertices, %zu triangles\n",handle,model.parts.size(),vertices,triangles);
+
+        const int width=1600,height=1200;
+        D3DPRESENT_PARAMETERS settings{};
+        auto* device=makeDevice(width,height,settings);
+        for (const auto& p:model.parts) if (!loaded.count(p.texture)) loaded[p.texture]=level.texture(device,p.texture);
+        BYTE index[poseBones]{};
+        assert(level.mesh(skeleton[8],0,index,sizeof(index)));
+        GhostView view{};
+        const float area[4]={0,0,float(width),float(height)};
+        assert(view.camera.set(identity({0,95,-260}),1.1693707f,1,area));
+        view.model=view.playerModel=&model;
+        view.texture=[](unsigned id) { return loaded[id]; };
+        for (int i=0;i<poseBones;++i) assert(level.mesh(skeleton[2],index[i]*48u,&view.pose.bones[i],48));
+        view.pose.animated=true;
+        view.player=view.pose;
+        view.pose.root=rotation({0,1,0},3.14159265f,{-90,0,0});
+        view.player.root=rotation({0,1,0},.5f,{95,0,0});    // the empty shape shows the cut-out
+        const Transform elbow=view.pose.bones[16];
+        const Transform swing=rotation({1,0,0},1.4f,{})*identity(elbow.position*-1);
+        for (int i=16;i<20;++i)
+        {
+            view.pose.bones[i]=swing*view.pose.bones[i];
+            view.pose.bones[i].position=view.pose.bones[i].position+elbow.position;
+        }
+        auto image=drawModel(device,width,height,view);
+        assert(overlay.modelDrawn);
+        saveImage("bm-model.bmp",image,width,height);
+        view.pose.root=rotation({0,1,0},2.2f,{60,0,40});
+        saveImage("bm-model-cut.bmp",drawModel(device,width,height,view),width,height);
+        LARGE_INTEGER from{},to{},frequency{};
+        QueryPerformanceFrequency(&frequency);
+        QueryPerformanceCounter(&from);
+        for (int i=0;i<60;++i)
+        {
+            std::vector<Transform> skin;
+            std::vector<Model::Drawn> out;
+            model.bend(view.pose,skin);
+            for (const auto& p:model.parts) Model::place(p,skin,{0,1,0},{0,100,-300},0,255,out);
+        }
+        QueryPerformanceCounter(&to);
+        printf("Bending the mesh takes %.2f ms\n",double(to.QuadPart-from.QuadPart)*1000/double(frequency.QuadPart)/60);
+        for (auto& t:loaded) if (t.second) t.second->Release();
+        loaded.clear();
+        assert(!device->Release());
+        DestroyWindow(settings.hDeviceWindow);
+        ++found;
+    }
+    assert(found);
 }
 
 static void testProxy(const char* path)
@@ -336,15 +741,21 @@ int main(int argc,char** argv)
     testCamera();
     testReading();
     testGhost();
+    testKeys();
+    testRotations();
+    testModel();
     rate.tick(0);
     for (int i=1;i<=72;++i) rate.tick(i/144.);
     testDrawing(640,480);
     testDrawing(1600,1200);
+    testModelDrawing(D3DMULTISAMPLE_NONE);
+    testModelDrawing(D3DMULTISAMPLE_4_SAMPLES);
     assert(argc>1);
     testProxy(argv[1]);
-    if (argc>2)
+    for (int i=2;i+1<argc;i+=2)
     {
-        std::ifstream file(argv[2],std::ios::binary);
+        if (!strcmp(argv[i],"--level")) { testLevel(argv[i+1]); continue; }
+        std::ifstream file(argv[i+1],std::ios::binary);
         std::vector<char> image{std::istreambuf_iterator<char>(file),{}};
         assert(image.size()==imageSize && matches(uintptr_t(image.data())));
         image[0x48BC97-base]^=1;
