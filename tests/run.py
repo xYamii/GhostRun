@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
 SA = ROOT / "games" / "gta-sa"
 VC = ROOT / "games" / "gta-vc"
+BM = ROOT / "games" / "hitman-bm"
 FLAGS = ["cl", "/nologo", "/std:c++17", "/EHsc", "/W4", "/utf-8"]
 
 
@@ -50,17 +51,32 @@ def test_vc(exe):
     run(BUILD / "VcTests.exe", *([exe] if exe else []), cwd=BUILD)
 
 
+def test_bm(image):
+    run("msbuild", "GhostRunBM.vcxproj", "/p:Configuration=Release",
+        "/p:Platform=Win32", "/verbosity:minimal")
+    run(*FLAGS, f"/I{ROOT}", f"/I{BM}", ROOT / "tests/hitman-bm/Tests.cpp", "/Fe:BmTests.exe",
+        "/Fo:BmTests.obj", cwd=BUILD)
+    run(BUILD / "BmTests.exe", BUILD / "Release/hitman-bm/dinput8.dll",
+        *([Path(image).resolve()] if image else []), cwd=BUILD)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--core", action="store_true", help="Run just the isolated core tests")
     parser.add_argument("--vc", action="store_true", help="Run the core and Vice City tests")
     parser.add_argument("--vc-exe", help="Japanese gta-vc.exe to check the hook addresses against")
+    parser.add_argument("--bm", action="store_true", help="Run the core and Hitman: Blood Money tests")
+    parser.add_argument("--bm-image", help="Unpacked Steam image to check the Blood Money signatures against")
     args = parser.parse_args()
     BUILD.mkdir(exist_ok=True)
     test_core()
+    if args.bm:
+        test_bm(args.bm_image)
+        raise SystemExit
     if not args.core:
         test_vc(args.vc_exe)
     if not args.core and not args.vc:
+        test_bm(args.bm_image)
         for pack in ("V1.grpack", "SideMissions.grpack", "RaceStarts.grpack"):
             if not (BUILD / pack).is_file():
                 raise SystemExit(f"Full SA tests need the release {pack} in build/. See README.md.")
