@@ -85,7 +85,7 @@ Slot=1
 
 def install_text(release, proto, asi_hash, with_pack):
     pack_line = ("Copy V1.grpack, SideMissions.grpack and RaceStarts.grpack beside the ASI.\n"
-                 "   You can keep all three packs from 0.0.16-alfa."
+                 "   You can keep all three packs from 0.0.16-alfa or 0.0.17-alfa."
                  if with_pack else
                  "This ZIP omits all save packs. Guests receive the selected save from the host.")
     return f"""GhostRunSA {release}  p{proto}-{asi_hash[:8]}
@@ -245,6 +245,7 @@ Alternative race setup during gameplay
 During a race
 Use Esc > GhostRun > Ghost and display > Ghost opacity to dim other runners.
 The same menu adjusts HUD size, opacity, background and screen corner.
+HUD size ranges from 50% to 200%. Choose 100% to match 80% in 0.0.17-alfa.
 F6 > Adjust HUD and ghost changes them live and picks how others see you.
 Player settings has the same ghost character and colour in the lobby.
 Ghost colours match the arrows on the radar and full map.
