@@ -1,5 +1,6 @@
 #pragma once
 #include "Models.h"
+#include "Lan.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -113,6 +114,113 @@ inline void runTemplate()
     puts("Vehicle model templates: frame chain, hidden parts and bad hierarchies passed");
 }
 
+inline void runCompanions()
+{
+    Fixture player,vehicle,pack;
+    live=&player;
+    BYTE ped[0x790]{},ai[24]{},task[0x44]{};
+    auto put=[](BYTE* dest,uintptr_t value){ memcpy(dest,&value,4); };
+    const uintptr_t person=uintptr_t(ped),bike=uintptr_t(vehicle.entity),slot=uintptr_t(&person);
+    put(ped+0x18,uintptr_t(player.clump));
+    put(ped+0x58C,bike);
+    ped[0x46D]=1;
+    memcpy(ped+4,&player.sample.position,sizeof(Position));
+    Sample primary=vehicle.sample,other{};
+    primary.riding=true;
+    primary.model=481;
+    Models local(get),network(get);
+    local.capturePair(bike,primary,other,slot);
+    assert(primary.mesh && other.mesh && !other.riding && other.mesh!=primary.mesh);
+    static Replay take;
+    take.record(0,primary,other);
+    player.world.t.z+=.5f;
+    local.capturePair(bike,primary,other,slot);
+    take.capture(50,primary,other);
+    take.capture(100,player.sample);
+    take.play(1000);
+    Sample a{},b{};
+    assert(take.pose(1025,0,a,&b) && a.model==481 && b.mesh==other.mesh && b.blend==.5f);
+    const Transform *first{},*second{};
+    assert(local.resolve(b,first,second) && first->t.z==1 && second->t.z==1.5f);
+    assert(take.pose(1100,0,a,&b) && !a.riding && !b.mesh && !b.riding);
+    share::Bytes bytes;
+    share::Reference ref;
+    assert(share::encode(take,bytes) && ref.decode(bytes.data(),DWORD(bytes.size())));
+    assert(ref.pose(25,0,a) && a.riding && a.model==481);
+
+    lan::State packet{};
+    for (WORD id : {WORD(481),WORD(509),WORD(510),WORD(522),WORD(471)})
+    {
+        primary.model=id;
+        network.beginLiveFrame();
+        lan::capturePose(network,packet,bike,primary,slot);
+        assert(lan::valid(packet) && packet.count==1 && !packet.actor.vehicle &&
+            packet.entering && packet.target.vehicle && packet.target.model==id);
+    }
+    assert(!companion(bike+1,primary,other,slot));
+    ped[0x46D]=0;
+    assert(!companion(bike,primary,other,slot));
+    for (WORD id : {WORD(411),WORD(441)})
+    {
+        primary.model=id;
+        lan::capturePose(network,packet,bike,primary,slot);
+        assert(lan::valid(packet) && packet.actor.vehicle && !packet.count && !packet.hasTarget());
+    }
+
+    primary=player.sample;
+    put(ped+0x47C,uintptr_t(ai));
+    put(ai+16,uintptr_t(task));
+    put(task,0x8705C4);
+    put(task+0x40,uintptr_t(pack.clump));
+    put(pack.clump+4,uintptr_t(pack.frame));
+    memcpy(pack.frame+16,&pack.world,sizeof(pack.world));
+    local.capturePair(person,primary,other,slot);
+    assert(primary.mesh && other.mesh && other.model==jetpackModel && other.position.z==11);
+    take.record(0,primary,other);
+    network.beginLiveFrame();
+    lan::capturePose(network,packet,person,primary,slot);
+    assert(lan::valid(packet) && !packet.entering && packet.hasTarget() && packet.count==1 &&
+        packet.target.model==jetpackModel && network.findMesh(true,jetpackModel,0));
+    lan::Track peer;
+    peer.update(packet,1,100);
+    primary.position.x+=1;
+    pack.world.t.x+=1;
+    memcpy(pack.frame+16,&pack.world,sizeof(pack.world));
+    local.capturePair(person,primary,other,slot);
+    take.capture(50,primary,other);
+    lan::capturePose(network,packet,person,primary,slot);
+    peer.update(packet,2,150);
+    assert(peer.pose(175,true).position.x==100.5f && peer.pose(175).position.x==100.5f);
+    lan::SaProtocol::offsetDemo(packet);
+    assert(lan::valid(packet) && packet.target.position.x==105);
+    auto bad=packet;
+    bad.target.area=1;
+    assert(!lan::valid(bad));
+    bad=packet;
+    bad.target.up={};
+    assert(!lan::valid(bad));
+    bad=packet;
+    bad.target.position.x+=4;
+    assert(!lan::valid(bad));
+    bad=packet;
+    bad.actor=packet.target;
+    assert(!lan::valid(bad));
+    task[8]=1;
+    local.capturePair(person,primary,other,slot);
+    assert(!other.mesh && !other.riding);
+    take.capture(100,primary,other);
+    take.play(1000);
+    assert(take.pose(1025,0,a,&b) && b.model==jetpackModel && b.position.x==100.5f);
+    assert(take.pose(1100,0,a,&b) && !b.riding && !b.mesh);
+    lan::capturePose(network,packet,person,primary,slot);
+    assert(lan::valid(packet) && packet.count && !packet.hasTarget());
+    task[8]=0;
+    put(task+0x40,0);
+    assert(!companion(person,primary,other,slot));
+    live=nullptr;
+    puts("Bike riders and jetpacks: model capture, replay, network poses and detach passed");
+}
+
 inline void run()
 {
     Models models(get);
@@ -153,5 +261,6 @@ inline void run()
     models.reset();
     assert(!models.resolve(ped,a,b) && !models.resolve(car,a,b));
     runTemplate();
+    runCompanions();
 }
 }

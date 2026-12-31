@@ -42,7 +42,7 @@ Name=Player
 [Display]
 ; Percentage of normal opacity for other runners, in steps of 10.
 GhostOpacity=100
-; HUD size 80-200, opacity 20-100, background 0-100. Steps of 10.
+; HUD size 50-200, opacity 20-100, background 0-100. Steps of 10.
 HudSize=100
 HudOpacity=100
 HudBackground=100

@@ -10,7 +10,8 @@ constexpr DWORD rgba(BYTE r,BYTE g,BYTE b,BYTE a=255)
 }
 constexpr DWORD ink=rgba(45,24,24),tangerine=rgba(255,154,83),cream=rgba(255,240,217),
     peach=rgba(255,195,151),muted=rgba(205,179,164),sage=rgba(167,217,169),
-    honey=rgba(255,210,119),coral=rgba(255,139,125),line=rgba(255,192,146,63);
+    honey=rgba(255,210,119),coral=rgba(255,139,125),line=rgba(255,192,146,63),
+    panel=rgba(32,24,28,241),rowFill=rgba(67,49,49,203);
 enum Face { Gothic, Body, Menu };
 constexpr int colorRow=TitleMenu::lookRow+GhostLook::Hue;
 
@@ -46,24 +47,25 @@ void symbol(Canvas& c,Mark mark,float x,float y,DWORD color,float unit=1.5f)
 }
 
 template<class Canvas>
+void logo(Canvas& c,float x,float y,float scale)
+{
+    auto strip=[&](float u,float v,float w,float h,DWORD color=tangerine) {
+        c.rect({x+u*scale,y+v*scale,w*scale,h*scale},color);
+    };
+    strip(25,0,14,3); strip(21,3,22,4); strip(18,7,28,20);
+    strip(14,22,9,8); strip(28,27,7,4); strip(40,27,6,3);
+    strip(30,11,4,8,ink); strip(39,11,4,8,ink);
+    strip(6,9,8,3,peach); strip(0,16,14,3);
+}
+
+template<class Canvas>
 void draw(Canvas& c,const Page& page,const char* version)
 {
     const auto& t=page.form;
     const bool room=page.lobby;
     c.rect({0,0,640,448},rgba(39,18,24,110));
-    c.rect({24,66,592,360},rgba(32,24,28,241));
-
-    // A little running ghost, built from the same untextured strips as the icons.
-    c.rect({54,19,14,3},tangerine);
-    c.rect({50,22,22,4},tangerine);
-    c.rect({47,26,28,20},tangerine);
-    c.rect({43,41,9,8},tangerine);
-    c.rect({57,46,7,4},tangerine);
-    c.rect({69,46,6,3},tangerine);
-    c.rect({59,30,4,8},ink);
-    c.rect({68,30,4,8},ink);
-    c.rect({35,28,8,3},peach);
-    c.rect({29,35,14,3},tangerine);
+    c.rect({24,66,592,360},panel);
+    logo(c,29,19,1);
     c.text(85,34,237,31,Menu,cream,"GhostRun");
     c.text(606,36,255,12,Body,peach,version,true);
     c.rect({34,91,572,1},line);
@@ -115,7 +117,7 @@ void draw(Canvas& c,const Page& page,const char* version)
         if (r.mark==Mark::Tick) accent=sage;
         if (r.mark==Mark::Exit || r.mark==Mark::Stop) accent=coral;
         if (active) accent=ink;
-        c.rect(b,active ? (page.editor==i ? honey : tangerine) : rgba(67,49,49,203));
+        c.rect(b,active ? (page.editor==i ? honey : tangerine) : rowFill);
         if (active) c.rect({b.x,b.y,3,b.h},cream);
         if (r.mark!=Mark::None) symbol(c,r.mark,b.x+16,y,accent);
         const float left=b.x+(r.mark==Mark::None ? 12 : 32);

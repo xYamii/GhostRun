@@ -14,7 +14,7 @@
 namespace ghost::lan
 {
 // Vehicle geometry comes from a local car of that model, or from the model
-// itself: a valid vehicle id (400-611) is loaded in the background like the
+// itself: a valid vehicle id (400-611) or the jetpack (370) is loaded like the
 // game's own traffic, and only its template is read. A peer can never select
 // an address or cause a game entity to be constructed.
 inline bool modelTablesKnown()
@@ -277,36 +277,16 @@ class Live : private RoomFiles
     }
     void capture(uintptr_t entity, Sample actor)
     {
-        outgoing={};
-        outgoing.actor=encode(actor);
-        if (actor.area) outgoing.door=doorOf(entity);
-        Sample target{};
-        if (entryTarget(entity,actor,target))
-        {
-            outgoing.entering=1;
-            outgoing.target=encode(target);
-        }
-        if (!actor.riding)
-        {
-            cache.capture(entity,actor);
-            const Transform *a{}, *b{};
-            const auto* mesh=cache.resolve(actor,a,b);
-            if (mesh && a && mesh->bind.size()<=maxBones)
-            {
-                outgoing.count=BYTE(mesh->bind.size());
-                for (unsigned i=0;i<outgoing.count;++i)
-                    if (!packBone(a[i],outgoing.bones[i])) outgoing.count=0;
-            }
-        }
+        capturePose(cache,outgoing,entity,actor);
         haveState=valid(outgoing);
     }
 
-    // Per vehicle model: when it was last requested (0: never).
-    DWORD requested[212]{};
+    // Last request per vehicle model, plus one slot for the jetpack.
+    DWORD requested[213]{};
     int tablesKnown=-1;
     unsigned modelMesh(WORD model, DWORD now)
     {
-        if (model<400 || model>611) return 0;
+        if (model!=jetpackModel && (model<400 || model>611)) return 0;
         if (tablesKnown<0) tablesKnown=modelTablesKnown() ? 1 : 0;
         if (!tablesKnown) return 0;
         BYTE state{};
@@ -315,8 +295,8 @@ class Live : private RoomFiles
         if (state==1)
             return readAt(0xA9B0C8,model*4u,info) && readAt(info,0x1C,clump) && clump ?
                 cache.captureModel(clump,model) : 0;
-        auto& last=requested[model-400];
-        if (!last || now-last>=2000)
+        auto& last=requested[model==jetpackModel ? 212 : model-400];
+        if (!last || (now|1)-last>=2000)
         {
             // CStreaming::RequestModel(model, 0): an ordinary background load
             // the streamer may drop again once the mesh has been copied.
@@ -330,7 +310,11 @@ class Live : private RoomFiles
         if (s.riding)
         {
             s.mesh=cache.findMesh(true,s.model,0);
-            if (!s.mesh && !native && now-scan>=300)
+            // Jetpacks never occupy a vehicle pool slot. Loading one should
+            // neither consume nor wait for another runner's vehicle scan.
+            if (!s.mesh && !native && s.model==jetpackModel)
+                s.mesh=modelMesh(s.model,now);
+            else if (!s.mesh && !native && now-scan>=300)
             {
                 scan=now;
                 Sample car{};
@@ -1981,11 +1965,11 @@ public:
                 IDirect3DDevice9* device{};
                 if (!readAt(0xC97C28,0,device) || !device) continue;
                 const DWORD tint=peer.color ? peer.color : Overlay::runnerColor(i+1);
-                if (peer.current.entering)
+                if (peer.current.hasTarget())
                 {
-                    auto car=peer.pose(now,true);
-                    prepare(car,peer,now,native);
-                    overlay.draw(device,replay,now,viewer,&car,false,cache,nullptr,-(i+1),nullptr,nullptr,nullptr,tint);
+                    auto part=peer.pose(now,true);
+                    prepare(part,peer,now,native);
+                    overlay.draw(device,replay,now,viewer,&part,false,cache,nullptr,-(i+1),nullptr,nullptr,nullptr,tint);
                 }
                 auto actor=peer.pose(now);
                 prepare(actor,peer,now,native);

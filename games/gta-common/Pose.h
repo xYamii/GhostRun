@@ -38,7 +38,7 @@ struct VehicleTrack : History
         const auto& q=target ? current.target : current.actor;
         auto out=decode(q);
         const float f=fraction(now);
-        if (f<1 && (!target || previous.entering) && p.model==q.model && p.area==q.area &&
+        if (f<1 && (!target || previous.hasTarget()) && p.model==q.model && p.area==q.area &&
             bounded(p.position+q.position*-1,10))
         {
             out.position=p.position*(1-f)+q.position*f;

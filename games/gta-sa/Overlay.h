@@ -69,7 +69,20 @@ class Overlay
             edge({0,0,.4f},{0,.4f,.4f});
             return;
         }
-        const bool bike = s.model == 481 || s.model == 509 || s.model == 510;
+        if (s.model==jetpackModel)
+        {
+            // Two small tanks while the local jetpack model streams in.
+            for (float x : {-.22f,.22f})
+            {
+                for (float side : {x-.08f,x+.08f})
+                    edge({side,0,-.3f},{side,0,.3f});
+                for (float z : {-.3f,.3f})
+                    edge({x-.08f,0,z},{x+.08f,0,z});
+            }
+            edge({-.14f,0,0},{.14f,0,0});
+            return;
+        }
+        const bool bike = exposedRider(s.model) && s.model!=471;
         const float x = bike ? .24f : .91f, y = bike ? .88f : 2.f;
         for (float sign : {-1.f,1.f})
         {
@@ -151,6 +164,7 @@ public:
     RunnerNames names{};
     GhostOpacity remoteOpacity;
     HudStyle style;
+    void setPixelShape(ui::Scale shape) { panel.pixels=shape; }
     void toggleDetails() { panel.details=!panel.details; }
     bool detailsOn() const { return panel.details; }
     void drawWheel(IDirect3DDevice9* dev,const GestureWheel& wheel)
@@ -175,17 +189,13 @@ public:
     {
         D3DVIEWPORT9 port{};
         if (FAILED(dev->GetViewport(&port)) || !port.Width || !port.Height) return;
-        const float k=(std::min)({port.Width/float(Hud::editorWidth+40),port.Height/float(Hud::editorHeight+40),
-            (std::max)(1.f,port.Height/900.f)});
-        // Stay on the other side of the screen from the HUD being adjusted.
-        const int corner=style.values[HudStyle::Corner];
-        const float left=port.X+(corner==1 || corner==2 ? 20 : port.Width-20-k*Hud::editorWidth);
-        const float top=port.Y+(port.Height-k*Hud::editorHeight)/2;
+        const auto k=ui::menuScale(port.Width,port.Height,panel.pixels);
+        const auto layout=panel.editorLayout(port.Width,port.Height,k,style.values[HudStyle::Corner]);
         count=0;
         panel.drawEditor(editor,style,remoteOpacity,color,[&](int x,int y,int w,int h,DWORD c) {
-            const int l=int(left+k*x),t=int(top+k*y);
-            rect(l,t,int(left+k*(x+w))-l,int(top+k*(y+h))-t,c);
-        });
+            if (count+6>limit) { submit(dev,0,false); count=0; }
+            rect(int(port.X)+layout.left+x,int(port.Y)+layout.top+y,w,h,c);
+        },k,layout.rows);
         submit(dev,0,false);
     }
     void drawNewGame(IDirect3DDevice9* dev,const Segment& plan,int step)
@@ -231,10 +241,19 @@ public:
             if (!vertices)
                 ghostWire(*ghost,opacity.scale(tint ? (tint&0xFFFFFF)|0xD5000000 : cyan));
         }
-        auto fill=[this](int x,int y,int w,int h,DWORD c){ rect(x,y,w,h,c); };
         const auto* main=view ? view->main : nullptr;
         D3DVIEWPORT9 port{};
         if (FAILED(dev->GetViewport(&port)) || !port.Width || !port.Height) port.Width=1280, port.Height=720;
+        // High-resolution text may need multiple batches. Submit the world
+        // mesh only once, behind the first batch of UI triangles.
+        auto fill=[&](int x,int y,int w,int h,DWORD c) {
+            if (count+6>limit)
+            {
+                submit(dev,vertices,depth);
+                vertices=count=0;
+            }
+            rect(int(port.X)+x,int(port.Y)+y,w,h,c);
+        };
         panel.spots=view && view->spots && main && main->open() ? view->spots : nullptr;
         if (view && view->spots)
         {
@@ -248,23 +267,10 @@ public:
             panel.drawMain(*main,*view->context,now,network,race,fill);
         else if (hud && port.Width>32 && port.Height>30)
         {
-            const unsigned first=count;
-            int width=1,height=1;
-            auto panelFill=[&](int x,int y,int w,int h,DWORD c) {
-                width=(std::max)(width,x+w-16);
-                height=(std::max)(height,y+h-15);
-                rect(x,y,w,h,style.color(c));
-            };
             panel.drawPanel(replay,now,player,vertices ? (depth ? "MESH" : "FLAT") :
-                ghost ? "WIRE" : "",network,race,panelFill,board,
-                panel.details ? equippedWeapon() : EquippedWeapon{},view ? view->list : nullptr);
-            const auto layout=style.layout(float(port.Width),float(port.Height),float(width),float(height));
-            for (unsigned i=first;i<count;++i)
-            {
-                auto& v=triangles[i];
-                v.x=port.X+std::round(layout.x+(v.x-15.5f)*layout.scale)-.5f;
-                v.y=port.Y+std::round(layout.y+(v.y-14.5f)*layout.scale)-.5f;
-            }
+                ghost ? "WIRE" : "",network,race,fill,board,
+                panel.details ? equippedWeapon() : EquippedWeapon{},view ? view->list : nullptr,
+                style,int(port.Width),int(port.Height));
         }
         if (view && view->feed && !(main && main->open()))
             panel.drawFeed(*view->feed,now,int(port.Width),int(port.Height),hud,fill);

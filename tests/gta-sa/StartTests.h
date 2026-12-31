@@ -86,14 +86,30 @@ inline void testStart()
     assert(!grid.update(16010,{},true,true) && !grid.pending());
     grid.begin(16100,plan);
     assert(!grid.update(16110,plan,false,true) && !grid.pending());
-    WORD flags=4;
-    blockMovement(true,flags,[&]{assert(flags==0x8004); flags=0x8002;});
-    assert(flags==2);
-    flags=0x8000;
-    blockMovement(true,flags,[&]{assert(flags==0x8000);});
-    assert(flags==0x8000);
-    flags=0;
-    blockMovement(false,flags,[&]{assert(!flags);});
+    WORD flags=4,savedFlags=0x8008;
+    BYTE menuActive=0;
+    blockMovement(true,flags,menuActive,savedFlags,[&]{assert(flags==0x8004); flags=0x8002;});
+    assert(flags==2 && savedFlags==0x8008);
+    // Load game, open F6, press Escape, then resume. Model the frontend
+    // copying the pad word mid-update, including any existing game locks.
+    for (WORD initial : {WORD(0),WORD(4),WORD(0x8000)})
+    {
+        flags=initial;
+        blockMovement(true,flags,menuActive,savedFlags,[&]{
+            assert(flags==(initial|0x8000));
+            menuActive=1;
+            savedFlags=flags;
+            flags=1;
+        });
+        assert(flags==1 && savedFlags==initial);
+        blockMovement(true,flags,menuActive,savedFlags,[&]{
+            assert(flags==1);
+            menuActive=0;
+            flags=savedFlags;
+        });
+        assert(flags==initial);
+        blockMovement(false,flags,menuActive,savedFlags,[&]{assert(flags==initial);});
+    }
 
     StartGate gate;
     int calls=0;

@@ -22,6 +22,13 @@ packs. You can keep the packs and INI files from 0.0.16-alfa.
 
 ## Controls and timing
 
+- The F6 menu now matches the pause menu. Pressing Escape from F6 and
+  resuming the game restores movement.
+- HUD size ranges from 50% to 200% in 10% steps. If you used 80% in the
+  previous build, choose 100% to keep the same size. The HUD and F6 menu
+  compensate for stretched game windows.
+- Local replays and live ghosts now show the rider on bikes and quads,
+  and the jetpack on the player's back.
 - **Esc > GhostRun > Ghost and display > Ghost opacity** adjusts other
   runners and their name tags in 10% steps. At 0% the radar arrows remain.
 - In the same menu, adjust the size, opacity, background and corner of the

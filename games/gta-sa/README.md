@@ -212,10 +212,18 @@ Your replay and the shared reference keep their original opacity. The
 setting is saved locally as `GhostOpacity` under `[Display]` in `GhostRunSA.ini`.
 
 The same menu controls the live clock, details and standings. Set **HUD size**
-from 80% to 200%, **HUD opacity** from 20% to 100%, **Background** from
-0% to 100% and **HUD position** to any corner. GhostRun fits the panel to
-the screen and saves your choices locally. Menus, countdown and results
+from 50% to 200% in 10% steps, **HUD opacity** from 20% to 100%, **Background** from
+0% to 100% and **HUD position** to any corner. Size is relative to the
+screen resolution and defaults to 100%. At small sizes, padding shrinks
+faster than text and long names shorten to leave room for progress and times. GhostRun
+fits the panel to the screen and saves your choices locally. Menus, countdown and results
 keep their own layout.
+
+In windowed mode the HUD and F6 menu compensate for differences between
+the game's aspect ratio and the window's client area. With DxWnd active,
+`GhostRunSA-display.log` beside the plugin reports the latest render size,
+client size and correction factors. Matching the in-game resolution to the
+window gives the sharpest text.
 
 The race clock, splits and results switch from minutes to hours at
 1:00:00.000. For example, 61 minutes appears as 1:01:00.000.
@@ -234,7 +242,8 @@ title menu's reference ghost. If custom splits control the finish,
 choose **Use story order** or **Use DLC order** in the split editor to restore range selection.
 Side activities keep their **Save** and **Goal** controls.
 
-**F6** opens a quick menu during gameplay. Use it for ready and start,
+**F6** opens a quick menu during gameplay. The orange row shows the
+current selection. Click a row or use Up, Down and Enter. Use it for ready and start,
 manual finish, reset, stop, results, recording, playback and HUD visibility.
 The game keeps running while the quick menu is open. If a mod occupies
 the pause entry or a required menu hook is unavailable, F6 opens the
@@ -1018,13 +1027,15 @@ line while the recorded runner is on screen.
   expected camera projection was unavailable. It can show through walls.
 - WIRE means no drawable triangles were available for this frame.
 
-The local preview copies the main CJ mesh and samples his skeleton while
-on foot. When GTA starts a driver or passenger entry task, the target
-vehicle is recorded alongside CJ until entry or cancellation. Approaching
-a parked car without starting the task does not select it. Vehicle parts
+The local preview copies the main CJ mesh and samples his skeleton on foot,
+on bicycles, on motorcycles and on the quad. Local recordings and live ghosts
+show the rider with the bike and the jetpack on the wearer's back.
+When GTA starts a driver or passenger entry task, the target vehicle is
+recorded alongside CJ until entry or cancellation. Approaching a parked
+car without starting the task does not select it. Vehicle and jetpack parts
 keep their relative transforms from first capture.
 The renderer shades the mesh in cyan without the original textures.
-No driver, wheel animation or subsequent damage changes are recorded.
+Car occupants, wheel animation and subsequent damage changes are omitted.
 Recordings filter interiors by area code only, so reused interiors can overlap.
 Each recording supports 24 mesh entries and up to 48 MiB of bone transforms.
 If the limits are reached, remaining uncached poses use outlines.

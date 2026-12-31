@@ -97,12 +97,10 @@ void __cdecl replayClothes(void* desc, const void* packet)
         reinterpret_cast<ghost::RestoreClothes>(restoreClothes));
 }
 
-void recordFrame(DWORD now, uintptr_t entity, ghost::Sample& s, bool first)
+void recordFrame(DWORD now, uintptr_t entity, ghost::Sample s, bool first)
 {
     ghost::Sample target{};
-    models.capture(entity,s);
-    if (auto car=ghost::entryTarget(entity,s,target))
-        models.capture(car,target);
+    models.capturePair(entity,s,target);
     if (first)
         replay.record(now,s,target);
     else
@@ -123,7 +121,7 @@ void drawPlayback(DWORD now, const ghost::Sample& viewer, bool showHud)
     const bool shown=view.countdown>=0 || ui.open() || wheel.open || (lanGame.feed.results && lanGame.feed.shown);
     if ((!showHud && !visible && !shown) || !ghost::readAt(0xC97C28,0,device) || !device)
         return;
-    if (visible && target.riding)
+    if (visible && (target.riding || target.mesh))
         overlay.draw(device,replay,now,viewer,&target,false,models,nullptr,0,nullptr,nullptr,nullptr,lanGame.ghostColor);
     overlay.draw(device,replay,now,viewer,visible ? &pose : nullptr,showHud,models,lanGame.label(),0,lanGame.raceLabel(),&view,&lanGame.standings,
         lanGame.ghostColor);
@@ -193,21 +191,30 @@ void __cdecl updateGameTimer()
 }
 void __cdecl processGame()
 {
-    // The open menu takes the arrow keys and Enter from the game.
-    ghost::blockMovement(lanGame.blockingMovement() || ui.open() || wheel.open || displayEditor.open,*reinterpret_cast<volatile WORD*>(0xB73566),[] {
-        ghost::worldStep(freezeFrame,*reinterpret_cast<volatile BYTE*>(0xB7CB48),
-            *reinterpret_cast<volatile DWORD*>(0xC1C96C),
-            reinterpret_cast<void(__cdecl*)()>(0x53BEE0));
-    });
+    const auto& menuActive=*reinterpret_cast<volatile BYTE*>(0xBA67A4);
+    const bool block=lanGame.blockingMovement() || ui.open() || wheel.open || displayEditor.open;
+    ghost::blockMovement(block,*reinterpret_cast<volatile WORD*>(0xB73566),menuActive,
+        *reinterpret_cast<volatile WORD*>(0xBA827C),[] {
+            ghost::worldStep(freezeFrame,*reinterpret_cast<volatile BYTE*>(0xB7CB48),
+                *reinterpret_cast<volatile DWORD*>(0xC1C96C),
+                reinterpret_cast<void(__cdecl*)()>(0x53BEE0));
+        });
+    // Also release the in-game overlays when the native menu owns the
+    // pause screen and the optional GhostRun pause entry is unavailable.
+    if (menuActive && !pauseHooks)
+    {
+        closeInput();
+        if (ui.open()) { ui.close(); lanGame.menu.visible=false; }
+    }
     // Do not wait for Render2dStuff. A frozen black camera would prevent
     // that callback, which in turn would prevent the countdown releasing it.
     fadeStepped=false;
     const bool paused=*reinterpret_cast<volatile BYTE*>(0xB7CB49)!=0;
     // Sample the mission's first WAIT even on a fully faded frame.
-    if (!paused && !freezeFrame && !*reinterpret_cast<volatile BYTE*>(0xBA67A4) &&
+    if (!paused && !freezeFrame && !menuActive &&
         !*reinterpret_cast<volatile BYTE*>(0xA43088)) lanGame.prepareChiliad();
     if (!pauseHooks && paused) lanGame.pausedFrame(GetTickCount());
-    if (!paused && !*reinterpret_cast<volatile BYTE*>(0xBA67A4) && lanGame.needsFadeStep())
+    if (!paused && !menuActive && lanGame.needsFadeStep())
     {
         ghost::Sample player{};
         uintptr_t entity{};
@@ -466,6 +473,37 @@ void __cdecl drawAfterFade()
     drawNewGameStart();
 }
 
+// Window wrappers can report GTA's virtual resolution to GetClientRect.
+// Compare the actual client area with the grid used for the D3D overlay.
+void updateDisplaySize(DWORD now,HWND window)
+{
+    static DWORD checked{};
+    if (checked && now-checked<500) return;
+    checked=now;
+    WINDOWINFO info{};
+    info.cbSize=sizeof(info);
+    IDirect3DDevice9* device{};
+    D3DVIEWPORT9 port{};
+    if (!GetWindowInfo(window,&info) || IsIconic(window) ||
+        !ghost::readAt(0xC97C28,0,device) || !device || FAILED(device->GetViewport(&port))) return;
+    const int w=info.rcClient.right-info.rcClient.left,h=info.rcClient.bottom-info.rcClient.top;
+    const auto shape=ghost::ui::pixelShape(port.Width,port.Height,w,h);
+    overlay.setPixelShape(shape);
+
+    // Keep only the latest dimensions for diagnosing windowed display issues.
+    static DWORD lastW{},lastH{};
+    static int lastClientW{},lastClientH{};
+    if (lastW==port.Width && lastH==port.Height && lastClientW==w && lastClientH==h) return;
+    lastW=port.Width; lastH=port.Height; lastClientW=w; lastClientH=h;
+    wchar_t path[MAX_PATH]{};
+    FILE* file{};
+    if (!GetModuleHandleW(L"dxwnd.dll") ||
+        !ghost::lan::RoomFiles::beside(moduleHandle,L"GhostRunSA-display.log",path) ||
+        _wfopen_s(&file,path,L"w") || !file) return;
+    fprintf(file,"viewport=%lux%lu client=%dx%d HUD scale=%.3fx%.3f\n",port.Width,port.Height,w,h,shape.x,shape.y);
+    fclose(file);
+}
+
 void __cdecl drawFrame()
 {
     reinterpret_cast<void(__cdecl*)()>(render2D)();
@@ -478,7 +516,8 @@ void __cdecl drawFrame()
     }
     static unsigned previous = 0;
     DWORD pid{};
-    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    const auto window=GetForegroundWindow();
+    GetWindowThreadProcessId(window, &pid);
     if (pid != GetCurrentProcessId())
     {
         previous = ~0u;
@@ -496,6 +535,7 @@ void __cdecl drawFrame()
     const unsigned held = keys | (down(VK_SHIFT) ? KeyShift : 0);
     previous = keys;
     const DWORD now = GetTickCount();
+    updateDisplaySize(now,window);
     // Never sample the temporary replay player. An already playing ghost
     // can still draw from its own data, using the last live area and position.
     static ghost::Sample lastLive{};
@@ -601,14 +641,19 @@ void __cdecl drawFrame()
     {
         // The player's ghost beside them, as other runners will see it.
         static Models preview;
-        Sample copy=s;
+        Sample copy=s,other{};
         preview.beginLiveFrame();
-        preview.capture(entity,copy);
-        lanGame.characterModels.dress(preview,copy,lanGame.ghostCharacter);
-        copy.position=copy.position+copy.right*(s.riding ? 4.f : 2.f);
-        overlay.draw(device,replay,now,s,&copy,false,preview,nullptr,0,nullptr,nullptr,nullptr,
-            lanGame.ghostColor ? lanGame.ghostColor : Overlay::runnerColor(1),
-            displayEditor.row==DisplayEditor::Ghosts ? pauseMenu.opacity : GhostOpacity{});
+        preview.capturePair(entity,copy,other);
+        const auto offset=s.right*(s.riding ? 4.f : 2.f);
+        auto drawCopy=[&](Sample& part) {
+            lanGame.characterModels.dress(preview,part,lanGame.ghostCharacter);
+            part.position=part.position+offset;
+            overlay.draw(device,replay,now,s,&part,false,preview,nullptr,0,nullptr,nullptr,nullptr,
+                lanGame.ghostColor ? lanGame.ghostColor : Overlay::runnerColor(1),
+                displayEditor.row==DisplayEditor::Ghosts ? pauseMenu.opacity : GhostOpacity{});
+        };
+        if (other.riding || other.mesh) drawCopy(other);
+        drawCopy(copy);
     }
     drawPlayback(now,s,hud || displayEditor.open);
 }

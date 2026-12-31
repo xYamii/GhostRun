@@ -81,11 +81,20 @@ static void testPlayerSettings()
     HudStyle restored;
     restored.load(path);
     assert(restored.values[HudStyle::Size]==110 && restored.values[HudStyle::Corner]==3);
-    assert(restored.color(0xDB0D1621)==0x000D1621 && restored.color(0xFFFFFFFF)==0xE5FFFFFF);
-    auto layout=restored.layout(640,480,400,200);
-    assert(layout.x==16 && layout.y==245);
-    layout=restored.layout(640,480,800,400);
-    assert(layout.scale<=.76f && layout.y>=15);
+    assert(!(restored.color(HudStyle::panelFill)>>24) && restored.color(0xFFFFFFFF)==0xE5FFFFFF);
+    assert(std::abs(restored.scale(640,480,400,200)-.88f)<.001f);
+    assert(restored.scale(640,480,600,550)<.88f);
+    restored.change(HudStyle::Size,-1);
+    assert(std::abs(restored.scale(1600,1200,266,85)-(1200.f/900)*.8f)<.001f);
+    for (int step=0;step<5;++step) restored.change(HudStyle::Size,-1);
+    assert(restored.values[HudStyle::Size]==50 && restored.scale(640,480,400,200)==.4f);
+    assert(restored.save(HudStyle::Size,path));
+    style.load(path);
+    assert(style.values[HudStyle::Size]==50);
+    style.change(HudStyle::Size,-1);
+    assert(style.values[HudStyle::Size]==200);
+    style.change(HudStyle::Size,1);
+    assert(style.values[HudStyle::Size]==50);
     assert(WritePrivateProfileStringW(L"Display",L"HudSize",L"900",path));
     restored.load(path);
     assert(restored.values[HudStyle::Size]==100);
@@ -1000,17 +1009,21 @@ int main()
         assert(slow.page==TitleMenu::Room && slow.activate(0)==TitleMenu::Leave);
         puts("Fast and slow lobby transitions passed");
     }
-    static constexpr int w=420,h=6000;
+    static constexpr int w=640,h=7200;
     static DWORD pixels[h][w];
     for (auto& row:pixels)
         for (auto& p:row) p=0x9E835E;
     int offset=0,spans=0,ink=0,right=0,bottom=0;
     auto rect=[&](int x,int y,int width,int height,DWORD color) {
-        if (!spans || (x==16 && y==bottom+3 && height>25)) { right=x+width; bottom=y+height; }
+        if (!spans || (x==16 && color==HudStyle::panelFill && y>=bottom+2 && y<=bottom+3))
+        {
+            right=x+width;
+            bottom=y+height;
+        }
         if (x<16 || x+width>right || right>=w || y<15 || y+height>bottom || bottom+offset>=h)
             fprintf(stderr,"Escaped panel x=%d y=%d right=%d bottom=%d offset=%d\n",x,y,right,bottom,offset);
         assert(x>=16 && x+width<=right && right<w && y>=15 && y+height<=bottom && bottom+offset<h);
-        assert(++spans<21000);
+        assert(++spans<42000); // High resolution HUDs can span two D3D batches.
         for (int j=y;j<y+height;++j)
             for (int i=x;i<x+width;++i)
             {
@@ -1628,6 +1641,91 @@ int main()
         assert(!hill.progressFor(hill.rows[2]).total);
         hud.drawPanel(replay,47297,s,"MESH","P1   HOST   3 ONLINE","RACE  01:34.821",screen,&hill);
         save("chiliad-standings.bmp");
+        MainMenu quick;
+        quick.quick=true;
+        quick.page=MainMenu::Main;
+        full.canReady=full.canStart=true;
+        quick.build(full);
+        compact.clear();
+        hud.spots=&compact;
+        hud.drawMain(quick,full,9999,"Jeff   HOST   3 ONLINE","3/3 READY",screen);
+        save("quick-compact.bmp");
+        DisplayEditor editor;
+        editor.open=true;
+        editor.row=DisplayEditor::Hue;
+        hud.drawEditor(editor,{}, {}, {},screen);
+        save("editor-compact.bmp");
+        HudStyle style;
+        style.values[HudStyle::Size]=50;
+        hud.drawPanel(replay,47297,s,"MESH","P1   HOST   3 ONLINE","RACE  01:34.821",screen,&school,{},nullptr,style);
+        save("school-small.bmp");
+        for (int i=3;i<8;++i) school.add(i,{76540,9,1},false);
+        for (auto& name:school.names) strcpy_s(name.data(),13,"WWWWWWWWWWWW");
+        const auto square=ui::pixelShape(1920,1080,2560,1440);
+        assert(square.x==1 && square.y==1);
+        const auto wide=ui::pixelShape(1280,960,1920,1080);
+        assert(wide.x==1 && std::abs(wide.y-4.f/3)<.001f);
+        for (const auto size:{SIZE{640,448},SIZE{800,600},SIZE{1280,720},SIZE{1366,768},
+            SIZE{1920,1080},SIZE{2560,1440},SIZE{3440,1440},SIZE{3840,2160},
+            SIZE{1280,960},SIZE{1600,900},SIZE{1600,1200}})
+        {
+            hud.pixels={};
+            if (size.cx==1280 && size.cy==960) hud.pixels=wide;
+            if (size.cx==1600 && size.cy==900) hud.pixels=ui::pixelShape(1600,900,1200,900);
+            if (size.cx==1600 && size.cy==1200) hud.pixels=ui::pixelShape(1600,1200,1936,1119);
+            const auto k=ui::menuScale(size.cx,size.cy,hud.pixels);
+            compact.width=size.cx;
+            compact.height=size.cy;
+            int drawn=0,partial=0;
+            auto check=[&](int x,int y,int width,int height,DWORD color) {
+                if (x<0 || y<0 || width<=0 || height<=0 || x+width>size.cx || y+height>size.cy)
+                    fprintf(stderr,"%ldx%ld escaped: %d,%d %dx%d\n",size.cx,size.cy,x,y,width,height);
+                assert(x>=0 && y>=0 && width>0 && height>0 && x+width<=size.cx && y+height<=size.cy);
+                ++drawn;
+                if (height==1 && (color>>24)>0 && (color>>24)<255) ++partial;
+            };
+            for (auto* page:{&quick,&main})
+            {
+                compact.clear();
+                hud.drawMain(*page,full,9999,"Jeff   HOST   3 ONLINE","3/3 READY",check);
+                assert(compact.count==page->count+1);
+                for (int i=0;i<compact.count;++i)
+                {
+                    const auto& hit=compact.spots[i];
+                    assert(hit.x>=0 && hit.y>=0 && hit.x+hit.w<=size.cx && hit.y+hit.h<=size.cy);
+                    assert(compact.at(hit.x+hit.w/2,hit.y+hit.h/2)==&hit);
+                }
+            }
+            compact.clear();
+            hud.drawMenu(menu,check);
+            compact.clear();
+            hud.drawMenu(loadout,check);
+            hud.drawEditor(editor,{}, {}, {},check,k);
+            for (int percent:{50,60,70,80,90,100,130,200})
+            {
+                style.values[HudStyle::Size]=percent;
+                hud.details=true;
+                for (int corner=0;corner<4;++corner)
+                {
+                    style.values[HudStyle::Corner]=corner;
+                    drawn=partial=0;
+                    hud.drawPanel(replay,47297,s,"MESH","WWWWWWWWWWWW   HOST   8 ONLINE   NO RELAY 089 SPLITS",
+                        "RACE  01:34.821",check,&school,{23,999},nullptr,style,size.cx,size.cy);
+                    assert(drawn>500 && partial>100);
+                    const auto box=hud.editorLayout(size.cx,size.cy,k,corner);
+                    assert(hud.previewWidth+int(std::round(k.x*Hud::editorWidth))+32<=size.cx ||
+                        hud.previewHeight+int(std::round(k.y*Hud::editorSize(box.rows)))+25<=size.cy);
+                    editor.row=corner==0 ? 0 : corner==1 ? int(DisplayEditor::Done) : int(DisplayEditor::Character);
+                    hud.drawEditor(editor,style,{}, {},[&](int x,int y,int width,int height,DWORD color) {
+                        check(box.left+x,box.top+y,width,height,color);
+                    },k,box.rows);
+                }
+            }
+        }
+        hud.pixels={};
+        hud.details=false;
+        hud.spots=nullptr;
+        puts("F6 hit testing, native glyph coverage and HUD bounds from 640x448 to 4K passed");
         Board race;
         race.route=Route(Segment{2,5,0,0});
         race.local=1;

@@ -54,6 +54,7 @@ struct State
     BYTE loadMask;       // fixed set of runners for this load epoch
     RunSignal signal;
     RunnerName name;    // sender's chosen name, NUL padded; empty for none
+    bool hasTarget() const { return entering!=0; }
 };
 static_assert(sizeof(Header)==16 && sizeof(Pose)==52 && sizeof(State)==1356);
 

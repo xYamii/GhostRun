@@ -39,15 +39,19 @@ struct StartRules
 using StartGrid=GridHold<StartRules>;
 using StartGate=CountdownGate<StartRules>;
 
-// Scope an extra control-disable bit to CGame::Process during the fade.
-// Preserve any changes GTA makes to its other flags during the update.
+// Scope the overlay / start-grid lock to one CGame::Process update.
 template<class Callback>
-inline void blockMovement(bool block,volatile WORD& flags,Callback process)
+inline void blockMovement(bool block,volatile WORD& flags,const volatile BYTE& menuActive,
+    volatile WORD& savedFlags,Callback process)
 {
     constexpr WORD mask=0x8000;
-    if (!block || (flags&mask)) { process(); return; }
+    if (!block || menuActive || (flags&mask)) { process(); return; }
     flags|=mask;
     process();
+    // On pause GTA copies the pad flags (0x576E59 / 0x576F5E), then
+    // replaces them with 1. Resume restores that copy at 0x576DFB.
+    // Remove only our bit, and only from a newly captured snapshot.
+    if (menuActive && flags==1 && (savedFlags&mask)) savedFlags&=WORD(~mask);
     flags&=WORD(~mask);
 }
 

@@ -94,9 +94,30 @@ inline bool sample(uintptr_t playerSlot, Sample& out, uintptr_t* liveEntity = nu
     return true;
 }
 
+inline bool exposedRider(WORD model)
+{
+    // Stock bikes, bicycles and the quad in vehicles.ide.
+    switch (model)
+    {
+    case 448: case 461: case 462: case 463: case 468: case 471: case 481:
+    case 509: case 510: case 521: case 522: case 523: case 581: case 586:
+        return true;
+    default: return false;
+    }
+}
+
+constexpr WORD jetpackModel=370;
+inline bool validBasis(Position right,Position forward,Position up)
+{
+    auto unit=[](Position a){ return std::abs(dot(a,a)-1.f)<.15f; };
+    return unit(right) && unit(forward) && unit(up) && std::abs(dot(right,forward))<.15f &&
+        std::abs(dot(right,up))<.15f && std::abs(dot(up,forward))<.15f;
+}
+
 // GTA SA 1.0 US. Follow only the active primary task and verified child links.
 // The ped's own vehicle pointer can still refer to the car just exited.
-inline uintptr_t entryTarget(uintptr_t ped, const Sample& player, Sample& out)
+// Returns a vehicle entity for entry, or the jetpack's own RpClump.
+inline uintptr_t taskTarget(uintptr_t ped, const Sample& player, Sample& out)
 {
     uintptr_t intelligence{}, task{};
     if (player.riding || !readAt(ped,0x47C,intelligence))
@@ -109,6 +130,26 @@ inline uintptr_t entryTarget(uintptr_t ped, const Sample& player, Sample& out)
         uintptr_t table{}, child{}, parent{};
         if (!readAt(task,0,table))
             break;
+        // CTaskSimpleJetPack::RenderJetPack (0x67F6A0) positions the clump's
+        // root modelling matrix from the spine, including the pack's rotation.
+        if (table==0x8705C4)
+        {
+            uintptr_t clump{},root{};
+            BYTE done{},type{};
+            Sample pack{};
+            if (!readAt(task,8,done) || done || !readAt(task,0x40,clump) ||
+                !readAt(clump,0,type) || type!=2 || !readAt(clump,4,root) ||
+                !readAt(root,16,pack.right) || !readAt(root,32,pack.forward) ||
+                !readAt(root,48,pack.up) || !readAt(root,64,pack.position) ||
+                !validBasis(pack.right,pack.forward,pack.up) ||
+                !bounded(pack.position+player.position*-1,3))
+                return 0;
+            pack.riding=true;
+            pack.model=jetpackModel;
+            pack.area=player.area;
+            out=pack;
+            return clump;
+        }
         // CTaskComplexEnterCarAsDriver / CTaskComplexEnterCarAsPassenger
         if (table==0x86EAAC || table==0x86EADC)
         {
@@ -129,5 +170,24 @@ inline uintptr_t entryTarget(uintptr_t ped, const Sample& player, Sample& out)
         task=child;
     }
     return 0;
+}
+
+// Keep the gameplay sample and exported reference centred on the vehicle.
+// The second sample is the rider, an entry vehicle or the worn jetpack.
+inline uintptr_t companion(uintptr_t entity,const Sample& player,Sample& out,uintptr_t slot=0xB7CD98)
+{
+    if (!player.riding) return taskTarget(entity,player,out);
+    uintptr_t ped{},vehicle{};
+    BYTE flags{};
+    Sample rider{};
+    if (!exposedRider(player.model) || !readAt(slot,0,ped) ||
+        !readAt(ped,0x46D,flags) || !(flags&1) || !readAt(ped,0x58C,vehicle) ||
+        vehicle!=entity || !readPose(ped,rider) || rider.model!=0 ||
+        !validBasis(rider.right,rider.forward,rider.up) ||
+        !bounded(rider.position+player.position*-1,4))
+        return 0;
+    rider.area=player.area;
+    out=rider;
+    return ped;
 }
 }

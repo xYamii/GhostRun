@@ -8,17 +8,19 @@ struct VehicleMotion
 {
     using Sample=ghost::Sample;
     using Space=BYTE;
-    static void target(const Sample& actor,const Sample& vehicle,BYTE area,Sample& out)
+    static void target(const Sample& actor,const Sample& other,BYTE area,Sample& out)
     {
-        if (!actor.riding && vehicle.riding && vehicle.area==area) out=vehicle;
+        if (actor.riding!=other.riding && other.area==area && (other.riding || other.mesh))
+            out=other;
     }
     static void blend(Sample& out,Sample* target,const Sample& pose,const Sample& vehicle,BYTE area,float f)
     {
         interpolate(out,pose,f);
-        if (target && target->riding)
+        if (target && (target->riding || target->mesh))
         {
-            const Sample& next=pose.riding ? pose : vehicle;
-            if (next.riding && next.area==area && next.mesh==target->mesh && next.mesh)
+            // A vehicle can move from entry target to primary pose on mount.
+            const Sample& next=pose.riding==target->riding ? pose : vehicle;
+            if (next.riding==target->riding && next.area==area && next.mesh==target->mesh && next.mesh)
                 interpolate(*target,next,f);
         }
     }

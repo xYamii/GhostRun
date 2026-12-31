@@ -129,6 +129,9 @@ struct State
     BYTE loadMask;       // fixed set of runners for this load epoch
     RunSignal signal;
     RunnerName name;    // sender's chosen name, NUL padded; empty for none
+
+    // Older peers ignore the unused target when entering is clear.
+    bool hasTarget() const { return entering || target.model==jetpackModel; }
 };
 static_assert(maxBones<64 && sizeof(Header)==16 && sizeof(Pose)==52 && sizeof(State)==1356);
 
@@ -175,10 +178,7 @@ inline bool validPose(const Pose& p)
 {
     if (p.area>18 || p.vehicle>1 || (p.vehicle ? p.model<400 || p.model>611 : p.model!=0))
         return false;
-    auto unit=[](Position a){ return std::abs(dot(a,a)-1.f)<.15f; };
-    return bounded(p.position,20000) && unit(p.right) && unit(p.forward) && unit(p.up) &&
-        std::abs(dot(p.right,p.forward))<.15f && std::abs(dot(p.right,p.up))<.15f &&
-        std::abs(dot(p.up,p.forward))<.15f;
+    return bounded(p.position,20000) && validBasis(p.right,p.forward,p.up);
 }
 inline bool valid(const State& s)
 {
@@ -226,8 +226,12 @@ inline bool valid(const State& s)
             (!c.runners || organizer) && (!c.ready || s.presence==Presence::Title) &&
             !memcmp(&s.actor,&empty,sizeof(Pose)) && !memcmp(&s.target,&empty,sizeof(Pose));
     }
-    if (!validPose(s.actor) || s.count>maxBones || (s.actor.vehicle && (s.count || s.entering)))
+    if (!validPose(s.actor) || s.count>maxBones || (s.actor.vehicle && (s.count || s.hasTarget())))
         return false;
+    if (s.target.model==jetpackModel)
+        return !s.entering && s.target.vehicle==1 && s.actor.area==s.target.area &&
+            bounded(s.actor.position+s.target.position*-1,3) &&
+            validBasis(s.target.right,s.target.forward,s.target.up);
     if (s.entering && (!validPose(s.target) || !s.target.vehicle || s.actor.area!=s.target.area ||
         !bounded(s.actor.position+s.target.position*-1,80)))
         return false;
@@ -251,6 +255,38 @@ inline Transform unpackBone(const Bone& b)
         return Position{b.v[i]/8191.f,b.v[i+1]/8191.f,b.v[i+2]/8191.f};
     };
     return {vec(0),vec(3),vec(6),vec(9)};
+}
+
+inline void capturePose(Models& cache,State& outgoing,uintptr_t entity,Sample actor,uintptr_t slot=0xB7CD98)
+{
+    outgoing={};
+    Sample target{};
+    const auto part=companion(entity,actor,target,slot);
+    if (part)
+    {
+        // The wire palette belongs to the pedestrian. Keep it on the actor
+        // and send the ridden bike in the same slot used while mounting.
+        if (actor.riding)
+        {
+            std::swap(actor,target);
+            entity=part;
+        }
+        if (target.model==jetpackModel) cache.captureModel(part,jetpackModel);
+        else outgoing.entering=1;
+        outgoing.target=encode(target);
+    }
+    outgoing.actor=encode(actor);
+    if (actor.riding) return;
+    if (actor.area) outgoing.door=doorOf(entity);
+    cache.capture(entity,actor);
+    const Transform *a{}, *b{};
+    const auto* mesh=cache.resolve(actor,a,b);
+    if (mesh && a && mesh->bind.size()<=maxBones)
+    {
+        outgoing.count=BYTE(mesh->bind.size());
+        for (unsigned i=0;i<outgoing.count;++i)
+            if (!packBone(a[i],outgoing.bones[i])) outgoing.count=0;
+    }
 }
 
 struct Track : VehicleTrack<PeerHistory<State>>
@@ -308,7 +344,7 @@ struct SaProtocol
         reply.signal=RunSignal::None;
         reply.loadMask=0;
         reply.actor.position.x+=4;
-        if (reply.entering) reply.target.position.x+=4;
+        if (reply.hasTarget()) reply.target.position.x+=4;
     }
 };
 using Session=RoomSession<SaProtocol>;

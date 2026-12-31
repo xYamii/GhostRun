@@ -36,11 +36,13 @@ struct GhostOpacity
 struct HudStyle
 {
     enum Field { Size, Opacity, Background, Corner, Count };
-    static constexpr DWORD panelFill=0xDB0D1621;
+    static constexpr DWORD panelFill=0xE620181C;
     inline static constexpr const wchar_t* keys[]{L"HudSize",L"HudOpacity",L"HudBackground",L"HudCorner"};
     inline static constexpr const char* labels[]{"HUD size","HUD opacity","Background","HUD position"};
     inline static constexpr const char* corners[]{"Top left","Top right","Bottom right","Bottom left"};
-    inline static constexpr int minimum[]{80,20,0,0},maximum[]{200,100,100,3};
+    inline static constexpr int minimum[]{50,20,0,0},maximum[]{200,100,100,3};
+    static constexpr float defaultScale=.8f;
+    static constexpr float minimumScale=defaultScale*minimum[Size]/100.f;
     int values[Count]{100,100,100,0};
     void change(int field,int direction)
     {
@@ -68,12 +70,13 @@ struct HudStyle
         const DWORD alpha=(c>>24)*values[Opacity]/100;
         return (c&0xFFFFFF) | ((c==panelFill ? alpha*values[Background]/100 : alpha)<<24);
     }
-    struct Layout { float x,y,scale; };
-    Layout layout(float width,float height,float w,float h) const
+    // Reserve room for the visible columns and rows before choosing the
+    // font size. Keep the same effective size on ultrawide displays.
+    float scale(int width,int height,int minWidth,int minHeight,int reserve=0) const
     {
-        const float k=(std::min)({values[Size]/100.f,(width-32)/w,(height-30)/h});
-        const int corner=values[Corner];
-        return {corner==1 || corner==2 ? width-16-w*k : 16,corner>=2 ? height-15-h*k : 15,k};
+        const float base=(std::max)(1.f,(std::min)(height/900.f,width/1200.f));
+        return std::clamp((std::min)({base*defaultScale*values[Size]/100.f,(width-32.f)/minWidth,
+            (height-30.f-reserve)/minHeight}),minimumScale,3.7f);
     }
 };
 

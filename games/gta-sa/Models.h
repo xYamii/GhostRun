@@ -359,8 +359,18 @@ public:
         try { collect(entity,s); }
         catch (...) { s.mesh=0; }
     }
-    // Vehicle geometry from a loaded model's own clump, for cars that do not
-    // exist in this world. Returns the mesh, or 0.
+    void capturePair(uintptr_t entity,Sample& player,Sample& other,uintptr_t slot=0xB7CD98) noexcept
+    {
+        capture(entity,player);
+        other={};
+        if (auto part=companion(entity,player,other,slot))
+        {
+            if (other.model==jetpackModel) other.mesh=captureModel(part,other.model);
+            else capture(part,other);
+        }
+    }
+    // Rigid geometry relative to the clump root, from a loaded model or
+    // the worn jetpack. Returns the mesh, or 0.
     unsigned captureModel(uintptr_t clump, WORD model) noexcept
     {
         try
