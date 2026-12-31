@@ -1,8 +1,16 @@
 # GhostRunBM
 
-Early work on GhostRun races for Hitman: Blood Money. This build records your
-own run of a level and plays it back as a ghost. Rooms and level starts are not
-in yet.
+A base for GhostRun in Hitman: Blood Money. It records your own run of a level
+and plays it back as a ghost.
+
+> **Status: not in active development (December 2026).** Races were the goal, but
+> runs of this game are played cautiously and few players go for the fastest
+> strategies, so live races are a poor fit. There are no online rooms,
+> synchronized starts or splits, and none are planned.
+
+To pick it up again, start with [RESEARCH.md](RESEARCH.md). It has the addresses,
+the file formats and the steps that are left. Held items were checked against the
+running game from outside, but not yet in a played ghost.
 
 It supports the **Steam version** (build 26089), which speedrunners use. On any
 other version it stays off and only passes input through.
@@ -37,8 +45,9 @@ the same, the notice says so and the default is used.
 The ghost is 47's own model with a cyan glow, in the clothes it was recorded in.
 It is visible through walls and does not affect guards, collision or saves. Your
 own character is cut out of it, so the ghost never covers you, and it fades
-further within 1.5 metres of you. Fingers, face and carried items are not
-recorded. If the model cannot be read, a plain figure is drawn and the notice
+further within 1.5 metres of you. Weapons and items in 47's hands are shown with
+their fitted upgrades. Fingers and face are not recorded, so hands keep a relaxed
+shape around an item, and moving weapon parts stay still. If the model cannot be read, a plain figure is drawn and the notice
 says **simple figure**.
 
 Each recording is a new file in `Documents\GhostRun\Hitman Blood Money`. The

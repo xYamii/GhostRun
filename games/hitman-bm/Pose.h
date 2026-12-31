@@ -43,12 +43,22 @@ inline constexpr BYTE jointBones[jointCount]={0,3,4,5,15,16,17,21,22,23,6,7,8,9,
 
 inline constexpr int poseBones=26;              // the body; fingers and face follow it
 
+// A mesh held in a hand or carried on the body.
+inline constexpr int maxProps=5;
+struct Prop
+{
+    DWORD mesh{};                               // 0: unused
+    DWORD hidden{};                             // bones not shown: upgrades that are not fitted
+    Transform place{};                          // in the body's model space
+};
+
 struct Pose
 {
     Transform root{};                           // model to world
     Transform bones[poseBones]{};               // in model space, by SDK bone ID
     bool animated{};                            // false: bones unreadable, standing figure instead
     DWORD mesh{};                               // handle of the worn model, 0 if unknown
+    Prop props[maxProps]{};
     Vec origin() const { return root.position; }
     Vec joint(int j) const { return root.out(bones[jointBones[j]].position); }
 };

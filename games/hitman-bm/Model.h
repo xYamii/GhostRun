@@ -48,20 +48,30 @@ public:
     }
 };
 
-// 47's skinned mesh at full detail.
+// A mesh at full detail: a person, or an item made of rigid parts.
 class Model
 {
 public:
     struct Vertex { Vec place,normal; float weight[4]; BYTE bone[4]; float u,v; };
-    struct Part { std::vector<Vertex> vertices; std::vector<WORD> indices; unsigned texture; };
+    struct Part
+    {
+        std::vector<Vertex> vertices;
+        std::vector<WORD> indices;
+        unsigned texture{};
+        int bone=-1;                            // rigid parts only
+        int cutoff=-1;                          // texture alpha up to this is a hole
+        bool decal{};                           // lies flat on another part
+    };
     std::vector<Part> parts;
 
-    bool load(const Assets& assets,DWORD handle)
+    bool load(const Assets& assets,DWORD handle,bool person=true)
     {
         parts.clear(); rest.clear(); parent.clear();
         DWORD head[7]{},properties[2]{},skeleton[20]{};
-        if (!assets.mesh(handle,0,head,sizeof(head)) || head[0]>>16!=7 || !(head[3]&1) ||
-            !head[5] || head[5]>512 || !assets.mesh(head[4],0,properties,sizeof(properties)) ||
+        if (!assets.mesh(handle,0,head,sizeof(head)) || head[0]>>16!=7 || !head[5] || head[5]>512 ||
+            !assets.mesh(handle,32,bounds,sizeof(bounds))) return false;
+        if (!person) return objects(assets,head,false);
+        if (!(head[3]&1) || !assets.mesh(head[4],0,properties,sizeof(properties)) ||
             !assets.mesh(properties[1],0,skeleton,sizeof(skeleton))) return false;
         const unsigned count=skeleton[0];
         if (count<poseBones || count>200) return false;
@@ -72,21 +82,7 @@ public:
         for (unsigned i=0;i<count;++i)
             if (!rest[i].valid() || !assets.mesh(skeleton[1],i*64+12,&parent[i],4) || (i && parent[i]>=i)) return false;
         for (BYTE i:index) if (i>=count) return false;
-
-        std::vector<DWORD> objects(head[5]);
-        if (!assets.mesh(head[6],0,objects.data(),objects.size()*4)) return false;
-        int variant=256;
-        for (int pass=0;pass<2;++pass)          // find the first variant, then load it
-            for (DWORD object:objects)
-            {
-                BYTE info[64]{};
-                if (!assets.mesh(object,0,info,sizeof(info))) return false;
-                // Type 8: mesh. Kind 3: weighted. Detail bit 1: closest.
-                if (info[2]!=8 || info[3] || info[12]!=3 || !(info[14]&1)) continue;
-                if (!pass) { if (info[15]<variant) variant=info[15]; }
-                else if (info[15]==variant && !part(assets,info)) return false;
-            }
-        return !parts.empty();
+        return objects(assets,head,true);
     }
 
     struct Drawn { Vec place; DWORD color,glow; float u,v; };
@@ -133,10 +129,70 @@ public:
         }
     }
 
+    bool person() const { return !rest.empty(); }
+
 private:
+    Vec bounds[2]{};
     std::vector<Transform> rest;
     std::vector<DWORD> parent;
     BYTE index[poseBones]{};
+
+    bool objects(const Assets& assets,const DWORD (&head)[7],bool person)
+    {
+        std::vector<DWORD> handles(head[5]);
+        if (!assets.mesh(head[6],0,handles.data(),handles.size()*4)) return false;
+        int variant=256;
+        for (int pass=0;pass<2;++pass)          // find the first variant, then load it
+            for (DWORD object:handles)
+            {
+                BYTE info[64]{};
+                if (!assets.mesh(object,0,info,sizeof(info))) return false;
+                // Type 8: mesh. Kinds: 0 plain, 2 follows one bone, 3 weighted. Detail bit 1: closest.
+                if (info[2]!=8 || info[3] || !(info[14]&1) || (person ? info[12]!=3 : info[12]!=0 && info[12]!=2)) continue;
+                if (!pass) { if (info[15]<variant) variant=info[15]; }
+                else if (info[15]==variant && !(person ? part(assets,info) : rigid(assets,info))) return false;
+            }
+        return !parts.empty();
+    }
+
+    bool rigid(const Assets& assets,const BYTE (&info)[64])
+    {
+        struct Raw { Vec place; BYTE normal[4],color[4]; float u,v; DWORD tangents[3]; };
+        static_assert(sizeof(Raw)==40);
+        DWORD table{},bone{},first{},shape[4]{};
+        WORD material{};
+        memcpy(&table,info+0x28,4);
+        memcpy(&bone,info+0x3C,4);
+        memcpy(&material,info+0x12,2);
+        Part p;
+        p.bone=info[12]==2 && bone<32 ? int(bone) : -1;
+        bool seeThrough{};
+        if (!look(assets,material,p,seeThrough) || seeThrough) return true;     // laser beams, glows, glass
+        if (!assets.mesh(table,0,&first,4) || !assets.mesh(first,0,shape,sizeof(shape)) || shape[0]>20000) return false;
+        if (!shape[0]) return true;
+        std::vector<Raw> raw(shape[0]);
+        if (!assets.mesh(shape[1],0,raw.data(),raw.size()*sizeof(Raw))) return false;
+        for (const Raw& r:raw)
+        {
+            // The mesh knows its own size, so a wrong layout cannot slip through.
+            const Vec low=r.place-bounds[0],high=bounds[1]-r.place;
+            if (!(low.x>-1 && low.y>-1 && low.z>-1 && high.x>-1 && high.y>-1 && high.z>-1) ||
+                !(std::abs(r.u)<1000 && std::abs(r.v)<1000)) return false;
+            Vertex v{};
+            v.place=r.place;
+            v.normal=unpack(r.normal);
+            v.weight[0]=1;
+            v.u=r.u; v.v=r.v;
+            p.vertices.push_back(v);
+        }
+        return triangles(assets,shape[3],p);
+    }
+
+    static Vec unpack(const BYTE (&n)[4])
+    {
+        const auto sign=[](BYTE b) { return b/127.5f-1; };
+        return {sign(n[2]),sign(n[1]),sign(n[0])};
+    }
 
     bool part(const Assets& assets,const BYTE (&info)[64])
     {
@@ -146,7 +202,8 @@ private:
         WORD material{};
         memcpy(&material,info+0x12,2);
         Part p;
-        if (!diffuse(assets,material,p.texture)) return true;   // eye gloss and the like
+        bool seeThrough{};
+        if (!look(assets,material,p,seeThrough)) return true;   // eye gloss and the like
         if (!copies[0] || copies[0]>64 || !assets.mesh(table,0,&first,4) || !assets.mesh(first,0,shape,sizeof(shape)) ||
             !shape[0] || shape[0]>20000) return false;
         // Runs of skeleton bones that this part uses, counted in floats.
@@ -167,9 +224,8 @@ private:
         {
             const Raw& r=raw[i];
             Vertex& v=p.vertices[i];
-            const auto sign=[](BYTE b) { return b/127.5f-1; };
             v.place=r.place;
-            v.normal={sign(r.normal[2]),sign(r.normal[1]),sign(r.normal[0])};
+            v.normal=unpack(r.normal);
             v.u=r.u; v.v=r.v;
             for (int b=0;b<3;++b) v.weight[b]=r.weight[b];
             v.weight[3]=1-r.weight[0]-r.weight[1]-r.weight[2];
@@ -180,16 +236,21 @@ private:
                 v.bone[b]=palette[r.bone[b]/3];
             }
         }
-        // Triangle lists, each with its length in front.
+        return triangles(assets,shape[3],p);
+    }
+
+    // Triangle lists, each with its length in front.
+    bool triangles(const Assets& assets,DWORD handle,Part& p)
+    {
         WORD lists{};
-        if (!assets.mesh(shape[3],0,&lists,2) || !lists || lists>64) return false;
+        if (!assets.mesh(handle,0,&lists,2) || !lists || lists>64) return false;
         for (size_t at=2;lists--;)
         {
             WORD count{};
-            if (!assets.mesh(shape[3],at,&count,2) || count%3 || p.indices.size()+count>60000) return false;
+            if (!assets.mesh(handle,at,&count,2) || count%3 || p.indices.size()+count>60000) return false;
             const size_t before=p.indices.size();
             p.indices.resize(before+count);
-            if (count && !assets.mesh(shape[3],at+2,&p.indices[before],count*2u)) return false;
+            if (count && !assets.mesh(handle,at+2,&p.indices[before],count*2u)) return false;
             at+=2+count*2u;
         }
         for (WORD i:p.indices) if (i>=p.vertices.size()) return false;
@@ -202,11 +263,12 @@ private:
     {
         return DWORD(BYTE(t[0]))<<24|DWORD(BYTE(t[1]))<<16|DWORD(BYTE(t[2]))<<8|BYTE(t[3]);
     }
-    // Texture ID of the material's enabled "mapDiffuse".
-    static bool diffuse(const Assets& assets,unsigned material,unsigned& texture)
+    // Reads the enabled "mapDiffuse" and the blending. False without a texture.
+    static bool look(const Assets& assets,unsigned material,Part& part,bool& seeThrough)
     {
         DWORD instances{},instance{},name{};
         Property root{};
+        bool found=false;
         if (material>=2048 || !assets.material(4,&instances,4) || !assets.material(instances+material*4,&instance,4) || !instance ||
             !assets.material(instance+28,&name,4) || !assets.material(name,&root,sizeof(root)) || root.size>64) return false;
         for (DWORD i=0;i<root.size;++i)
@@ -216,7 +278,27 @@ private:
             for (DWORD j=0;j<bind.size;++j)
             {
                 Property map{};
-                if (!assets.material(bind.data+j*16,&map,16) || map.name!=tag("TEXT") || map.size>32) continue;
+                if (!assets.material(bind.data+j*16,&map,16) || map.size>32) continue;
+                if (map.name==tag("RSTA"))
+                {
+                    bool blend=false,add=false,test=false;
+                    DWORD limit{};
+                    for (DWORD k=0;k<map.size;++k)
+                    {
+                        Property p{};
+                        if (!assets.material(map.data+k*16,&p,16)) return false;
+                        char text[4]{};
+                        if (p.name==tag("BMOD")) add=assets.material(p.data,text,4) && !memcmp(text,"ADD",4);
+                        if (p.type!=2 || p.size!=1) continue;
+                        if (p.name==tag("BENA")) blend=p.data!=0;
+                        if (p.name==tag("ATST")) test=p.data!=0;
+                        if (p.name==tag("AREF")) limit=p.data&255;
+                        if (p.name==tag("ZBIA")) part.decal=p.data!=0;
+                    }
+                    if (test) part.cutoff=int(limit);
+                    seeThrough=blend && (add || !test);
+                }
+                if (map.name!=tag("TEXT")) continue;
                 bool named=false,enabled=false;
                 DWORD id{};
                 for (DWORD k=0;k<map.size;++k)
@@ -228,47 +310,30 @@ private:
                     if (p.name==tag("ENAB") && p.size==1) enabled=p.data!=0;
                     if (p.name==tag("TXID") && p.size==1) id=p.data;
                 }
-                if (named && enabled && id && id<2048) { texture=id; return true; }
+                if (named && enabled && id && id<2048 && !found) { part.texture=id; found=true; }
             }
         }
-        return false;
+        return found;
     }
 };
 
-// Reloads the mesh when the clothes or the level change.
-class Wardrobe
-{
-    Model model;
-    DWORD handle{};
-    uintptr_t address{};
-    int mission=-1,wait{};
-    bool ready{};
-public:
-    const Model* get(const GameAssets& assets,DWORD mesh,int level)
-    {
-        const uintptr_t at=GameAssets::address(mesh);
-        if (mesh!=handle || at!=address || level!=mission || (!ready && --wait<0))
-        {
-            handle=mesh; address=at; mission=level;
-            ready=model.load(assets,mesh);
-            wait=300;                           // the level may still be loading
-        }
-        return ready ? &model : nullptr;
-    }
-};
+// A person with everything they carry.
+struct Figure { const Model* body{}; const Model* props[maxProps]{}; };
 
 // Draws the ghost over the finished picture with a depth buffer of its own.
 // The surface lives for one frame, so the game can always reset the device.
 class ModelRenderer
 {
     std::vector<Transform> skin;
-    std::vector<std::vector<Model::Drawn>> placed;
+    struct Placed { const Model::Part* part; std::vector<Model::Drawn> vertices; };
+    std::vector<Placed> placed;
+    size_t used{};
 
     static void states(IDirect3DDevice9* device)
     {
         const struct { D3DRENDERSTATETYPE name; DWORD value; } render[]={
             {D3DRS_ZENABLE,D3DZB_TRUE},{D3DRS_ZWRITEENABLE,TRUE},{D3DRS_ZFUNC,D3DCMP_LESSEQUAL},
-            {D3DRS_ALPHATESTENABLE,FALSE},{D3DRS_ALPHABLENDENABLE,FALSE},{D3DRS_SEPARATEALPHABLENDENABLE,FALSE},
+            {D3DRS_ALPHATESTENABLE,FALSE},{D3DRS_ALPHAFUNC,D3DCMP_GREATER},{D3DRS_ALPHABLENDENABLE,FALSE},{D3DRS_SEPARATEALPHABLENDENABLE,FALSE},
             {D3DRS_BLENDOP,D3DBLENDOP_ADD},{D3DRS_SRCBLEND,D3DBLEND_SRCALPHA},{D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA},
             {D3DRS_CULLMODE,D3DCULL_NONE},{D3DRS_FILLMODE,D3DFILL_SOLID},{D3DRS_SHADEMODE,D3DSHADE_GOURAUD},
             {D3DRS_FOGENABLE,FALSE},{D3DRS_LIGHTING,FALSE},{D3DRS_SPECULARENABLE,TRUE},{D3DRS_SCISSORTESTENABLE,FALSE},{D3DRS_CLIPPING,TRUE},
@@ -307,56 +372,79 @@ class ModelRenderer
         const D3DVIEWPORT9 port{DWORD(camera.left),DWORD(camera.top),DWORD(camera.width),DWORD(camera.height),0,1};
         device->SetViewport(&port);
     }
-    void arrange(const Model& model,const Pose& pose,Vec light,Vec eye,float swell,DWORD alpha)
+    void place(const Model::Part& part,Vec light,Vec eye,float swell,DWORD alpha)
     {
-        model.bend(pose,skin);
-        placed.resize(model.parts.size());
-        for (size_t i=0;i<placed.size();++i) Model::place(model.parts[i],skin,light,eye,swell,alpha,placed[i]);
+        if (used==placed.size()) placed.emplace_back();
+        placed[used].part=&part;
+        Model::place(part,skin,light,eye,swell,alpha,placed[used++].vertices);
     }
-    template<class Textures>
-    bool submit(IDirect3DDevice9* device,const Model& model,const Textures* textures)
+    void arrange(const Figure& figure,const Pose& pose,Vec light,Vec eye,float swell,DWORD alpha)
     {
-        for (size_t i=0;i<placed.size();++i)
+        used=0;
+        figure.body->bend(pose,skin);
+        for (const auto& part:figure.body->parts) place(part,light,eye,swell,alpha);
+        for (int i=0;i<maxProps;++i)
         {
-            const auto& indices=model.parts[i].indices;
-            IDirect3DTexture9* texture=textures ? (*textures)(model.parts[i].texture) : nullptr;
+            if (!figure.props[i] || !pose.props[i].mesh) continue;
+            skin.assign(1,pose.root*pose.props[i].place);
+            for (const auto& part:figure.props[i]->parts)
+                if (part.bone<0 || !(pose.props[i].hidden>>part.bone&1)) place(part,light,eye,swell,alpha);
+        }
+    }
+    enum Pass { Outline,Depth,Color };
+    template<class Textures>
+    bool submit(IDirect3DDevice9* device,const Textures& textures,Pass pass)
+    {
+        for (size_t i=0;i<used;++i)
+        {
+            const Model::Part& part=*placed[i].part;
+            const auto& indices=part.indices;
+            const auto& vertices=placed[i].vertices;
+            const bool holes=pass==Depth && part.cutoff>=0;
+            IDirect3DTexture9* texture=pass==Color || holes ? textures(part.texture) : nullptr;
             device->SetTexture(0,texture);
             // Without its texture a part is drawn plain instead of black.
             device->SetTextureStageState(0,D3DTSS_COLOROP,texture ? D3DTOP_MODULATE : D3DTOP_SELECTARG2);
-            if (FAILED(device->DrawIndexedPrimitiveUP(D3DPT_TRIANGLELIST,0,UINT(placed[i].size()),UINT(indices.size()/3),
-                indices.data(),D3DFMT_INDEX16,placed[i].data(),sizeof(Model::Drawn)))) return false;
+            // Holes are left out of the depth pass, so the colour pass skips them too.
+            device->SetTextureStageState(0,D3DTSS_ALPHAARG1,texture && holes ? D3DTA_TEXTURE : D3DTA_DIFFUSE);
+            device->SetRenderState(D3DRS_ALPHATESTENABLE,texture && holes);
+            device->SetRenderState(D3DRS_ALPHAREF,DWORD(holes ? part.cutoff : 0));
+            const float bias=part.decal ? -.00002f : 0;
+            device->SetRenderState(D3DRS_DEPTHBIAS,reinterpret_cast<const DWORD&>(bias));
+            if (FAILED(device->DrawIndexedPrimitiveUP(D3DPT_TRIANGLELIST,0,UINT(vertices.size()),UINT(indices.size()/3),
+                indices.data(),D3DFMT_INDEX16,vertices.data(),sizeof(Model::Drawn)))) return false;
         }
         return true;
     }
 public:
     // Called inside a scene with a cleared 24/8-bit depth surface bound.
     template<class Textures>
-    bool draw(IDirect3DDevice9* device,const Camera& camera,const Model& model,const Pose& ghost,
-        const Model* playerModel,const Pose& player,DWORD alpha,const Textures& textures)
+    bool draw(IDirect3DDevice9* device,const Camera& camera,const Figure& figure,const Pose& ghost,
+        const Figure* playerFigure,const Pose& player,DWORD alpha,const Textures& textures)
     {
         states(device);
         view(device,camera);
         Vec light=camera.view.z*-.7f+Vec{0,.7f,0};
         light=light*(1/(length(light)>.01f ? length(light) : 1));
-        if (playerModel)                        // mark the player's own pixels
+        if (playerFigure)                       // mark the player's own pixels
         {
             device->SetRenderState(D3DRS_ZENABLE,D3DZB_FALSE);
             device->SetRenderState(D3DRS_STENCILFUNC,D3DCMP_ALWAYS);
             device->SetRenderState(D3DRS_STENCILPASS,D3DSTENCILOP_REPLACE);
-            arrange(*playerModel,player,light,camera.view.position,1.2f,255);
-            if (!submit<Textures>(device,*playerModel,nullptr)) return false;
+            arrange(*playerFigure,player,light,camera.view.position,1.2f,255);
+            if (!submit(device,textures,Outline)) return false;
             device->SetRenderState(D3DRS_ZENABLE,D3DZB_TRUE);
         }
         device->SetRenderState(D3DRS_STENCILFUNC,D3DCMP_NOTEQUAL);
         device->SetRenderState(D3DRS_STENCILPASS,D3DSTENCILOP_KEEP);
-        arrange(model,ghost,light,camera.view.position,0,alpha);
+        arrange(figure,ghost,light,camera.view.position,0,alpha);
         // Depth first, then colour once for the nearest surface only.
-        if (!submit<Textures>(device,model,nullptr)) return false;
+        if (!submit(device,textures,Depth)) return false;
         device->SetRenderState(D3DRS_ZFUNC,D3DCMP_EQUAL);
         device->SetRenderState(D3DRS_ZWRITEENABLE,FALSE);
         device->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);
         device->SetRenderState(D3DRS_COLORWRITEENABLE,7);
-        return submit(device,model,&textures);
+        return submit(device,textures,Color);
     }
 };
 }

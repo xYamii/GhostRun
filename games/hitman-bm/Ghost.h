@@ -14,8 +14,11 @@ class Take
 {
 public:
     struct Bone { short turn[3],place[3]; };
-    struct Sample { DWORD time; Vec place; Bone root; Bone bones[poseBones]; DWORD animated,mesh; };
-    static constexpr DWORD interval=50,longestGap=250,maxSamples=20*60*60;   // an hour, 25 MB
+    struct Item { DWORD mesh,hidden; Bone place; };
+    // Props came last, so GBG2 files are the same samples cut short.
+    struct Sample { DWORD time; Vec place; Bone root; Bone bones[poseBones]; DWORD animated,mesh; Item props[maxProps]; };
+    static constexpr size_t withoutProps=348;
+    static constexpr DWORD interval=50,longestGap=250,maxSamples=20*60*60;   // an hour, 31 MB
     static constexpr float precision=64;        // steps per centimetre
     int mission=-1;
     std::vector<Sample> samples;
@@ -36,6 +39,12 @@ public:
         s.place=pose.root.position;
         s.animated=pose.animated;
         s.mesh=pose.mesh;
+        for (int i=0,n=0;i<maxProps;++i)
+            if (pose.props[i].mesh && pack(pose.props[i].place,s.props[n].place))
+            {
+                s.props[n].mesh=pose.props[i].mesh;
+                s.props[n++].hidden=pose.props[i].hidden;
+            }
         Transform root=pose.root;
         root.position={};
         if (!pack(root,s.root)) return;
@@ -57,6 +66,13 @@ public:
         for (int i=0;i<poseBones;++i) pose.bones[i]=mix(a.bones[i],b.bones[i],f);
         pose.animated=a.animated!=0;
         pose.mesh=a.mesh;
+        for (int i=0;i<maxProps;++i)
+        {
+            const Item& from=a.props[i];
+            const Item* to=&from;               // follow the same item into the next sample
+            for (const Item& item:b.props) if (item.mesh==from.mesh && item.hidden==from.hidden) { to=&item; break; }
+            pose.props[i]={from.mesh,from.hidden,from.mesh ? mix(from.place,to->place,f) : Transform{}};
+        }
         return true;
     }
 
@@ -73,13 +89,16 @@ public:
         Header header{};
         if (bytes.size()<sizeof(header)) return false;
         memcpy(&header,bytes.data(),sizeof(header));
-        if (header.magic!=magic || header.mission<0 || header.mission>=missionCount || header.size!=sizeof(Sample) ||
+        if (header.magic!=magic || header.mission<0 || header.mission>=missionCount ||
+            (header.size!=sizeof(Sample) && header.size!=withoutProps) ||
             header.count<2 || header.count>maxSamples ||
-            bytes.size()!=sizeof(header)+size_t(header.count)*sizeof(Sample)) return false;
+            bytes.size()!=sizeof(header)+size_t(header.count)*header.size) return false;
         std::vector<Sample> read(header.count);
-        memcpy(read.data(),bytes.data()+sizeof(header),read.size()*sizeof(Sample));
         for (size_t i=0;i<read.size();++i)
+        {
+            memcpy(&read[i],bytes.data()+sizeof(header)+i*header.size,header.size);
             if (!(length(read[i].place)<1e6f) || (i && read[i].time<=read[i-1].time)) return false;
+        }
         mission=header.mission;
         samples.swap(read);
         return true;
@@ -135,7 +154,7 @@ private:
             {1-2*(y*y+z*z),2*(x*y+w*z),2*(x*z-w*y)},{place(0),place(1),place(2)}};
     }
 };
-static_assert(sizeof(Take::Sample)==348);
+static_assert(sizeof(Take::Sample)==448 && offsetof(Take::Sample,props)==Take::withoutProps);
 
 // One new file per recording, so nothing is ever overwritten. The names sort
 // by date and the newest one is played.

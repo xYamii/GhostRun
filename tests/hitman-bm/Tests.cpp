@@ -1,6 +1,7 @@
 #undef NDEBUG
 #include "Direct3D.h"
 #include "Ghost.h"
+#include "Items.h"
 #include "Keys.h"
 #include "Overlay.h"
 #include <cassert>
@@ -35,6 +36,7 @@ static void testRate()
     }
 }
 
+template<class T> static void put(uintptr_t at,const T& value) { memcpy(reinterpret_cast<void*>(at),&value,sizeof(value)); }
 static Transform identity(Vec at) { return {{0,0,1},{0,1,0},{1,0,0},at}; }
 
 static Pose standing(Vec at)
@@ -174,6 +176,7 @@ struct FakeAssets : Assets
     {
         const DWORD head[]={7<<16,0,0,1,2,2,3};
         for (int i=0;i<7;++i) set(blocks[1],i*4,head[i]);
+        set(blocks[1],52,0.f);                  // up to the end of the size box
         set(blocks[2],0,DWORD(0)); set(blocks[2],4,DWORD(4));
         set(blocks[3],0,DWORD(5)); set(blocks[3],4,DWORD(6));
         blocks[4].resize(80);
@@ -203,15 +206,41 @@ struct FakeAssets : Assets
         }
         const WORD indices[]={2,12,0,1,2,1,3,2,4,5,6,5,7,6,12,0,4,2,4,6,2,1,5,3,5,7,3};
         for (int i=0;i<27;++i) set(blocks[14],i*2,indices[i]);
+        // A two-part item, plus a glow that must be left out. Handle 20.
+        const DWORD item[]={7<<16,0,0,1,0,3,21,0};
+        for (int i=0;i<8;++i) set(blocks[20],i*4,item[i]);
+        set(blocks[20],32,Vec{-5,-5,-5}); set(blocks[20],44,Vec{5,25,5});
+        for (DWORD i=0;i<3;++i)
+        {
+            auto& b=blocks[22+i];
+            b.resize(64);
+            b[2]=8; b[12]=2; b[14]=255;
+            set(b,0x12,WORD(i==2 ? 4 : 3)); set(b,0x28,DWORD(25+i)); set(b,0x3C,DWORD(i+2));
+            set(blocks[21],i*4,DWORD(22+i)); set(blocks[25+i],0,DWORD(28+i));
+            const DWORD square[]={4,31+i,6,34};
+            for (int k=0;k<4;++k) set(blocks[28+i],k*4,square[k]);
+            for (int k=0;k<4;++k)
+            {
+                auto& v=blocks[31+i];
+                set(v,k*40,Vec{k&1 ? 5.f : -5.f,(k&2 ? 5.f : -5.f)+i*20.f*(i<2),0});
+                set(v,k*40+12,DWORD(0x7F7FFF)); set(v,k*40+36,DWORD(0xCDCDCDCD));
+            }
+        }
+        const WORD square[]={1,6,0,1,2,1,3,2};
+        for (int i=0;i<8;++i) set(blocks[34],i*2,square[i]);
         const auto tag=[](const char* t) { return DWORD(t[0])<<24|DWORD(t[1])<<16|DWORD(t[2])<<8|DWORD(t[3]); };
         const auto property=[&](size_t at,const char* name,DWORD data,DWORD size,DWORD type) {
             set(materials,at,tag(name)); set(materials,at+4,data); set(materials,at+8,size); set(materials,at+12,type);
         };
-        materials.resize(400);
+        materials.resize(700);
         set(materials,4,DWORD(16)); set(materials,16+3*4,DWORD(64)); set(materials,64+28,DWORD(100));
         property(100,"INST",120,1,3); property(120,"BIND",140,1,3); property(140,"TEXT",160,3,3);
         property(160,"NAME",220,10,1); property(176,"ENAB",1,1,2); property(192,"TXID",42,1,2);
         memcpy(&materials[220],"mapDiffuse",11);
+        set(materials,16+4*4,DWORD(300)); set(materials,300+28,DWORD(340));
+        property(340,"INST",360,1,3); property(360,"BIND",380,2,3); property(380,"RSTA",420,2,3); property(396,"TEXT",160,3,3);
+        property(420,"BENA",1,1,2); property(436,"BMOD",460,3,1);
+        memcpy(&materials[460],"ADD",4);
     }
 };
 
@@ -251,6 +280,7 @@ static void testModel()
     refused(13,24,BYTE(6)); refused(13,12,5.f); refused(13,0,NAN); refused(14,4,WORD(8)); refused(14,2,WORD(3000));
     for (const auto& block:good.blocks)
     {
+        if (block.first>=20) break;             // the item
         FakeAssets bad;
         bad.blocks.erase(block.first);
         assert(block.first==6 || !model.load(bad,1));
@@ -258,7 +288,96 @@ static void testModel()
         bad.blocks[block.first].resize(block.second.size()/2);
         assert(block.first==6 || !model.load(bad,1));
     }
+    Model item;
+    assert(item.load(good,20,false) && !item.person() && item.parts.size()==2);
+    assert(item.parts[0].bone==2 && item.parts[1].bone==3 && item.parts[0].cutoff==-1);
+    assert(!item.load(good,20) && !model.load(good,1,false));       // neither passes for the other
+    FakeAssets outside;
+    FakeAssets::set(outside.blocks[31],0,900.f);
+    assert(!item.load(outside,20,false));
     assert(!model.load(GameAssets(),1) && !model.load(GameAssets(),0x80000010) && !GameAssets::texture(5));
+}
+
+// Lays out a held item the way the game does: pool, groups and attachment list.
+static void testItems()
+{
+    static BYTE memory[0x20000];
+    const auto m=uintptr_t(memory);
+    const uintptr_t gameData=m+0x1000,player=m+0x8000,animation=m+0x9400,bones=m+0xA000,list=m+0xC000,
+        all=m+0xD000,pool=m+0xD100,reuse=m+0xD200,objects=m+0xE000,owners=m+0x10000,modifier=m+0x11000;
+    const uintptr_t globals[]={gameData,all};
+    const auto dataAt=uintptr_t(&globals[0]),objectsAt=uintptr_t(&globals[1]);
+    put(gameData+game::player,player); put(player+hitman::model,animation); put(player+hitman::attached,list);
+    put(animation+model::bones,bones);
+    put(all+0xC,pool);
+    const DWORD shape[]={0x70,20,DWORD(objects),DWORD(reuse)};
+    put(pool+4,shape);
+    const auto thing=[&](int slot,DWORD parent,DWORD mesh,DWORD control,WORD next,Transform t) {
+        const uintptr_t at=objects+slot*0x70;
+        put(at,t); put(at+geom::parent,DWORD(parent)); put(at+geom::mesh,mesh); put(at+geom::control,control);
+        put(at+geom::next,next); put(at+geom::object,owners+slot*0x100);
+        return at;
+    };
+    // Slot 4 was reused twice: references are slot+1 plus 20 for each reuse.
+    put(reuse+4*2,WORD(2));
+    const uintptr_t item=thing(4,0,0,0x3344082,0,identity({999,0,0}));
+    const uintptr_t inner=thing(5,DWORD(item),0,0x3344082,8,identity({0,1,0}));
+    put(owners+0x400+0x3C,inner);
+    thing(7,DWORD(item),20,0x40339082,9,identity({0,0,2}));
+    thing(8,DWORD(item),20,0x40339482,0,identity({}));              // hidden
+    put(owners+0x500+0x3C,thing(6,DWORD(inner),20,0x9082,0,identity({3,0,0})));
+    put(owners+0x700+hitman::attached,modifier); put(modifier+4,DWORD(0x3144));
+
+    FakeAssets assets;
+    assets.blocks[4].resize(80);
+    FakeAssets::set(assets.blocks[4],16,DWORD(40)); FakeAssets::set(assets.blocks[4],20,DWORD(41));
+    FakeAssets::set(assets.blocks[41],32,BYTE(11));                 // left hand bone
+    const Transform turned=rotation({0,1,0},.5f,{});
+    FakeAssets::set(assets.blocks[40],27*36,BYTE(0));
+    memcpy(&(assets.blocks[40]=std::vector<BYTE>(28*36))[11*36],&turned,36);
+    put(bones+11*48,turned*identity({}));                           // cancels the correction above
+    put(bones+11*48+36,Vec{30,90,5});
+    put(list+0x14,DWORD(2));
+    put(list+0x18,DWORD(1)); put(list+0x18+4,DWORD(32));            // an object that is gone
+    put(list+0x50,DWORD(4+1+40)); put(list+0x50+4,DWORD(32)); put(list+0x50+8,identity({0,-10,0}));
+    Pose pose=standing({});
+    pose.mesh=1;
+    const ItemReader reader(assets,objectsAt);
+    reader.read(pose,dataAt);
+    assert(pose.props[0].mesh==20 && pose.props[1].mesh==20 && !pose.props[2].mesh);
+    assert(length(pose.props[0].place.position-Vec{33,81,5})<.01f && !pose.props[0].hidden);
+    assert(length(pose.props[1].place.position-Vec{30,80,7})<.01f && pose.props[1].hidden==0x3144);
+
+    // Items survive a recording, and a pose without them has none.
+    Take take,copy;
+    Pose out;
+    take.mission=3;
+    take.add(0,pose);
+    pose.props[1].place.position.x+=10;
+    std::swap(pose.props[0],pose.props[1]);
+    take.add(50,pose);
+    pose.props[0]=pose.props[1]={};
+    take.add(100,pose);
+    assert(copy.decode(take.encode()) && copy.at(25,out));
+    assert(out.props[1].mesh==20 && out.props[1].hidden==0x3144 && length(out.props[1].place.position-Vec{35,80,7})<.02f);
+    assert(copy.at(100,out) && !out.props[0].mesh);
+
+    // Files from before items had shorter samples.
+    const auto bytes=take.encode();
+    std::vector<BYTE> old(bytes.begin(),bytes.begin()+16);
+    for (int i=0;i<3;++i) old.insert(old.end(),bytes.begin()+16+i*448,bytes.begin()+16+i*448+348);
+    old[12]=348&255; old[13]=348>>8;
+    assert(copy.decode(old) && copy.samples.size()==3 && copy.at(0,out) && out.mesh==1 && !out.props[0].mesh);
+
+    put(objects+5*0x70+geom::parent,DWORD(0));                      // broken links and garbage are survived
+    pose.mesh=1;
+    reader.read(pose,dataAt);
+    assert(!pose.props[0].mesh);
+    put(list+0x14,DWORD(5000));
+    reader.read(pose,dataAt);
+    put(player+hitman::attached,uintptr_t(16));
+    reader.read(pose,dataAt);
+    assert(!pose.props[0].mesh);
 }
 
 // Unpacked level files, when they are given: 47 himself, with his textures.
@@ -318,7 +437,6 @@ struct LevelAssets : Assets
 };
 
 // Lays out the game's objects in memory and reads them back.
-template<class T> static void put(uintptr_t at,const T& value) { memcpy(reinterpret_cast<void*>(at),&value,sizeof(value)); }
 static void testReading()
 {
     static BYTE memory[0x20000];
@@ -627,7 +745,7 @@ static void testModelDrawing(D3DMULTISAMPLE_TYPE smooth)
     GhostView view{};
     const float area[4]={0,0,float(width),float(height)};
     assert(view.camera.set(identity({0,70,-450}),1.1693707f,1,area));
-    view.model=view.playerModel=&model;
+    view.ghost.body=view.self.body=&model;
     view.texture=[](unsigned) -> IDirect3DTexture9* { return nullptr; };
     for (Pose* p:{&view.pose,&view.player})
     {
@@ -641,6 +759,10 @@ static void testModelDrawing(D3DMULTISAMPLE_TYPE smooth)
         view.camera.project(view.camera.view.in(p),x,y);
         return image[size_t(y)*width+size_t(x)]&0xFFFFFF;
     };
+    Model item;
+    assert(item.load(FakeAssets(),20,false));
+    view.ghost.props[0]=&item;
+    view.pose.props[0]={20,1<<3,identity({60,100,0})};      // the upper part is hidden
     for (int pass=0;pass<2;++pass)
     {
         const auto image=drawModel(device,width,height,view);
@@ -648,9 +770,10 @@ static void testModelDrawing(D3DMULTISAMPLE_TYPE smooth)
         assert(at(image,{0,130,-10})!=0x204060);        // the ghost
         assert(at(image,{0,40,-10})==0x204060);         // the player in front of it stays clean
         assert(at(image,{60,130,-10})==0x204060);
+        assert(at(image,{60,100,0})!=0x204060 && at(image,{60,120,0})==0x204060);       // the held item
         assert(SUCCEEDED(device->Reset(&settings)));    // nothing of ours is left in the device
     }
-    view.model=nullptr;                                 // no mesh: the simple figure
+    view.ghost.body=nullptr;                                 // no mesh: the simple figure
     view.pose=standing({0,0,0});
     drawModel(device,width,height,view);
     assert(!overlay.modelDrawn);
@@ -682,7 +805,7 @@ static void testLevel(const char* stem)
         GhostView view{};
         const float area[4]={0,0,float(width),float(height)};
         assert(view.camera.set(identity({0,95,-260}),1.1693707f,1,area));
-        view.model=view.playerModel=&model;
+        view.ghost.body=view.self.body=&model;
         view.texture=[](unsigned id) { return loaded[id]; };
         for (int i=0;i<poseBones;++i) assert(level.mesh(skeleton[2],index[i]*48u,&view.pose.bones[i],48));
         view.pose.animated=true;
@@ -744,6 +867,7 @@ int main(int argc,char** argv)
     testKeys();
     testRotations();
     testModel();
+    testItems();
     rate.tick(0);
     for (int i=1;i<=72;++i) rate.tick(i/144.);
     testDrawing(640,480);

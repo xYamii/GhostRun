@@ -14,7 +14,7 @@ struct GhostView
 {
     Camera camera;
     Pose pose,player;
-    const Model *model{},*playerModel{};        // null: draw the simple figure
+    Figure ghost,self;                          // without a body: draw the simple figure
     IDirect3DTexture9* (*texture)(unsigned)=GameAssets::texture;
 };
 
@@ -118,15 +118,15 @@ class Overlay
     bool character(IDirect3DDevice9* device,const D3DSURFACE_DESC& size,const GhostView& view)
     {
         IDirect3DSurface9* depth{};
-        if (!view.model || !view.playerModel || !view.pose.animated || !view.player.animated ||
+        if (!view.ghost.body || !view.self.body || !view.pose.animated || !view.player.animated ||
             FAILED(device->CreateDepthStencilSurface(size.Width,size.Height,D3DFMT_D24S8,size.MultiSampleType,
                 size.MultiSampleQuality,TRUE,&depth,nullptr))) return false;
         bool drawn=false;
         if (SUCCEEDED(device->SetDepthStencilSurface(depth)) &&
             SUCCEEDED(device->Clear(0,nullptr,D3DCLEAR_ZBUFFER|D3DCLEAR_STENCIL,0,1,0)) && SUCCEEDED(device->BeginScene()))
         {
-            drawn=renderer.draw(device,view.camera,*view.model,view.pose,
-                thirdPerson(view) ? view.playerModel : nullptr,view.player,touching(view) ? 0x60 : 0xC8,view.texture);
+            drawn=renderer.draw(device,view.camera,view.ghost,view.pose,
+                thirdPerson(view) ? &view.self : nullptr,view.player,touching(view) ? 0x60 : 0xC8,view.texture);
             drawn=SUCCEEDED(device->EndScene()) && drawn;
         }
         device->SetTexture(0,nullptr);

@@ -2,6 +2,7 @@
 #include "Address.h"
 #include "Direct3D.h"
 #include "Ghost.h"
+#include "Items.h"
 #include "Keys.h"
 #include "Overlay.h"
 #include "Version.h"
@@ -89,13 +90,15 @@ void frame(IDirect3DSwapChain9* chain)
     using namespace ghost::bm;
     static GhostSession session(ghostFolder());
     static KeySettings keys(beside(L"GhostRunBM.ini"));
-    static Wardrobe playerClothes,ghostClothes;
+    static MeshCache meshes;
     static const GameAssets assets;
+    static const ItemReader items(assets);
     static bool recordKey=false,ghostKey=false;
     keys.refresh(GetTickCount64());
     const GameState game=observe();
     Pose player;
     const bool playing=game.mission>=0 && readPlayer(player);
+    if (playing) items.read(player);
     if (pressed(keys.record,recordKey)) session.toggleRecording();
     if (pressed(keys.show,ghostKey)) session.toggleGhost();
     session.update(game,playing ? &player : nullptr);
@@ -106,9 +109,10 @@ void frame(IDirect3DSwapChain9* chain)
     view.player=player;
     if (visible)
     {
-        view.playerModel=playerClothes.get(assets,player.mesh,game.mission);
-        view.model=ghostClothes.get(assets,view.pose.mesh,game.mission);
-        if (!view.model) view.model=view.playerModel;   // clothes this level load does not have
+        meshes.begin(game.mission);
+        meshes.dress(view.self,player);
+        if (!meshes.dress(view.ghost,view.pose))
+            view.ghost.body=view.self.body;     // clothes this level load does not have
     }
     char status[128]{};
     session.status(status,game,playing ? &player : nullptr,keys.record.name,keys.show.name);

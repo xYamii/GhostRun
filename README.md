@@ -3,7 +3,8 @@
 GhostRun brings synchronized races, live ghosts and split comparisons to
 single-player games. **San Andreas 1.0 US** is the first playable integration.
 **Vice City** (Japanese executable) is an early alpha.
-**Hitman: Blood Money** (Steam) records and replays a [local ghost](games/hitman-bm/README.md).
+**Hitman: Blood Money** (Steam) is a working base with [local ghosts](games/hitman-bm/README.md)
+only. It is not being developed further.
 
 [GhostRunSA player guide](games/gta-sa/README.md) | [GhostRunVC player guide](games/gta-vc/README.md) | [0.0.18-alfa release notes](games/gta-sa/RELEASE_NOTES.md) | [Adding a game](core/README.md)
 

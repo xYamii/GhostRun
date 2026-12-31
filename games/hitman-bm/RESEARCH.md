@@ -1,7 +1,8 @@
 # Hitman: Blood Money research
 
-Feasibility notes for a GhostRun port, 2026-12-31. Steps 1 and 2 of the
-suggested order work in the game (user test, 2026-12-31). See [README.md](README.md).
+Notes for a GhostRun port, 2026-12-31. Work stopped that day with local ghosts
+done: see the status in [README.md](README.md). Steps 1 to 3 of the suggested
+order are finished, and steps 4 to 6 are not started.
 
 Evidence labels used below:
 
@@ -14,8 +15,8 @@ Evidence labels used below:
 ## Verdict
 
 Feasible. The player, skeleton, clock, scene, difficulty and profile are all
-readable. The main unknown is drawing a second Agent 47 without the game's
-AI, collision or saves noticing it. Prove that before building the rest.
+readable. The ghost is drawn by the plugin itself, so the game's AI, collision
+and saves never see it.
 
 ## Target executable
 
@@ -55,6 +56,8 @@ project owner, 2026-12-31).
 | Difficulty (0 Rookie, 3 Professional) | profile `+0x5C04` | Live |
 | `g_pRenderDll` | `[0x8ABA30]`, textures `+0x14`, materials `+0x1C`, mesh data `+0x20` | Static |
 | Mesh handle to address table | `0x8C2E08`, 40,960 entries | Static |
+| Scene objects (`ZGeomBuffer`) | `[0x8B90C0]`, pool `+0xC`: object size, count, objects, reuse counters | Live |
+| Objects attached to bones | player `+0x84`: count `+0x14`, entries `+0x18` | Live |
 | Mesh handle of an object | geometry `+0x68` | Static |
 | `ZTextureManagerD3D` vtable | `0x762E3C`, textures from `+4`, 0x44 bytes each, Direct3D object `+0x2C` | Static |
 | Per-frame `RunMainOnce` | `0x4547C0` | Static |
@@ -249,12 +252,25 @@ same layout as the level's `.PRM` and `.MAT` files:
 A bone moves the mesh by its current transform times the inverse of its rest
 transform.
 
+### Held items
+
+- An entry in the player's attachment list is 56 bytes: object reference, bone ID,
+  rotation and offset. IDs 31 and 32 are the right and left hand attachers. The
+  item's place is bone x inverse of the skeleton's correction for that bone x offset.
+- Reference to object: subtract 1; the remainder by the pool's count is the slot, and
+  the quotient must match the slot's reuse counter.
+- An item is a group. Its first child is at `+0x3C` of the item, the next sibling's
+  reference at `+0x5E` of the scene object, the owner at `+0x60`. Control bits
+  `0x2E00` mark helpers and hidden objects.
+- Weapon parts are rigid (kind 2): 40-byte vertices, one bone at `+0x3C`. Every
+  upgrade is in the same mesh. The mask at `+4` of the weapon's own attachment object
+  lists the bones that are not shown.
+
 ## Suggested order
 
 1. Proxy DLL, build check, frame hook and a text overlay.
 2. Record and replay a pose locally as a simple marker.
-3. **Ghost spike**: a second 47 in M01. Guards ignore it, it blocks nothing,
-   and it survives restart, save and level exit. Decide the drawing route here.
+3. Draw the ghost with 47's own model and held items.
 4. Profile install, level start, hold and GO.
 5. Splits and loadless timing, compared with LiveSplit.
 6. Rooms through the existing core.
