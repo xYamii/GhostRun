@@ -24,8 +24,8 @@ def version():
 def install_text(release, asi_hash, with_packs):
     copy = ("Copy GhostRunHL.asi and the GhostRunSegments folder beside hl.exe."
             if with_packs else
-            "Copy GhostRunHL.asi beside hl.exe. This ZIP has no save packs: you can\n"
-            "   still join any lobby, because its starting save is downloaded.")
+            "Copy GhostRunHL.asi beside hl.exe. This ZIP has no save packs. Full runs\n"
+            "   need none. For other runs, keep the packs you have or take the big ZIP.")
     return f"""GhostRunHL {release}  {asi_hash[:8]}
 
 For the WON version of Half-Life from the speedrunning package, started with
@@ -41,8 +41,8 @@ Install
 Race
 1. One player picks Create a lobby and chooses the run. The others pick
    Browse lobbies.
-2. Download the save if the menu asks, then choose Get ready.
-3. The game starts for everyone after the countdown.
+2. Everyone chooses Get ready. All games load the start and wait there.
+3. The countdown begins when everyone has loaded. Results show at the end.
 
 To uninstall, delete GhostRunHL.asi. Your own saves are never changed.
 README.md has the full guide.

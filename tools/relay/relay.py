@@ -126,16 +126,8 @@ TOPIC_UP = struct.Struct("<4sBBH8s")        # "GRTU", version, kind, 0, cookie
 TOPIC_DOWN = struct.Struct("<4sBBBB")       # "GRTD", version, kind, from seat, 0
 SUBSCRIBE = struct.Struct("<16s16s8s")      # room, token, client; then 8-byte topics
 UPDATE = struct.Struct("<8sIB3s")           # topic, sequence, stream, 0; then sealed payload
-UP_SUBSCRIBE, UP_PUBLISH, UP_LEAVE, UP_LIST, UP_BROWSE, UP_STORE, UP_CHECK, UP_FETCH = range(1, 9)
-DOWN_CHALLENGE, DOWN_WELCOME, DOWN_UPDATE, DOWN_FULL, DOWN_PAGE, DOWN_STORED, DOWN_CHUNK = range(1, 8)
-# One sealed file per room, such as the save everyone starts from.
-CHUNK = struct.Struct("<8sIHH")             # file, its size, chunk number, 0; then the bytes
-STORED = struct.Struct("<8sI")              # file, its size; a reply adds a bit for every chunk we have
-CHUNK_BYTES = 1024
-MAX_FILE = 1024 * CHUNK_BYTES
-MAX_FILES_TOTAL = 64 * MAX_FILE             # over all rooms
-MAX_FETCH = 24                              # chunks per request
-FILE_RATE = 400.0                           # chunks per second per member, apart from TOPIC_RATE
+UP_SUBSCRIBE, UP_PUBLISH, UP_LEAVE, UP_LIST, UP_BROWSE = range(1, 6)
+DOWN_CHALLENGE, DOWN_WELCOME, DOWN_UPDATE, DOWN_FULL, DOWN_PAGE = range(1, 6)
 # room, name, game, locked, 0, nonce, tag, sealed secret, segment, players
 TOPIC_LISTING = struct.Struct("<16s25sBBB12s16s32s32sB")
 BROWSE = struct.Struct("<BBH")              # game, 0, cursor; then padding
@@ -162,22 +154,8 @@ class Member:
         self.cookie = b""
         self.last = now
         self.bucket = Bucket(TOPIC_RATE, TOPIC_BURST, now)
-        self.files = Bucket(FILE_RATE, FILE_RATE, now)
         self.topics = frozenset()
         self.streams = {}                 # stream: (topic, sequence, packet body)
-
-
-class StoredFile:
-    def __init__(self, name, size, owner):
-        self.name, self.size, self.owner = name, size, owner
-        self.chunks = [None] * ((size + CHUNK_BYTES - 1) // CHUNK_BYTES)
-
-    def length(self, index):
-        return min(CHUNK_BYTES, self.size - index * CHUNK_BYTES)
-
-    def have(self):
-        bits = sum(1 << i for i, chunk in enumerate(self.chunks) if chunk is not None)
-        return bits.to_bytes(MAX_FILE // CHUNK_BYTES // 8, "little")
 
 
 class TopicRoom:
@@ -186,7 +164,6 @@ class TopicRoom:
         self.members = [None] * SLOTS
         self.listing = b""                # public lobby entry, until the room is empty
         self.lister = b""                 # only the client that listed the room can change it
-        self.file = None                  # only its owner can replace it, or anyone once they left
 
 
 class Topics:
@@ -206,9 +183,6 @@ class Topics:
     secret, readable by anyone or sealed with a password that the relay never
     sees. A browse request is as large as its reply.
 
-    A room can hold one sealed file. Its owner asks which chunks are missing and
-    sends those; the others fetch chunks at their own pace.
-
     One member's updates reach up to seven others. The cookie proves that an
     address receives its replies, so nobody can aim that at a third party.
     """
@@ -217,7 +191,6 @@ class Topics:
         self.relay = relay
         self.rooms = {}
         self.addresses = {}               # address: (room key, seat)
-        self.file_bytes = 0
         self.secret = secrets.token_bytes(32)
 
     def cookie(self, address, client):
@@ -233,7 +206,6 @@ class Topics:
         self.addresses.pop(room.members[seat].address, None)
         room.members[seat] = None
         if not any(room.members):
-            self.file_bytes -= room.file.size if room.file else 0
             del self.rooms[room_key]
 
     def expire(self, now):
@@ -272,8 +244,6 @@ class Topics:
             return []
         if kind == UP_LIST:
             return self.list_room(key, member, body, address, now)
-        if kind in (UP_STORE, UP_CHECK, UP_FETCH):
-            return self.handle_file(self.rooms[key], member, kind, body, address, now)
         if kind != UP_PUBLISH or not UPDATE.size < len(body) <= UPDATE.size + MAX_UPDATE:
             return self.relay.reject(address, now)
         return self.publish(self.rooms[key], seat, member, body, now)
@@ -291,42 +261,6 @@ class Topics:
             return []
         room.listing, room.lister = body, member.client
         return []
-
-    def handle_file(self, room, member, kind, body, address, now):
-        file = room.file
-        if kind == UP_CHECK and len(body) == STORED.size:
-            name, size = STORED.unpack(body)
-            if not 0 < size <= MAX_FILE:
-                return self.relay.reject(address, now)
-            if not member.files.take(now):
-                return []
-            if file is None or (file.name, file.size) != (name, size):
-                old = file.size if file else 0
-                taken = file and file.owner != member.client and any(m and m.client == file.owner for m in room.members)
-                if taken or self.file_bytes - old + size > MAX_FILES_TOTAL:
-                    return [(self.reply(DOWN_STORED) + STORED.pack(name, 0) + bytes(MAX_FILE // CHUNK_BYTES // 8), address)]
-                self.file_bytes += size - old
-                file = room.file = StoredFile(name, size, member.client)
-            return [(self.reply(DOWN_STORED) + STORED.pack(name, size) + file.have(), address)]
-        if kind == UP_STORE and len(body) > CHUNK.size:
-            name, size, index, zero = CHUNK.unpack_from(body)
-            if (file is None or (file.name, file.size) != (name, size) or file.owner != member.client or zero or
-                    index >= len(file.chunks) or len(body) != CHUNK.size + file.length(index)):
-                self.relay.dropped += 1       # for example the room has moved on to another file
-                return []
-            if member.files.take(now) and file.chunks[index] is None:
-                file.chunks[index] = body[CHUNK.size:]
-            return []
-        count, odd = divmod(len(body) - 8, 2)
-        if kind != UP_FETCH or odd or not 0 < count <= MAX_FETCH:
-            return self.relay.reject(address, now)
-        if file is None or file.name != body[:8] or not member.files.take(now, count):
-            self.relay.dropped += 1
-            return []
-        wanted = [i for i in struct.unpack_from(f"<{count}H", body, 8)
-                  if i < len(file.chunks) and file.chunks[i] is not None]
-        return [(self.reply(DOWN_CHUNK) + CHUNK.pack(file.name, file.size, i, 0) + file.chunks[i], address)
-                for i in wanted]
 
     def browse(self, data, request, address, now):
         game, zero, cursor = BROWSE.unpack_from(data, TOPIC_UP.size) if len(data) == TOPIC_PAGE_BYTES else (0, 0, 0)

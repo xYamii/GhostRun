@@ -393,6 +393,39 @@ static void testSession()
         session.stop();
         player.frame();
 
+        // Held at the start: the clock begins at the signal, less what a late one missed.
+        Course held{"R2 to c1a0d","c1a0d","c1a0",true,true,true};
+        session.startAfterLoad(held);
+        player.newGame();
+        player.walk(3,0);
+        assert(session.active() && !session.time());
+        session.release(250);
+        player.walk(1,100);
+        assert(session.time()>1200 && session.time()<1300);
+        session.release(9000);                                  // only once
+        assert(session.time()<1300);
+        // The first frame of a save can still show a new map.
+        session.startAfterLoad({"R2 to c1a0a","c1a0a","c1a0d"});
+        player.map="c1a0d"; player.clock=1; player.side={}; player.x=0; player.wall+=1;
+        player.frame();
+        player.clock=6.7f; player.side={-2563,1142,-252}; player.wall+=.02;
+        player.walk(1,0);
+        assert(session.active() && session.foul()==Foul::None);
+        // The place follows the map a few frames later. The finish is when the map came.
+        const DWORD arriving=session.time();
+        player.map="c1a0a"; player.clock=1; player.side={}; player.wall+=1;
+        player.frame();
+        player.walk(.2f,0);
+        assert(session.active());
+        player.side={-19,4006,764};
+        player.frame();
+        assert(session.finished() && session.time()-arriving<50);
+        session.startAfterLoad(held);
+        player.newGame();
+        session.drop();                                         // called off
+        player.walk(1,0);
+        assert(!session.active() && !session.finished());
+
         player.demo=true;                                       // a demo of a run is not a run
         player.newGame();
         player.walk(1,10);

@@ -329,39 +329,6 @@ public:
 #pragma pack(pop)
         if (current==State::Online) send(&packet,sizeof(packet));
     }
-    void tellRelay(BYTE kind,const void* body,size_t size)
-    {
-        const Up up{upMagic,version,kind,0,cookie};
-        std::vector<BYTE> packet(sizeof(up)+size);
-        memcpy(packet.data(),&up,sizeof(up));
-        memcpy(packet.data()+sizeof(up),body,size);
-        if (current==State::Online) send(packet.data(),packet.size());
-    }
-    // Receives the packets of other kinds from the relay.
-    std::function<void(BYTE,const BYTE*,size_t)> onOther;
-
-    // Seals data of any size for the room: nonce, tag, data. The same data always
-    // gives the same result, so a nonce is never used for two different ones.
-    bool seal(const std::vector<BYTE>& data,std::vector<BYTE>& out) const
-    {
-        BYTE nonce[12], tag[16], sum[32];
-        if (data.empty() || !lan::invite::sha256(data.data(),data.size(),sum)) return false;
-        memcpy(nonce,sum,12);
-        out.resize(28+data.size());
-        if (!cipher.crypt(nonce,tag,data.data(),out.data()+28,ULONG(data.size()),true)) return false;
-        memcpy(out.data(),nonce,12);
-        memcpy(out.data()+12,tag,16);
-        return true;
-    }
-    bool unseal(const std::vector<BYTE>& data,std::vector<BYTE>& out) const
-    {
-        BYTE nonce[12], tag[16];
-        if (data.size()<=28) return false;
-        memcpy(nonce,data.data(),12);
-        memcpy(tag,data.data()+12,16);
-        out.resize(data.size()-28);
-        return cipher.crypt(nonce,tag,data.data()+28,out.data(),ULONG(out.size()),false);
-    }
     // Decrypts an update given to poll()'s receiver.
     template<class T> bool open(const std::vector<BYTE>& update,T& value) const
     {
@@ -477,7 +444,6 @@ private:
             memcpy(&header,packet.data(),sizeof(header));
             receive(header,packet);
         }
-        else if (onOther) onOther(down.kind,packet.data()+sizeof(down),packet.size()-sizeof(down));
     }
 };
 }

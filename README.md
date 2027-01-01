@@ -9,6 +9,20 @@ only. It is not being developed further.
 
 [GhostRunSA player guide](games/gta-sa/README.md) | [GhostRunVC player guide](games/gta-vc/README.md) | [0.0.18-alfa release notes](games/gta-sa/RELEASE_NOTES.md) | [Adding a game](core/README.md)
 
+## Download
+
+Each game has its own version number and releases. Update only the games you play.
+Everyone in a lobby needs the same build of that game.
+
+| Game | Newest release | Guide |
+| --- | --- | --- |
+| San Andreas 1.0 US | [0.0.18-alfa](https://github.com/xYamii/GhostRun/releases/tag/0.0.18-alfa) | [GhostRunSA](games/gta-sa/README.md) |
+| Half-Life WON | [0.0.2-alfa](https://github.com/xYamii/GhostRun/releases/tag/0.0.2-alfa-hl) | [GhostRunHL](games/half-life/README.md) |
+| Vice City, Japanese executable | none yet, build it yourself | [GhostRunVC](games/gta-vc/README.md) |
+| Hitman: Blood Money | none, local ghosts only | [GhostRunBM](games/hitman-bm/README.md) |
+
+[All releases](https://github.com/xYamii/GhostRun/releases)
+
 ## Build
 
 Use a Visual Studio 2022 **x86 Native Tools** prompt with C++17, the Windows SDK

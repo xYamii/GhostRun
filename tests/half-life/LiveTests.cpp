@@ -89,50 +89,171 @@ static void testTrack()
 static void testRace()
 {
     using Others=std::vector<RaceStart::Other>;
+    using Signal=RaceStart::Signal;
+    const auto loaded=[](uint64_t who,int64_t race) { return RaceStart::Other{who,false,race,Racing::Loaded}; };
     RaceStart a,b;                                              // IDs 1 and 2
     GoWire w{};
-    assert(!a.tick(0,1,{{2,true}}) && !a.startsAt());
+    assert(a.tick(0,1,{{2,true}})==Signal::None && !a.busy());
     a.setReady(true,0);
-    assert(!a.tick(0,1,Others{}) && !a.startsAt());                     // alone
-    assert(!a.tick(0,1,{{2,true},{3,false}}) && !a.startsAt());
+    a.tick(0,1,Others{});                                       // alone
+    a.tick(0,1,{{2,true},{3,false}});
+    assert(!a.busy());
     b.setReady(true,0);
-    assert(!b.tick(0,2,{{1,true}}) && !b.startsAt());                   // the lowest ID announces
-    assert(!a.tick(100,1,{{2,true}}) && a.startsAt()==5100 && a.announce(100,1,w));
+    b.tick(0,2,{{1,true}});
+    assert(!b.busy());                                          // the lowest ID announces
+    a.tick(100,1,{{2,true}});
+    assert(a.race()==2100 && !a.startsAt() && a.announce(100,1,w));
     b.hear(w,150,2);
-    assert(b.startsAt()==5100 && !b.announce(200,2,w));
-    assert(!b.tick(5099,2,Others{}) && b.tick(5100,2,Others{}) && !b.ready() && !b.tick(5101,2,Others{}));
+    assert(b.race()==2100 && !b.waiting() && !b.announce(200,2,w));
+    // Everyone loads at the same moment, then waits for the slowest.
+    assert(b.tick(2099,2,Others{})==Signal::None && b.tick(2100,2,Others{})==Signal::Load && a.tick(2100,1,Others{})==Signal::Load);
+    assert(a.waiting() && !a.ready() && !a.setSegment(5) && !a.announce(2200,1,w));
+    a.tick(3000,1,{{2,false,2100,Racing::Loading}},Racing::Loaded);
+    b.tick(3000,2,{loaded(1,2100)},Racing::Loading);
+    a.tick(3000,1,{loaded(2,99)},Racing::Loaded);               // loaded, but in an older race
+    assert(a.waiting() && b.waiting());
+    b.tick(4000,2,{loaded(1,2100)},Racing::Loaded);
+    assert(b.waiting());                                        // the lowest ID announces this too
+    a.tick(4000,1,{loaded(2,2100),{9,false}},Racing::Loaded);   // 9 is not in the race
+    assert(a.startsAt()==9000 && a.announce(4000,1,w) && w.race==2100);
+    b.hear(w,4050,2);
+    assert(b.startsAt()==9000 && b.tick(8999,2,Others{})==Signal::None && b.tick(9000,2,Others{})==Signal::Go && !b.busy());
+    assert(a.tick(9000,1,Others{})==Signal::Go && !a.busy() && a.tick(9001,1,Others{})==Signal::None);
+    b.hear(w,8000,2);
+    assert(!b.busy());                                          // over is over
 
-    // Backing out stops everyone. A delayed announcement does not revive it.
+    // Who leaves, gives up or never loads does not stop the rest.
+    const auto wait=[&](RaceStart& r,uint64_t self,std::vector<uint64_t> racers,int64_t race) {
+        r=RaceStart{};
+        r.setReady(true,0);
+        GoWire g{1,race,race,0,0,uint8_t(racers.size()),{},{}};
+        std::copy(racers.begin(),racers.end(),g.racers);
+        r.hear(g,race-1000,self);
+        assert(r.tick(race,self,Others{})==Signal::Load);
+    };
+    wait(b,2,{1,2,3},5000);
+    b.tick(5100,2,{{3,false,5000,Racing::Out}},Racing::Loaded);
+    assert(b.startsAt()==10100);
+    wait(b,2,{1,2,3},5000);
+    b.tick(5000+RaceStart::patience-1,2,{{1,false,5000,Racing::Loading},loaded(3,5000)},Racing::Loaded);
+    assert(b.waiting());
+    b.tick(5000+RaceStart::patience,2,{{1,false,5000,Racing::Loading},loaded(3,5000)},Racing::Loaded);
+    assert(b.startsAt());
+    wait(b,2,{1,2,3},5000);
+    b.force();
+    b.tick(5100,2,{{1,false,5000,Racing::Loading}},Racing::Loaded);
+    assert(b.startsAt());
+
+    // Backing out stops everyone at any time but the last second. A delayed
+    // announcement does not revive it.
+    a=b=RaceStart{};
+    a.setReady(true,0);
     b.setReady(true,0);
-    GoWire cancel{};
+    a.tick(100,1,{{2,true}});
     a.announce(200,1,w);
     b.hear(w,200,2);
+    GoWire cancel{};
     b.setReady(false,300);
-    assert(!b.startsAt() && b.announce(300,2,cancel) && cancel.cancelled && a.hear(cancel,310,1) && !a.startsAt() && a.ready());
+    assert(!b.busy() && b.announce(300,2,cancel) && cancel.cancelled && a.hear(cancel,310,1) && !a.busy() && a.ready());
     b.setReady(true,400);
     b.hear(w,400,2);
-    assert(!b.startsAt() && !b.news().empty());
-
-    a.force();                                                  // does not wait for the third
-    a.tick(1000,1,{{2,true},{3,false}});
+    assert(!b.busy() && !b.news().empty());
+    a.tick(1000,1,{{2,true}});
     a.announce(1000,1,w);
     b.hear(w,1000,2);
-    assert(a.startsAt()==6000 && b.startsAt()==6000);
+    a.tick(3000,1,Others{});
+    b.tick(3000,2,Others{});
+    assert(a.waiting() && b.waiting());
+    b.setReady(false,3500);                                     // while loading
+    assert(!b.busy() && b.announce(3500,2,cancel) && a.hear(cancel,3600,1) && !a.busy());
+    assert(!b.announce(9000,2,cancel));
+
+    b.setReady(true,4000);
+    a.setReady(true,4000);
+    a.force();                                                  // does not wait for the third
+    a.tick(4000,1,{{2,true},{3,false}});
+    a.announce(4000,1,w);
+    b.hear(w,4000,2);
+    assert(a.race()==6000 && b.race()==6000);
     RaceStart c;
-    c.hear(w,1000,3);
-    c.setReady(true,1000);
-    c.hear(w,1000,3);
-    assert(!c.startsAt());                                      // not one of the racers
-    b.setReady(false,5500);
-    assert(b.startsAt() && b.ready());                          // too late
+    c.hear(w,4000,3);
+    c.setReady(true,4000);
+    c.hear(w,4000,3);
+    assert(!c.busy());                                          // not one of the racers
     GoWire other=w;                                             // two announcements: the lower ID wins
     other.client=2;
-    other.start=6400;
-    a.hear(other,1100,1);
-    assert(a.startsAt()==6000);
+    other.race=other.start=6400;
+    a.hear(other,4100,1);
+    assert(a.race()==6000);
     other.start=99999;
-    b.hear(other,1100,2);
-    assert(b.startsAt()==6000);
+    b.hear(other,4100,2);
+    assert(b.race()==6000);
+    a.tick(6000,1,Others{});
+    a.tick(6500,1,{loaded(2,6000)},Racing::Loaded);
+    assert(a.startsAt()==11500);
+    a.setReady(false,11000);
+    assert(a.startsAt());                                       // too late
+}
+
+static void testGate()
+{
+    using Do=Gate::Do;
+    Gate g;
+    const auto update=[&](bool started,bool broke,float clock,int64_t now,bool open) { return g.update(started,broke,true,clock,now,open); };
+    assert(update(true,true,1,0,false)==Do::Nothing && !g.on());
+    g.load();
+    assert(update(false,false,50,0,false)==Do::Nothing && !g.held());       // still the old map
+    assert(g.update(true,true,false,1,10,false)==Do::Nothing && g.update(true,false,false,1.5f,10,false)==Do::Nothing);       // not in yet
+    assert(update(true,true,.9f,10,false)==Do::Nothing && !g.held() && update(true,false,1.01f,10,false)==Do::Pause && g.held());
+    assert(update(true,false,1.02f,20,false)==Do::Pause && update(true,false,1.02f,30,false)==Do::Nothing);
+    // Someone who unpauses is paused again, and soon has to start over.
+    Do last=Do::Nothing;
+    float clock=1.02f;
+    for (int i=0;i<40 && last!=Do::Reload;++i) last=update(true,false,clock+=.02f,40+i*20,false);
+    assert(last==Do::Reload && clock<1.6f && g.on() && !g.held());
+    update(true,true,.9f,990,false);
+    assert(update(true,false,1.01f,1000,false)==Do::Pause && update(true,true,7,1010,false)==Do::Reload);      // loaded another save
+    update(true,true,.9f,1090,false);
+    update(true,false,1,1100,false);
+    // The countdown ends: ask until the game moves.
+    assert(update(true,false,1,1200,true)==Do::Unpause && !g.on() && update(true,false,1,1210,true)==Do::Nothing);
+    assert(update(true,false,1,1310,true)==Do::Unpause && update(true,false,1.01f,1320,true)==Do::Nothing);
+    assert(update(true,false,1.01f,1500,true)==Do::Nothing);
+    g.load();                                                   // the map came after the countdown
+    assert(update(true,true,1,0,true)==Do::Nothing && !g.on());
+    g.load();
+    update(true,true,.9f,0,false);
+    update(true,false,1,0,false);
+    g.cancel();                                                 // called off
+    assert(!g.on() && update(true,false,1,10,false)==Do::Unpause && update(true,false,1.1f,20,false)==Do::Nothing);
+}
+
+static void testResults()
+{
+    Results r;
+    r.hear(1,"Ann",5,Racing::Finished,100,Foul::None);
+    assert(r.entries.empty() && !r.over());                     // no race yet
+    r.begin(5,"Blast Pit");
+    r.hear(Results::self,"Me",5,Racing::Running,0,Foul::None);
+    for (uint64_t i=1;i<=4;++i) r.hear(i,std::string("R")+char('0'+i),5,Racing::Running,61000,Foul::None);
+    r.hear(9,"Old",4,Racing::Finished,1,Foul::None);            // another race
+    assert(r.entries.size()==5 && r.take().empty());
+    r.hear(Results::self,"Me",5,Racing::Finished,62500,Foul::None);
+    assert(r.standing()=="1st of 5 so far" && r.take().empty());
+    r.hear(1,"R1",5,Racing::Finished,61250,Foul::None);         // later, but with less run time
+    assert(r.take()==std::vector<std::string>{"R1 finished 1st   1:01.250"} && r.standing()=="2nd of 5 so far");
+    r.hear(1,"R1",5,Racing::Out,0,Foul::None);                  // final
+    r.hear(2,"R2",5,Racing::Out,0,Foul::Cheats);
+    r.gone(3);
+    r.gone(3);
+    assert(r.take().size()==2 && !r.over());
+    r.hear(3,"R3",5,Racing::Running,70000,Foul::None);          // only a bad connection
+    r.hear(4,"R4",5,Racing::Finished,3661000,Foul::None);
+    r.hear(3,"R3",5,Racing::Finished,62500,Foul::None);
+    assert(r.over() && r.standing()=="2nd of 5");
+    const auto l=r.lines();
+    assert(l[0].name=="R1" && l[0].place=="1st" && l[0].result=="1:01.250" && l[1].mine && l[1].place=="2nd" && l[1].result=="1:02.500   +1.250");
+    assert(l[2].name=="R3" && l[2].place=="2nd" && l[3].place=="4th" && l[3].result.find("1:01:01.000")==0 && l[4].name=="R2" && l[4].result=="CHEATS");
 }
 
 // A player whose game draws 100 frames a second on its own thread.
@@ -152,6 +273,22 @@ struct Sim
         local.run=1;
         local.doing=Doing::Running;
     }
+    int loads{}, loadTime=200;      // how long this one takes to load
+    int64_t ready{}, started{};
+    // What the plugin does for a race.
+    void raceFrame(int64_t now)
+    {
+        if (room.takeLoad()) { ++loads; local.race=room.race(); local.state=Racing::Loading; ready=now+loadTime; started=0; }
+        if (local.state==Racing::Loading && now>=ready) local.state=Racing::Loaded;
+        if (local.race && !room.race()) { local.race=0; local.state=Racing::None; }
+        if (local.state==Racing::Loaded && room.sinceGo()>=0)
+        {
+            started=now-room.sinceGo();
+            local.state=Racing::Running; local.racing=true;
+            local.time=DWORD(now-started);
+        }
+    }
+    void finish(DWORD time) { local.state=Racing::Finished; local.raceTime=time; }
     static RunnerName named(const char* text) { RunnerName n; assert(cleanName(text,strlen(text),n)); return n; }
     void go(const char* map,float x) { local.map=map; local.pose.place.x=x; ++local.epoch; local.arrived=local.time; }
     void frame()
@@ -161,6 +298,7 @@ struct Sim
         if (frozen) return;
         local.pose.place.x+=speed*float(passed)/1000;
         local.time+=DWORD(passed);
+        raceFrame(now);
         room.update(local);
     }
     const Runner* find(const char* who,std::vector<Runner>& all) const
@@ -269,43 +407,59 @@ static void testRoom(const std::string& relay,topics::Transport transport,bool o
     w.sims[2]->local.time=w.sims[2]->local.arrived=0;
     assert(w.until(1,[&] { const auto r=runner(3,2); return r.arrivals.size()==1 && !r.arrivals.at("c1a0"); }));
 
-    // Ready: everyone starts at the same moment, even with one game frozen.
-    std::vector<int64_t> started(8);
-    auto watch=[&](double seconds) {
-        const auto end=Room::clock()+int64_t(seconds*1000);
-        while (Room::clock()<end)
-        {
-            w.run(.001);
-            for (int i=0;i<8;++i) if (w.sims[i]->room.takeStart()) started[i]=Room::clock();
-        }
-    };
+    // Ready: every game loads, the quick ones wait, and all start at the same moment.
+    const auto all=[&](const std::function<bool(Sim&)>& test) {
+        return std::all_of(w.sims.begin(),w.sims.end(),[&](const auto& s) { return test(*s); }); };
+    w.sims[7]->local.foul=Foul::None;
     for (int i=0;i<7;++i) assert(w.sims[i]->room.ready(true));
-    watch(.5);
-    assert(runner(7,0).ready && w.sims[0]->room.countdown()<0);
+    w.run(.5);
+    assert(runner(7,0).ready && !w.sims[0]->room.starting());
     assert(w.sims[7]->room.ready(true));
-    watch(.5);
-    for (auto& s:w.sims) assert(s->room.countdown()>3500);
-    w.sims[3]->room.ready(false);
-    watch(.5);
-    for (auto& s:w.sims) assert(s->room.countdown()<0);
+    assert(w.until(1,[&] { return all([](Sim& s) { return s.room.starting(); }); }));
+    w.sims[3]->room.ready(false);                               // stops it for everyone
+    assert(w.until(1,[&] { return all([](Sim& s) { return !s.room.starting(); }); }));
+    w.run(2.5);
+    assert(all([](Sim& s) { return !s.loads; }));
+    w.sims[6]->loadTime=2500;
     w.sims[5]->room.startNow();                                 // without Dan
-    watch(.5);
-    w.sims[6]->frozen=true;
-    for (int i=0;i<8;++i) assert((w.sims[i]->room.countdown()>=0)==(i!=3));
-    watch(5);
+    assert(w.until(5,[&] { return runner(0,6).awaited && runner(0,5).loaded; }));
+    assert(w.sims[0]->room.countdown()<0 && !runner(0,3).awaited && !w.sims[0]->room.choose({"R","e1","c1a4","c2a1",5}));
+    assert(w.until(5,[&] { return w.sims[0]->room.countdown()>=0; }) && w.sims[6]->local.state==Racing::Loaded);
+    w.run(2);
+    w.sims[6]->frozen=true;                                     // starts late, but loses that time
+    w.run(4);
     w.sims[6]->frozen=false;
+    w.run(.1);
     int64_t early=INT64_MAX, late=0;
     for (int i=0;i<8;++i)
     {
-        assert((started[i]!=0)==(i!=3) && !w.sims[i]->room.ready());
-        if (i!=3) { early=(std::min)(early,started[i]); late=(std::max)(late,started[i]); }
+        const Sim& s=*w.sims[i];
+        assert((s.started!=0)==(i!=3) && s.loads==(i!=3) && !s.room.ready());
+        if (i!=3) { early=(std::min)(early,s.started); late=(std::max)(late,s.started); }
     }
     assert(late-early<80);
 
+    // Everyone hears who finished, and gets the same table at the end.
+    for (int i:{0,1,2,4}) w.sims[i]->finish(60000+DWORD(i)*500);
+    w.sims[5]->local.state=Racing::Out;
+    w.sims[5]->local.raceFoul=Foul::Cheats;
+    std::vector<std::string> heard;
+    assert(w.until(2,[&] { for (auto& n:w.sims[7]->room.raceNews()) heard.push_back(n); return heard.size()==5; }));
+    assert(std::count(heard.begin(),heard.end(),"Ann finished 1st   1:00.000")==1);
+    ++w.sims[0]->local.run;                                     // starting something else keeps the result
+    w.sims[0]->local.racing=false;
+    w.run(.3);
+    assert(!w.sims[7]->room.results().over());
+    w.sims[7]->finish(59000);
     // The ninth is told the room is full, and gets the place of one who leaves.
     w.sims.push_back(std::make_unique<Sim>(code,"Ivy",transport,"c1a0"));
     assert(w.until(8,[&] { return w.sims[8]->room.state()==State::Full; }));
-    w.sims[6].reset();
+    w.sims[6].reset();                                          // the last one still running leaves
+    assert(w.until(3,[&] { return w.sims[7]->room.results().over(); }));
+    const auto table=w.sims[7]->room.results().lines();
+    assert(table.size()==7 && table[0].mine && table[0].place=="1st" && table[1].name=="Ann" && table[4].name=="Eve" &&
+        table[4].result=="1:02.000   +3.000" && table[5].result!=table[6].result);
+    assert(w.sims[3]->room.results().entries.empty());          // Dan was not in it
     assert(w.until(8,[&] { std::vector<Runner> all; return w.sims[0]->find("Ivy",all) && !w.sims[0]->find("Gus",all); }));
 
     // A public lobby with a password, found through the relay.
@@ -341,32 +495,6 @@ static void testRoom(const std::string& relay,topics::Transport transport,bool o
         here.map="c1a0";
         const auto both=[&] { host.update(here); guest.update(here); return guest.segment().save=="e20" && !guest.mayChoose(); };
         assert(w.until(12,both) && guest.segment().id()==blast.id() && !guest.choose({}) && host.mayChoose());
-        // The guest downloads the save. It is larger than any real one when packed.
-        const Bytes save=makeSave("c1a4.HL1",700000);
-        Digest sum{};
-        digest(save.data(),save.size(),sum);
-        blast.hash=shortHash(sum);
-        assert(host.choose(blast));
-        host.offer(blast.hash,save);
-        assert(w.until(3,[&] { both(); return guest.segment().id()==blast.id(); }));
-        Bytes arrived;
-        uint64_t hash{};
-        guest.fetchSave();
-        const auto before=Room::clock();
-        assert(w.until(20,[&] { both(); return guest.takeSave(hash,arrived); }) && hash==blast.hash && arrived==save && guest.progress()<0);
-        printf("save of %zu KB arrived after %lld ms\n",save.size()/1000,Room::clock()-before);
-        // One that would write outside the SAVE folder is refused.
-        const Bytes evil=makeSave("..\\..\\x.HL1",5000);
-        digest(evil.data(),evil.size(),sum);
-        blast.hash=shortHash(sum);
-        assert(host.choose(blast));
-        host.offer(blast.hash,evil);
-        assert(w.until(3,[&] { both(); return guest.segment().id()==blast.id(); }));
-        guest.news();
-        guest.fetchSave();
-        std::string news;
-        assert(w.until(8,[&] { both(); news=guest.news(); return !news.empty(); }) && news.find("refused")!=std::string::npos &&
-            !guest.takeSave(hash,arrived));
         guest.ready(true);
         assert(guest.ready());
         Segment xen{"Beg No GEM","e79","c4a1","c4a2",99};
@@ -391,7 +519,7 @@ static void testRoom(const std::string& relay,topics::Transport transport,bool o
         w.sims[7]->go("c1a0",777);
         assert(w.until(20,[&] { return sees(0,7) && runner(0,7).pose.place.x==777 && sees(7,0); }));
     }
-    printf("Eight runners over %s passed: ghost within %.0f units at 300 units/s, level change shown after %lld ms, all starts seen within %lld ms (checked every 15)\n",
+    printf("Eight runners over %s passed: ghost within %.0f units at 300 units/s, level change shown after %lld ms, all starts within %lld ms\n",
         !overTcp ? "UDP" : transport==lan::RelayConfig::tcpOnly ? "TCP" : "TCP after UDP failed",worst,took,late-early);
 }
 
@@ -486,9 +614,13 @@ static void testMenu()
     assert(asks.size()==1 && asks[0].kind==Ask::Ready && m.screen(v).title=="Lobby   ");
     v.haveSegment=false;
     press({Menu::Home,Menu::Enter});
-    asks=m.take();
-    assert(asks.size()==1 && asks[0].kind==Ask::Download && m.screen(v).rows[0].label=="Download the save");
-    press({Menu::Escape});
+    assert(m.take().empty() && m.screen(v).rows[0].dim && !m.screen(v).notice.empty());
+    press({Menu::Down,Menu::Down,Menu::Down,Menu::Enter});      // no results yet
+    assert(m.screen(v).title=="Lobby   ");
+    v.results={{"1st   Ann","1:00.000"},{"-   Bob","gave up",true}};
+    press({Menu::Enter});
+    assert(m.screen(v).title=="Results" && m.screen(v).rows.size()==2);
+    press({Menu::Enter,Menu::Escape,Menu::Escape});
     assert(!m.isOpen());
     // Joining asks for the password of a locked lobby.
     v.inRoom=false;
@@ -594,10 +726,14 @@ static int bot(int count,char** values)
     for (;Room::clock()<end;Sleep(10))
     {
         room.ready(true);                       // always up for a race
-        if (room.takeStart()) { began=Room::clock(); ++local.run; ++local.epoch; printf("GO\n"); }
+        if (room.takeLoad()) { local.race=room.race(); local.state=Racing::Loaded; printf("loaded\n"); }
+        if (local.state==Racing::Loaded && !room.race()) local.state=Racing::None;
+        if (local.state==Racing::Loaded && room.sinceGo()>=0)
+        { began=Room::clock()-room.sinceGo(); ++local.run; ++local.epoch; local.racing=true; local.state=Racing::Running; printf("GO\n"); }
         DWORD now=DWORD(Room::clock()-began);
         std::string map;
         Pose pose;
+        if (!run.at(now,map,pose) && local.state==Racing::Running) { local.state=Racing::Finished; local.raceTime=run.duration(); local.racing=false; }
         if (!run.at(now,map,pose)) { began=Room::clock(); ++local.run; ++local.epoch; now=0; run.at(0,map,pose); }
         if (map!=local.map) ++local.epoch;
         local.map=map;
@@ -635,6 +771,8 @@ int main(int count,char** values)
     testCode();
     testTrack();
     testRace();
+    testGate();
+    testResults();
     if (count<2) { printf("Live runner tests passed\n"); return 0; }
     const std::string mode=count>2 ? values[2] : "udp";
     testRoom(std::string("127.0.0.1:")+values[1],

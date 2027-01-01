@@ -4,7 +4,7 @@ GhostRun for Half-Life speedruns. It runs beside the official Bunnymod XT (BXT)
 and does not replace it.
 
 > **Status: early test build.** It records your runs and races you against your
-> own ghost, and shows up to 7 other runners live, with a shared countdown.
+> own ghost, and shows up to 7 other runners live, with a shared countdown and results.
 > See [RESEARCH.md](RESEARCH.md) for the plan.
 
 It supports the **WON** client from the speedrunning package, `-game valve_WON`.
@@ -94,7 +94,7 @@ It checks these things, and everyone in the lobby sees the result next to your n
 
 You cannot get ready with cheats or changed physics. A run that does not count is not
 saved as a best time, and its finish is not shown. In a race, typing `map c1a0`
-starts you over without resetting your clock. `own run` next to a name means a run
+starts you over, but your clock keeps running. `own run` next to a name means a run
 that was not started by the countdown.
 
 Dying without a save can make the game start an old map, which shows `LEFT THE RUN`
@@ -136,14 +136,10 @@ or be left out of the list and joined only with its code. The list shows each lo
 name, segment and number of runners to everyone who uses that relay. The password
 never reaches the relay, but a short one can be guessed by someone who tries many.
 
-The one who created the lobby chooses the run. **Only they need the save or the
-pack.** The others choose **Download the save** in the lobby, or type `gr_download`,
-which usually takes a few seconds. It is kept in `Documents\GhostRun\Half-Life\Received`.
-The relay holds one encrypted copy until the lobby is empty and cannot read it.
-
-GhostRun refuses a save that is damaged or that could write files outside the `SAVE`
-folder. It cannot check everything the game does with a save, so **only download from
-people you trust**, and take care in public lobbies.
+The one who created the lobby chooses the run. **Everyone needs the same save pack**, in
+their own `GhostRunSegments` folder. GhostRun compares the save itself, so the pack or
+folder may have another name. Without the save you cannot get ready. Full runs need no
+saves. Everyone also needs the same version of GhostRunHL.
 
 The console does the same for private rooms:
 
@@ -161,19 +157,34 @@ After a crash or restart, `gr_rejoin` enters the last room again.
 ### Start a race
 
 1. Load any map and choose **Get ready** in the menu, or type `gr_ready`. The list shows who is ready.
-2. When everyone connected is ready, a 5 second countdown starts by itself. At zero
-   every game loads the segment, or starts the full game, at the same moment.
+2. When everyone connected is ready, all games load the start and stand still there, paused.
+3. When the last one has loaded, a 5 second countdown starts by itself. At zero every game
+   goes on at the same moment, and so does BXT's timer.
+
+Slow loading gives nobody a head start. A game that has not loaded after 30 seconds is no
+longer waited for. It starts when it is ready, and the time it missed counts. Unpausing or
+loading something else during the wait loads the start again.
+
+`gr_unready` takes it back and stops the start for everyone, except in the last second of
+the countdown. `gr_go` goes on without those who are not ready, or still loading. Runners
+who are not ready keep playing undisturbed.
 
 A full game starts with `map c1a0` and BXT's timer. To use your own command instead:
-`gr_startcmd "map c1a0;bxt_timer_reset;bxt_timer_start"`.
+`gr_startcmd "map c1a0;bxt_timer_reset;bxt_timer_start"`. BXT's timer starts again at zero.
 
-`gr_unready` takes it back and stops the countdown for everyone, except in the last
-second. `gr_go` starts without those who are not ready. They keep playing undisturbed.
+The start cannot load from the main menu, and a paused game joins in when you return to
+it, if that is within 10 seconds.
 
-Your run begins when your map has loaded, so a slower PC loses no run time. If you
-restart during a race, your time begins again too: agree on whether that is allowed.
-The countdown cannot start your run from the main menu, and a paused game starts
-when you return to it, if that is within 10 seconds.
+### Results
+
+When you finish, your time and place appear on the screen. The others see a short note.
+Once everyone has finished or is out, the results show for 20 seconds. To see them again, or
+before the race is over, choose **Results** in the lobby or type `gr_results`.
+
+The order follows the run time, which leaves out loading. So someone who arrives after you
+can still place ahead, and your place says `so far` until that is settled. You are out of
+the race, without a place, if you leave, use cheats or start another run. `gr_restart` starts
+your own run, so it also ends your race.
 
 ### Relay
 
@@ -200,7 +211,6 @@ They work once a map has been drawn, so a config that runs at start-up is too ea
 | Command | Action |
 | --- | --- |
 | `gr_menu` | Open or close the menu |
-| `gr_download` | Download the lobby's save |
 | `gr_makepacks` | Make a pack of every route folder |
 | `gr_restart` | Start the last segment again |
 | `gr_start` | Start a run here, on any map |
@@ -212,8 +222,9 @@ They work once a map has been drawn, so a config that runs at start-up is too ea
 | `gr_join` | Join the room whose code is on the clipboard |
 | `gr_rejoin` | Enter the last room again |
 | `gr_leave` | Leave the room |
+| `gr_results` | Show or hide the results of the last race |
 | `gr_ready`, `gr_unready` | Say that you are ready, or take it back |
-| `gr_go` | Start the countdown with those who are ready |
+| `gr_go` | Go on without those who are not ready or still loading |
 | `gr_startcmd "..."` | Set how a full game starts after the countdown |
 | `gr_code` | Copy the room code again |
 | `gr_name Anna` | Set your name, up to 12 characters |

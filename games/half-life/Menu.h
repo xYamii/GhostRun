@@ -11,12 +11,14 @@ namespace ghost::hl
 {
 struct LobbyRow { std::string name, segment; int players{}; bool locked{}; };
 
+struct MenuRow { std::string label, value; bool dim{}; };
+
 struct MenuView
 {
-    bool inRoom{}, ready{}, mayChoose{}, haveSegment{true}, counting{};
-    int download=-1;                        // percent of the save that has arrived
+    bool inRoom{}, ready{}, mayChoose{}, haveSegment{true}, starting{};
     std::string status, segment;            // of the room
     std::vector<std::string> runners;
+    std::vector<MenuRow> results;           // of the last race
     std::vector<LobbyRow> lobbies;
     std::string lobbyNote;                  // "Searching", or why the list is empty
     std::shared_ptr<const Routes::List> routes;
@@ -27,7 +29,7 @@ struct MenuView
 
 struct Ask
 {
-    enum Kind { Create, Browse, Join, JoinCode, Rejoin, Leave, CopyCode, Ready, Download, Go, Choose, Practice,
+    enum Kind { Create, Browse, Join, JoinCode, Rejoin, Leave, CopyCode, Ready, Go, Choose, Practice,
         SetName, SetRelay, NextGhost, ToggleHud } kind;
     std::string text, password;             // a name or address; the password of a lobby
     Segment segment{};
@@ -35,7 +37,6 @@ struct Ask
     bool listed{};                          // show a new lobby to everyone
 };
 
-struct MenuRow { std::string label, value; bool dim{}; };
 struct MenuScreen
 {
     std::string title, hint, notice;
@@ -118,7 +119,7 @@ public:
     }
 
 private:
-    enum class Page { Closed, Main, Lobby, Create, Browse, Password, Setup, Options, Settings };
+    enum class Page { Closed, Main, Lobby, Results, Create, Browse, Password, Setup, Options, Settings };
     enum class Purpose { Practice, Create, Room };
     Page page=Page::Closed;
     std::vector<std::pair<Page,int>> stack;
@@ -263,11 +264,12 @@ private:
                     {"Return to the last lobby","",!v.haveLastRoom},{"Practice"},{"Settings"}};
                 break;
             case Page::Lobby:
-                if (!v.haveSegment) r={{"Download the save",v.download<0 ? "" : std::to_string(v.download)+"%"}};
-                else r={{v.ready ? "Ready" : "Get ready",v.counting ? "starting" : v.ready ? "waiting for the others" : ""}};
-                r.insert(r.end(),{{"Run",v.segment,!v.mayChoose},{"Start without the others","",!v.ready},{"Copy the room code"},
-                    {"Settings"},{"Leave the lobby"}});
+                if (!v.haveSegment) r={{"Get ready","save not found",true}};
+                else r={{v.ready ? "Ready" : "Get ready",v.starting ? "starting" : v.ready ? "waiting for the others" : ""}};
+                r.insert(r.end(),{{"Run",v.segment,!v.mayChoose},{"Start without the others","",!v.ready},{"Results","",v.results.empty()},
+                    {"Copy the room code"},{"Settings"},{"Leave the lobby"}});
                 break;
+            case Page::Results: r=v.results; break;
             case Page::Create:
                 r={{"Name",field(lobbyName,row==0,(v.name+"'s lobby").c_str())},{"Shown in the list",isPublic ? "yes" : "no, code only"},
                     {"Password",isPublic ? field(password.empty() ? "" : std::string(password.size(),'*'),row==2,"none") : "not needed",!isPublic},
@@ -311,6 +313,7 @@ private:
         switch (page)
         {
             case Page::Lobby: return "Lobby   "+v.status;
+            case Page::Results: return "Results";
             case Page::Create: return "Create a lobby";
             case Page::Browse: return "Lobbies";
             case Page::Password: return wanted.name;
@@ -327,10 +330,11 @@ private:
         {
             case Page::Main: return v.relay.empty() && row<2 ? "Set the relay address in Settings first." : "Up and Down move, Enter selects, F8 closes.";
             case Page::Lobby:
-                if (!v.haveSegment) return v.download<0 ? "You do not have this save. Only download saves from people you trust." : "Downloading. If it stays at zero, whoever chose the run has to be online.";
+                if (!v.haveSegment) return "Put the save pack of this run in GhostRunSegments beside hl.exe.";
                 if (row==1) return v.mayChoose ? "Changing it makes everyone get ready again." : "The one who created the lobby chooses.";
-                return "The countdown starts when everyone is ready.";
-            case Page::Create: return row==3 ? "The others can download the save from the lobby." : row==1 ? "A lobby without a password is open to everyone on the relay." : "Enter changes a row.";
+                if (row==2) return v.starting ? "Starts the countdown without those still loading." : "Starts with everyone who is ready.";
+                return "When everyone is ready, all games load the start. Then the countdown begins.";
+            case Page::Create: return row==3 ? "Everyone needs the same save pack." : row==1 ? "A lobby without a password is open to everyone on the relay." : "Enter changes a row.";
             case Page::Setup:
             {
                 const auto list=fields(v);
@@ -423,11 +427,12 @@ private:
                 else go(Page::Settings);
                 break;
             case Page::Lobby:
-                if (row==0) ask(v.haveSegment ? Ask::Ready : Ask::Download);
+                if (row==0) { if (v.haveSegment) ask(Ask::Ready); else notice="You do not have the save of this run."; }
                 else if (row==1) { if (v.mayChoose) pick(Purpose::Room); }
                 else if (row==2) { if (v.ready) ask(Ask::Go); else notice="Get ready first."; }
-                else if (row==3) ask(Ask::CopyCode);
-                else if (row==4) go(Page::Settings);
+                else if (row==3) { if (v.results.empty()) notice="No race has started yet."; else go(Page::Results); }
+                else if (row==4) ask(Ask::CopyCode);
+                else if (row==5) go(Page::Settings);
                 else ask(Ask::Leave);
                 break;
             case Page::Create:
