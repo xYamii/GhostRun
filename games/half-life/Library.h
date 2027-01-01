@@ -8,6 +8,7 @@ namespace ghost::hl
 // Files in one folder:
 //   c1a0 full 01834567 20261231-173000.ghl   ended by killing Nihilanth
 //   c1a0 part 00093210 20261231-171500.ghl   ended with gr_stop
+//   Beg No GEM e20 to c2a1 full ...ghl        a segment that reached its finish
 //   c1a0 last.ghl                            the latest abandoned run
 //   recording.tmp                            the run in progress
 class Library
@@ -29,7 +30,7 @@ public:
             if (i==folder.size() || folder[i]==L'\\') CreateDirectoryW(folder.substr(0,i).c_str(),nullptr);
         // The game was closed during a run: it becomes the last one.
         Run run;
-        if (read(L"recording.tmp",run)) keepLast(run);
+        if (read(L"recording.tmp",run)) keepLast(run,run.mapOf(run.samples.front()));
     }
 
     bool begin()
@@ -45,22 +46,23 @@ public:
         if (time-flushed>=5000) { fflush(file.get()); flushed=time; }
         return true;
     }
-    void abandon(const Run& run)
+    void abandon(const Run& run,const std::string& key)
     {
         if (!file) return;
         file.reset();
-        keepLast(run);
+        if (!run.empty()) keepLast(run,key);
     }
-    std::wstring finish(const Run& run,bool full)
+    std::wstring finish(const Run& run,const std::string& key,bool full)
     {
-        if (!file || run.empty()) return {};
-        file.reset();
+        const bool had=file!=nullptr;
+        file.reset();                           // or the next run could not open it
+        if (!had || run.empty()) return {};
         SYSTEMTIME t{};
         GetLocalTime(&t);
         wchar_t rest[64];
         swprintf_s(rest,L" %s %08lu %04u%02u%02u-%02u%02u%02u.ghl",full ? L"full" : L"part",run.duration(),
             t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);
-        const std::wstring name=wide(run.mapOf(run.samples.front()))+rest;
+        const std::wstring name=wide(key)+rest;
         return MoveFileExW(in(L"recording.tmp").c_str(),in(name).c_str(),0) ? name : std::wstring{};
     }
 
@@ -95,6 +97,14 @@ public:
         const std::wstring last=wide(map)+L" last.ghl";
         return GetFileAttributesW(in(last).c_str())!=INVALID_FILE_ATTRIBUTES ? last : std::wstring{};
     }
+    // The fastest complete run.
+    bool best(const std::string& key,DWORD& time) const
+    {
+        const auto name=choose(key,Choice::Automatic);
+        if (name.size()<key.size()+14 || name.compare(key.size()+1,5,L"full ")) return false;
+        time=DWORD(_wtoi(name.substr(key.size()+6,8).c_str()));
+        return true;
+    }
     bool read(const std::wstring& name,Run& run) const
     {
         run={};
@@ -108,10 +118,10 @@ public:
     }
 
 private:
-    void keepLast(const Run& run)
+    void keepLast(const Run& run,const std::string& key)
     {
         if (run.duration()<shortest) return;
-        const auto name=wide(run.mapOf(run.samples.front()))+L" last.ghl";
+        const auto name=wide(key)+L" last.ghl";
         MoveFileExW(in(L"recording.tmp").c_str(),in(name).c_str(),MOVEFILE_REPLACE_EXISTING);
     }
 };

@@ -1,7 +1,7 @@
 # Half-Life research
 
 Notes for a GhostRun port, 2026-12-31. Steps 1 to 4 of the suggested order are
-done, and live ghosts from step 5: see [README.md](README.md). First races are private, with up to 8 players.
+done, and live ghosts and the countdown from step 5: see [README.md](README.md). First races are private, with up to 8 players.
 
 Evidence labels:
 
@@ -127,6 +127,14 @@ followed at once by a quickload may be missed, which is harmless because the
 position barely changes. A same-map load, a level change and a load back to the
 earlier map were each detected exactly once (Live).
 
+Telling a level change from `map` or `changelevel` (Live): all restart the clock at
+about 1, so the clock does not help. A level change keeps the player's place
+relative to the shared landmark, while the others put them exactly on the first
+`info_player_start`. Of the campaign's 205 touch triggers, 203 fired in a test and
+only the one into `c5a1`, after the end, was mistaken for a typed map. A loaded
+save continues within 0.1 seconds of its clock. The first frame on a new map can
+show the player at 0,0,0. Dying can restart the map last loaded with `map`.
+
 Networking needs its own thread. SA polls on the game thread and treats a peer
 as gone after 2 seconds (Repo). A blocking load would look like a disconnect.
 
@@ -153,7 +161,18 @@ below, with these differences:
 - Topic rooms have their own packets on the same port. Relay version 1 is unchanged.
 - A new address must return a cookie before the relay sends it anything large, so
   a forged address cannot aim a room's traffic at someone else.
-- Not built yet: `control` (ready, GO), neighbouring maps, spectators, map hashes.
+- Ready and GO work without a host. The relay sends its clock with every
+  subscription reply. The ready runner with the lowest ID announces a start time on
+  that clock, 5 seconds ahead, and every game counts down to it alone.
+- A room can be listed as a public lobby. The entry holds the room's secret, sealed
+  with a key made from the password if there is one. Only the client that listed a
+  room can change its entry, and it goes away with the last runner.
+- The segment is one more message that every member repeats, so it outlives its owner.
+  It names the save and its hash.
+- The save travels through the relay as one sealed file per room, at most 1 MB, in
+  1 KB chunks. Every receiver checks the hash and the names of the files inside,
+  because the game unpacks those files under the names they carry.
+- Not built yet: results, neighbouring maps, spectators, map hashes.
 
 Eight simulated runners passed over UDP, TCP and the fallback, with loads, a frozen
 game and a relay restart. On loopback, a level change showed after about 60 ms.

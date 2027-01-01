@@ -1,6 +1,7 @@
 #pragma once
 #include "Invite.h"
 #include <cstdlib>
+#include <functional>
 
 // Client for the relay's topic rooms (class Topics in relay.py). Nobody hosts:
 // each member publishes to the relay, which copies the update to the members
@@ -171,6 +172,21 @@ public:
         if (FD_ISSET(sock,&writable)) { connecting=false; return flush(); }
         return true;
     }
+    // Closing TCP with unread data resets the connection and can discard our last
+    // words. Say that we are done, then read until the relay closes its side.
+    void finish()
+    {
+        if (!stream || sock==INVALID_SOCKET || connecting) return;
+        for (int i=0;i<10 && !out.empty();++i) if (!wait(20)) return;
+        shutdown(sock,SD_SEND);
+        std::vector<BYTE> ignored;
+        for (int i=0;i<25;++i)
+        {
+            int got;
+            while ((got=next(ignored))>0) {}
+            if (got<0 || !wait(20)) return;
+        }
+    }
     bool send(const void* data,size_t size)
     {
         if (sock==INVALID_SOCKET) return false;
@@ -221,6 +237,30 @@ public:
     }
 };
 
+// May look up a name, which can take seconds.
+inline bool resolve(const Code& code,SOCKADDR_INET& address)
+{
+    address={};
+    std::string bare=code.address.front()=='[' ? code.address.substr(1,code.address.size()-2) : code.address;
+    // Windows answers with ::1 first, where a relay on 127.0.0.1 does not listen.
+    if (!_stricmp(bare.c_str(),"localhost")) bare="127.0.0.1";
+    const std::wstring wide(bare.begin(),bare.end());
+    if (InetPtonW(AF_INET6,wide.c_str(),&address.Ipv6.sin6_addr)==1)
+    {
+        address.si_family=AF_INET6;
+        address.Ipv6.sin6_port=htons(u_short(code.port));
+        return true;
+    }
+    address={};
+    if (InetPtonW(AF_INET,wide.c_str(),&address.Ipv4.sin_addr)==1)
+    {
+        address.si_family=AF_INET;
+        address.Ipv4.sin_port=htons(u_short(code.port));
+        return true;
+    }
+    return lan::resolveRelay(wide.c_str(),code.port,address);
+}
+
 // A member of one room. Everything runs on the thread that calls poll().
 class Client
 {
@@ -251,6 +291,16 @@ public:
     uint64_t client() const { return id; }
     State state() const { return current; }
     bool tcp() const { return link.tcp(); }
+    // The relay's clock, for doing something at the same moment everywhere.
+    // False until it is known, or when the relay is too old to send it.
+    bool relayTime(int64_t now,int64_t& out) const
+    {
+        if (clocks.empty()) return false;
+        const auto best=std::min_element(clocks.begin(),clocks.end(),
+            [](const Clock& a,const Clock& b) { return a.trip<b.trip; });
+        out=now+best->ahead;
+        return true;
+    }
 
     void subscribe(std::vector<uint64_t> wanted)
     {
@@ -270,6 +320,48 @@ public:
         T copy=value;
         if (cipher.crypt(packet.update,copy,true)) send(&packet,sizeof(packet));
     }
+    // Sends a packet that only the relay reads.
+    template<class T> void tellRelay(BYTE kind,const T& value)
+    {
+        static_assert(std::is_trivially_copyable_v<T>);
+#pragma pack(push,1)
+        const struct { Up up; T value; } packet{{upMagic,version,kind,0,cookie},value};
+#pragma pack(pop)
+        if (current==State::Online) send(&packet,sizeof(packet));
+    }
+    void tellRelay(BYTE kind,const void* body,size_t size)
+    {
+        const Up up{upMagic,version,kind,0,cookie};
+        std::vector<BYTE> packet(sizeof(up)+size);
+        memcpy(packet.data(),&up,sizeof(up));
+        memcpy(packet.data()+sizeof(up),body,size);
+        if (current==State::Online) send(packet.data(),packet.size());
+    }
+    // Receives the packets of other kinds from the relay.
+    std::function<void(BYTE,const BYTE*,size_t)> onOther;
+
+    // Seals data of any size for the room: nonce, tag, data. The same data always
+    // gives the same result, so a nonce is never used for two different ones.
+    bool seal(const std::vector<BYTE>& data,std::vector<BYTE>& out) const
+    {
+        BYTE nonce[12], tag[16], sum[32];
+        if (data.empty() || !lan::invite::sha256(data.data(),data.size(),sum)) return false;
+        memcpy(nonce,sum,12);
+        out.resize(28+data.size());
+        if (!cipher.crypt(nonce,tag,data.data(),out.data()+28,ULONG(data.size()),true)) return false;
+        memcpy(out.data(),nonce,12);
+        memcpy(out.data()+12,tag,16);
+        return true;
+    }
+    bool unseal(const std::vector<BYTE>& data,std::vector<BYTE>& out) const
+    {
+        BYTE nonce[12], tag[16];
+        if (data.size()<=28) return false;
+        memcpy(nonce,data.data(),12);
+        memcpy(tag,data.data()+12,16);
+        out.resize(data.size()-28);
+        return cipher.crypt(nonce,tag,data.data()+28,out.data(),ULONG(out.size()),false);
+    }
     // Decrypts an update given to poll()'s receiver.
     template<class T> bool open(const std::vector<BYTE>& update,T& value) const
     {
@@ -281,11 +373,13 @@ public:
     }
 
     // Waits briefly, then hands every update to receive(header, packet).
-    template<class F> void poll(int64_t now,int milliseconds,F receive)
+    template<class Now,class F> void poll(Now clock,int milliseconds,F receive)
     {
+        int64_t now=clock();
         if (!usable) { current=State::Unreachable; Sleep(milliseconds); return; }
         if (!opened) reopen(now);
         const bool failed=!link.wait(milliseconds) && link.tcp();
+        now=clock();
         std::vector<BYTE> packet;
         int got=0;
         for (int count=0;!failed && count<256 && (got=link.next(packet))>0;++count) accept(packet,now,receive);
@@ -305,7 +399,7 @@ public:
     {
         const Up up{upMagic,version,leaveKind,0,cookie};
         if (current==State::Online) send(&up,sizeof(up));
-        link.wait(1);
+        link.finish();
     }
 
 private:
@@ -316,6 +410,10 @@ private:
     std::vector<uint64_t> topics;
     uint64_t id{}, cookie{};
     int64_t first{}, opened{}, heard{}, nextSubscribe{};
+    struct Clock { int64_t trip,ahead; };
+    std::vector<Clock> clocks;      // the latest few; the quickest round trip is the most exact
+    int64_t asked{};
+    int unanswered{}, unsure{};
     DWORD sequence{};
     State current=State::Connecting;
     bool started{}, usable{}, useTcp{};
@@ -324,27 +422,19 @@ private:
     void reopen(int64_t now)
     {
         opened=now;
+        unanswered=0;
+        unsure=0;
         if (!first) first=now;
         nextSubscribe=0;
         SOCKADDR_INET address{};
-        const std::string bare=code.address.front()=='[' ? code.address.substr(1,code.address.size()-2) : code.address;
-        const std::wstring wide(bare.begin(),bare.end());
-        if (InetPtonW(AF_INET6,wide.c_str(),&address.Ipv6.sin6_addr)==1)
-        {
-            address.si_family=AF_INET6;
-            address.Ipv6.sin6_port=htons(u_short(code.port));
-        }
-        else if (address={}; InetPtonW(AF_INET,wide.c_str(),&address.Ipv4.sin_addr)==1)
-        {
-            address.si_family=AF_INET;
-            address.Ipv4.sin_port=htons(u_short(code.port));
-        }
-        else if (!lan::resolveRelay(wide.c_str(),code.port,address)) { link.close(); return; }
+        if (!resolve(code,address)) { link.close(); return; }
         link.open(address,useTcp);
     }
     void sendSubscription(int64_t now)
     {
         nextSubscribe=now+repeat;
+        asked=now;
+        if (unanswered++) unsure=2;     // the next replies may answer either request
         const Subscribe head{{upMagic,version,subscribeKind,0,cookie},keys.room,keys.token,id};
         std::vector<BYTE> packet(sizeof(head)+topics.size()*8);
         memcpy(packet.data(),&head,sizeof(head));
@@ -362,9 +452,23 @@ private:
         {
             uint64_t next;
             memcpy(&next,packet.data()+sizeof(down),8);
+            unanswered=0;
             if (next!=cookie) { cookie=next; nextSubscribe=0; }
         }
-        else if (down.kind==welcomeKind) current=State::Online;
+        else if (down.kind==welcomeKind)
+        {
+            current=State::Online;
+            if (unsure) --unsure;
+            else if (unanswered && packet.size()==sizeof(down)+8)
+            {
+                int64_t theirs;
+                memcpy(&theirs,packet.data()+sizeof(down),8);
+                const int64_t trip=now-asked;
+                clocks.push_back({trip,theirs+trip/2-now});
+                if (clocks.size()>8) clocks.erase(clocks.begin());
+            }
+            unanswered=0;
+        }
         else if (down.kind==fullKind) current=State::Full;
         else if (down.kind==updateKind && packet.size()>sizeof(down)+sizeof(UpdateHeader))
         {
@@ -373,6 +477,7 @@ private:
             memcpy(&header,packet.data(),sizeof(header));
             receive(header,packet);
         }
+        else if (onOther) onOther(down.kind,packet.data()+sizeof(down),packet.size()-sizeof(down));
     }
 };
 }

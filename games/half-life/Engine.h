@@ -52,6 +52,11 @@ struct Engine
     template<class F> F at(size_t index) const { return reinterpret_cast<F>(table[index]); }
 
     int addCommand(const char* name,void (*handler)()) const { return at<int(*)(const char*,void(*)())>(17)(name,handler); }
+    void run(const char* command) const { at<int(*)(const char*)>(20)(command); }
+    void fill(int x,int y,int width,int height,int r,int g,int b,int a) const
+    {
+        at<void(*)(int,int,int,int,int,int,int,int)>(11)(x,y,width,height,r,g,b,a);
+    }
     void print(const char* text) const { at<void(*)(const char*,...)>(40)("%s",text); }
     void viewAngles(Position& out) const { at<void(*)(float*)>(34)(&out.x); }
     Entity* player() const { return at<Entity*(*)()>(51)(); }
@@ -61,6 +66,7 @@ struct Engine
     int argumentCount() const { return at<int(*)()>(38)(); }
     const char* argument(int index) const { return at<const char*(*)(int)>(39)(index); }
     bool playingDemo() const { return static_cast<int(* const*)()>(table[85])[1]()!=0; }
+    const char* gameFolder() const { return at<const char*(*)()>(71)(); }
     const char* setting(const char* name) const { return at<const char*(*)(const char*)>(16)(name); }
     void screen(int& width,int& height) const
     {
@@ -81,9 +87,9 @@ struct Engine
     const char* level() const { return at<const char*(*)()>(74)(); }
 };
 
-// Both hooks replace the operand of a call the client already makes, in one
-// atomic 32-bit write. BXT detours the first bytes of HUD_Redraw, which stay as
-// they are, and neither hooks nor searches for HUD_CreateEntities.
+// The hooks replace the operand of a call the client already makes, in one
+// atomic 32-bit write. BXT detours the first bytes of HUD_Redraw and HUD_Key_Event,
+// which stay as they are, and neither hooks nor searches for HUD_CreateEntities.
 class FrameHook
 {
     static constexpr DWORD stamp=984260748, imageSize=0x8D000;
@@ -93,9 +99,10 @@ class FrameHook
 
 public:
     using Function=void(*)();
-    struct Site { const char* name; size_t offset; BYTE next; };
-    static constexpr Site entities{"HUD_CreateEntities",0,0xE9};    // call game objects; jmp voice icons
-    static constexpr Site hud{"HUD_Redraw",15,0xB8};                // call CHud::Redraw; mov eax,1
+    struct Site { uintptr_t at; BYTE next; };       // the call, and the byte after it
+    static constexpr Site entities{0xBA30,0xE9};    // HUD_CreateEntities: call game objects; jmp voice icons
+    static constexpr Site hud{0xAC60+15,0xB8};          // HUD_Redraw: call CHud::Redraw; mov eax,1
+    static constexpr Site keys{0x12C50+25,0xC3};        // HUD_Key_Event: call the viewport's KeyInput; ret
 
     static bool supported(HMODULE client)
     {
@@ -111,8 +118,9 @@ public:
     }
     static BYTE* find(HMODULE client,const Site& site)
     {
-        const auto code=reinterpret_cast<BYTE*>(GetProcAddress(client,site.name));
-        return code && code[site.offset]==call && code[site.offset+5]==site.next ? code+site.offset : nullptr;
+        // Not GetProcAddress: BXT answers it with its own functions.
+        const auto code=reinterpret_cast<BYTE*>(client)+site.at;
+        return code[0]==call && code[5]==site.next ? code : nullptr;
     }
     static Function target(const BYTE* code)
     {

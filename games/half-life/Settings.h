@@ -5,6 +5,7 @@ namespace ghost::hl
 {
 // GhostRun.ini beside the recordings. The room code in it is a password.
 //   [Player] Name=Anna
+//            Start=map c1a0        how a full run starts
 //            RelayTransport=tcp    optional: auto (default), udp or tcp
 //   [Host]   Relay=relay.example.com:29571
 //   [Room]   Code=GRT1-...         the last room
@@ -34,10 +35,27 @@ public:
         if (!relay.empty()) write(L"Host",L"Relay",relay);
         write(L"Room",L"Code",code);
     }
+    bool setRelay(const std::string& text) const
+    {
+        topics::Code code;
+        return topics::parseRelay(text,code) && write(L"Host",L"Relay",text);
+    }
     bool rename(const std::string& name) const
     {
         RunnerName clean{};
         return cleanName(name.c_str(),name.size(),clean) && write(L"Player",L"Name",name);
+    }
+    // Starts BXT's timer along with ours.
+    static std::string timer() { return GetModuleHandleW(L"BunnymodXT.dll") ? ";bxt_timer_reset;bxt_timer_start" : ""; }
+    std::string startCommand() const
+    {
+        const std::string saved=read(L"Player",L"Start");
+        return saved.empty() ? "map c1a0"+timer() : saved;
+    }
+    bool setStartCommand(const std::string& command) const
+    {
+        return !command.empty() && command.size()<200 && command.find_first_of("\r\n")==std::string::npos &&
+            write(L"Player",L"Start",command);
     }
     // The saved name, or else the one set in the game.
     RunnerName name(const char* gameName) const

@@ -93,7 +93,10 @@ struct Player
     double wall=500;
     float x{};
     const char* map="c1a0";
+    float last{};
+    Position side{};
     bool won{}, demo{};
+    Foul foul=Foul::None;
     void frame(float seconds=.01f)
     {
         clock+=seconds;
@@ -102,14 +105,25 @@ struct Player
         f.map=map;
         f.clock=clock;
         f.wall=wall;
-        f.pose.place={x,0,0};
+        f.pose.place=side+Position{x,0,0};
         f.won=won;
         f.demo=demo;
+        f.foul=foul;
         session.update(f);
+        last=x;
     }
     void walk(float seconds,float speed) { for (int i=0;i<int(seconds*100+.5f);++i) { x+=speed*.01f; frame(); } }
-    void go(const char* to,float at,float loading) { map=to; x=at; wall+=loading; frame(); }
-    void newGame() { map="c1a0"; clock=1; x=0; wall+=2; frame(); }
+    // A level change keeps the place relative to the landmark. Elsewhere x is given.
+    void go(const char* to,float at,float loading)
+    {
+        x=at;
+        for (const Exit& e:exits) if (!strcmp(e.from,map) && !strcmp(e.to,to)) { side=side+e.shift+Position{last-at,0,0}; break; }
+        map=to;
+        clock=1.03f;
+        wall+=loading;
+        frame();
+    }
+    void newGame() { map="c1a0"; clock=1; x=0; side={}; wall+=2; frame(); }
 };
 
 static size_t files(const std::wstring& folder,const wchar_t* pattern)
@@ -123,6 +137,109 @@ static size_t files(const std::wstring& folder,const wchar_t* pattern)
         FindClose(search);
     }
     return count;
+}
+
+// Walks along a run, then tries ways of leaving it.
+struct Walker
+{
+    Trail trail;
+    std::string map="c1a0";
+    float clock=1;
+    Position at{};
+    Walker() { trail.begin(); trail.update(Break::Start,map,clock,at); }
+    void walk(float seconds) { for (int i=0;i<int(seconds*100);++i) { clock+=.01f; at.x+=3; trail.update(Break::None,map,clock,at); } }
+    void load(const char* to,float time,Position place)
+    {
+        const bool same=map==to;
+        map=to; clock=time; at=place;
+        trail.update(same ? Break::Load : Break::Map,map,clock,at);
+    }
+    void change(const char* to)
+    {
+        Position shift{};
+        for (const Exit& e:exits) if (map==e.from && !strcmp(e.to,to)) shift=e.shift;
+        load(to,1.03f,at+shift);
+    }
+};
+static Position exitShift(const char* from,const char* to)
+{
+    for (const Exit& e:exits) if (!strcmp(e.from,from) && !strcmp(e.to,to)) return e.shift;
+    assert(false);
+    return {};
+}
+static void testFair()
+{
+    const auto setting=[](const char* changed,const char* to) {
+        return brokenRule([=](const char* name) -> const char* {
+            static char text[16];
+            for (const Rule& r:rules) if (!strcmp(r.name,name)) sprintf_s(text,"%g",r.value);
+            return strcmp(name,changed) ? text : to;
+        });
+    };
+    assert(!setting("","") && setting("sv_cheats","1")==rules && !setting("sv_cheats","0.0") && !setting("sv_gravity",nullptr));
+    assert(!strcmp(setting("sv_gravity","400")->name,"sv_gravity"));
+    assert(walked("c2a5","c2a5w",{},exitShift("c2a5","c2a5w")) && !walked("c1a0","c4a3",{},{}) && atSpawn("c1a0d",{-1744,304,-188}) && !atSpawn("crossfire",{}));
+
+    Walker w;
+    w.walk(5);
+    const float savedClock=w.clock;
+    const Position savedPlace=w.at;
+    w.walk(5);
+    w.load("c1a0",savedClock+.04f,savedPlace);          // quickload
+    assert(w.trail.sure());
+    w.walk(2);
+    w.change("c1a0d");                                  // a real level change
+    assert(w.trail.sure());
+    w.walk(5);
+    w.load("c1a0",savedClock+.04f,savedPlace);          // a save from an earlier map
+    w.walk(1);
+    assert(w.trail.sure());
+    const auto refused=[&](const char* map,float clock,Position place) {
+        Walker x=w;
+        x.load(map,clock,place);
+        x.walk(1);
+        if (!x.trail.away()) return false;
+        x.at.y+=2000;
+        x.change("c1a0d");                              // going on from there does not help
+        x.walk(1);
+        if (!x.trail.away()) return false;
+        x.load("c1a0",savedClock+.04f,savedPlace);      // an own save does
+        x.walk(1);
+        return x.trail.sure();
+    };
+    assert(refused("c1a1",1.01f,{984,654,-81}));                    // map or changelevel
+    assert(refused("c1a0d",1.01f,{-1744,304,-188})); // also where the runner has been
+    assert(refused("c4a1",300,{}));                      // a practice save
+    assert(refused("c1a0",savedClock,savedPlace+Position{3000,0,0})); // the right time, another place
+    assert(refused("c1a0",savedClock+500,savedPlace));
+    // Unknown tricks are fine: a skip to any map, two level changes at once, a mod.
+    for (const char* to:{"c1a0c","c2a5","crossfire"})
+    {
+        Walker x=w;
+        x.load(to,1.03f,{7000,7000,0});
+        x.walk(.2f);
+        const float clock=x.clock;
+        const Position place=x.at;                      // a quicksave before the check has ended
+        x.walk(1);
+        assert(x.trail.sure());
+        x.load(to,clock,place);
+        x.walk(1);
+        assert(x.trail.sure());
+    }
+    Walker twice=w;
+    twice.change("c1a0d");
+    twice.change("c1a0a");
+    twice.walk(1);
+    assert(twice.trail.sure());
+    Walker late=w;                                      // the map can be drawn before the player has moved
+    late.load("c1a0",savedClock+.04f,{90000,0,0});
+    assert(!late.trail.sure() && !late.trail.away());
+    late.at=savedPlace;
+    late.walk(.1f);
+    assert(late.trail.sure());
+    w.trail.refuse();
+    w.walk(1);
+    assert(w.trail.away());
 }
 
 static void testSession()
@@ -186,6 +303,95 @@ static void testSession()
         session.stop();
         player.frame();
         assert(files(folder,L"c2a5 part *.ghl")==1 && !session.active());
+
+        session.startAfterLoad();                               // a race may start anywhere
+        player.walk(1,10);
+        assert(!session.active());
+        player.go("c2a1",0,1);
+        assert(session.active() && session.time()==0);
+        player.go("c2a1b",0,1);
+        player.walk(1,10);
+        assert(session.time()>900);
+        session.stop();
+        player.frame();
+
+        // A segment has its own recordings and ends on arrival at its map.
+        session.startAfterLoad({"R e20 to c2a1","c2a1"});
+        player.go("c1a4",0,1);
+        player.walk(3,100);
+        player.go("c1a4k",0,1);
+        player.go("c1a4b",0,1);
+        player.walk(1,100);
+        player.go("c1a4i",0,1);
+        player.go("c1a4g",0,1);
+        player.go("c1a4j",0,1);
+        assert(session.active());
+        player.go("c2a1",0,1);
+        DWORD best{};
+        assert(!session.active() && session.finished() && files(folder,L"R e20 to c2a1 full *.ghl")==1);
+        assert(session.best("R e20 to c2a1",best) && best>3900 && best<4100 && !session.best("other",best));
+        assert(session.takeSegmentDone() && !session.takeSegmentDone());
+        session.startAfterLoad({"New game to chapter 4","chapter 4"});
+        player.go("c1a0",0,1);
+        for (const char* map:{"c1a0d","c1a0a","c1a0b","c1a0c","c1a1","c1a1a","c1a1f","c1a1b","c1a1c"}) player.go(map,0,1);
+        assert(session.active());
+        player.go("c1a2",0,1);                                 // any map of the chapter
+        assert(!session.active() && session.finished());
+        player.go("c2a1b",0,1);                                 // no longer a run
+        assert(!session.active());
+
+        // Coming back to the first map is not a new game, typing "map c1a0" is.
+        player.newGame();
+        player.walk(2,10);
+        player.go("c1a0d",0,1);
+        player.walk(1,10);
+        player.go("c1a0",0,1);
+        player.walk(1,10);
+        assert(session.time()>3900 && session.foul()==Foul::None);
+        player.go("c1a0d",0,1);
+        player.walk(5,100);
+        player.newGame();
+        assert(session.time()==0);
+        player.walk(1,10);
+
+        // Cheats spoil the run for good, even when they are turned off again.
+        const size_t kept=files(folder,L"R2 to c1a0d full *.ghl");
+        session.startAfterLoad({"R2 to c1a0d","c1a0d","c1a0",true,true});
+        player.newGame();
+        assert(session.racing() && session.foul()==Foul::None);
+        player.walk(3,100);
+        player.foul=Foul::Cheats;
+        player.frame();
+        player.foul=Foul::None;
+        player.walk(3,100);
+        assert(session.foul()==Foul::Cheats && session.status().find("DOES NOT COUNT: CHEATS")!=std::string::npos);
+        player.go("c1a0d",0,1);
+        assert(!session.active() && !session.finished() && !session.takeSegmentDone() && files(folder,L"R2 to c1a0d full *.ghl")==kept);
+        assert(session.news().find("does not count")!=std::string::npos);
+
+        // In a race a new game is a way to go on, but not a new clock.
+        session.startAfterLoad({"R2 to c1a0d","c1a0d","c1a0",true,true});
+        player.newGame();
+        assert(session.foul()==Foul::None);
+        player.walk(5,100);
+        player.newGame();
+        player.walk(1,100);
+        assert(session.active() && session.time()>5900 && session.foul()==Foul::None);
+        const float own=player.clock;
+        const Position place=player.side+Position{player.x,0,0};
+        player.map="c1a0d"; player.clock=1; player.side={-1744,304,-188}; player.x=0; player.wall+=1;     // "map c1a0d" is not a finish
+        player.walk(1,0);
+        assert(session.active() && !session.finished() && session.foul()==Foul::Place);
+        player.map="c1a0"; player.clock=own; player.side=place; player.x=0; player.wall+=1;
+        player.walk(1,100);
+        assert(session.foul()==Foul::None && session.time()>7900);
+        player.go("c1a0d",0,1);
+        assert(session.finished() && files(folder,L"R2 to c1a0d full *.ghl")==kept+1);
+        session.startAfterLoad({"R2 to c1a0d","c1a0d","c1a0",true,true});
+        player.go("c4a3",0,1);                                  // a changed start command
+        assert(session.foul()==Foul::Place);
+        session.stop();
+        player.frame();
 
         player.demo=true;                                       // a demo of a run is not a run
         player.newGame();
@@ -256,7 +462,7 @@ static void testClient(const char* path)
     assert(client && FrameHook::supported(client));
     assert(!FrameHook::engine(client).table);                   // empty until the engine fills it
     FrameHook::Function before{};
-    for (const auto& site:{FrameHook::entities,FrameHook::hud})
+    for (const auto& site:{FrameHook::entities,FrameHook::hud,FrameHook::keys})
         assert(FrameHook::install(FrameHook::find(client,site),ours,before) && before);
     FreeLibrary(client);
 }
@@ -266,6 +472,7 @@ int main(int count,char** values)
     testNames();
     testLoads();
     testRun();
+    testFair();
     testSession();
     testHook();
     if (count>1) testClient(values[1]);
