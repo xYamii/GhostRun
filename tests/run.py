@@ -11,6 +11,7 @@ BUILD = ROOT / "build"
 SA = ROOT / "games" / "gta-sa"
 VC = ROOT / "games" / "gta-vc"
 BM = ROOT / "games" / "hitman-bm"
+HL = ROOT / "games" / "half-life"
 FLAGS = ["cl", "/nologo", "/std:c++17", "/EHsc", "/W4", "/utf-8"]
 
 
@@ -61,6 +62,19 @@ def test_bm(image, level):
         *(["--level", Path(level).resolve()] if level else []), cwd=BUILD)
 
 
+def test_hl(client):
+    run("msbuild", "GhostRunHL.vcxproj", "/p:Configuration=Release",
+        "/p:Platform=Win32", "/verbosity:minimal")
+    run(*FLAGS, f"/I{ROOT}", f"/I{HL}", ROOT / "tests/half-life/Tests.cpp", "/Fe:HlTests.exe",
+        "/Fo:HlTests.obj", cwd=BUILD)
+    run(BUILD / "HlTests.exe", *([Path(client).resolve()] if client else []), cwd=BUILD)
+    run(*FLAGS, f"/I{ROOT}", f"/I{HL}", ROOT / "tests/half-life/LiveTests.cpp", "/Fe:LiveTests.exe",
+        "/Fo:LiveTests.obj", cwd=BUILD)
+    run(BUILD / "LiveTests.exe", cwd=BUILD)
+    run(sys.executable, "tools/relay/test_relay.py")
+    run(sys.executable, "tools/relay/topics_e2e.py")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--core", action="store_true", help="Run just the isolated core tests")
@@ -69,9 +83,14 @@ if __name__ == "__main__":
     parser.add_argument("--bm", action="store_true", help="Run the core and Hitman: Blood Money tests")
     parser.add_argument("--bm-image", help="Unpacked Steam image to check the Blood Money signatures against")
     parser.add_argument("--bm-level", help="Unpacked level files, without extension, to draw 47's real model from")
+    parser.add_argument("--hl", action="store_true", help="Run the core and Half-Life tests")
+    parser.add_argument("--hl-client", help="valve_WON client.dll to check the hook against")
     args = parser.parse_args()
     BUILD.mkdir(exist_ok=True)
     test_core()
+    if args.hl:
+        test_hl(args.hl_client)
+        raise SystemExit
     if args.bm:
         test_bm(args.bm_image, args.bm_level)
         raise SystemExit
@@ -79,6 +98,7 @@ if __name__ == "__main__":
         test_vc(args.vc_exe)
     if not args.core and not args.vc:
         test_bm(args.bm_image, args.bm_level)
+        test_hl(args.hl_client)
         for pack in ("V1.grpack", "SideMissions.grpack", "RaceStarts.grpack"):
             if not (BUILD / pack).is_file():
                 raise SystemExit(f"Full SA tests need the release {pack} in build/. See README.md.")

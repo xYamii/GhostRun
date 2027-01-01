@@ -76,6 +76,21 @@ public:
                          : BCryptDecrypt(key,d.payload,sizeof(s),&info,nullptr,0,data,sizeof(s),&done,0);
         return result>=0 && done==sizeof(s);
     }
+    // For data of any size. The caller chooses a nonce it never uses for other data.
+    bool crypt(BYTE (&nonce)[12],BYTE (&tag)[16],const BYTE* in,BYTE* out,ULONG size,bool seal) const
+    {
+        BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO info;
+        BCRYPT_INIT_AUTH_MODE_INFO(info);
+        info.pbNonce=nonce;
+        info.cbNonce=sizeof(nonce);
+        info.pbTag=tag;
+        info.cbTag=sizeof(tag);
+        ULONG done{};
+        const auto from=const_cast<PUCHAR>(in);
+        const auto result=!key ? -1 : seal ? BCryptEncrypt(key,from,size,&info,nullptr,0,out,size,&done,0)
+                                           : BCryptDecrypt(key,from,size,&info,nullptr,0,out,size,&done,0);
+        return result>=0 && done==size;
+    }
 };
 
 inline bool privateAddress(in_addr addr)
