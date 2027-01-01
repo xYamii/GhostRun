@@ -3,7 +3,7 @@
 
 namespace ghost
 {
-inline constexpr char modVersion[]="0.0.1-dev";
+inline constexpr char modVersion[]="0.0.1-alfa";
 struct BuildLabel : ModuleLabel
 {
     // No room protocol yet, so the label shows p0.
