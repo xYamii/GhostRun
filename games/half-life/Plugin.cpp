@@ -35,6 +35,14 @@ Segment launched;                               // for gr_restart
 std::map<std::string,std::string> bestTimes;    // as shown in the menu
 std::vector<Runner> runners;                    // as of this frame
 bool showHud=true;
+// Our part in the last race.
+Gate gate;
+struct { int64_t race; uint32_t runsBefore; Racing state; DWORD time; Foul foul; } mine{};
+struct Notice { std::string title, text; double until; bool own; };
+std::vector<Notice> notices;                    // in the middle of the screen for a few seconds
+double tableUntil=0;                            // the results, shown after a race
+int64_t tableShown=0;                           // the race they were shown for
+constexpr double noticeTime=6, tableTime=20;
 constexpr size_t ownGhost=0;                    // figures: the recorded ghost, then the runners
 
 void say(const char* format,...)
@@ -119,8 +127,16 @@ void tell(const std::string& text)
     engine.print(("GhostRun: "+text+"\n").c_str());
 }
 
+// A start that was called off, or a room that was left while holding still.
+void leaveRace()
+{
+    if (gate.on()) { gate.cancel(); session->drop(); }
+    mine={};
+}
+
 void enter(const ghost::topics::Code& code,const Segment* segment=nullptr,const Advert& advert={})
 {
+    leaveRace();
     room.emplace(code,settings->name(engine.setting("name")),settings->transport(),segment,advert);
     runners.clear();
 }
@@ -181,13 +197,6 @@ void joinLobby(const Ask& ask)
     }).detach();
 }
 
-// Saves downloaded from a lobby, named by their hash.
-std::wstring received(uint64_t hash)
-{
-    wchar_t name[40];
-    swprintf_s(name,L"\\Received\\%016llx.sav",hash);
-    return folder()+name;
-}
 // The save of a segment. With a hash it must be that very save, whatever it is called here.
 bool findSave(const Segment& s,SavePoint& out)
 {
@@ -197,16 +206,14 @@ bool findSave(const Segment& s,SavePoint& out)
     if (!s.hash) return false;
     for (const auto& route:*list) for (const auto& other:route.saves)
         if (other.packed && shortHash(other.sum)==s.hash) { out=other; return true; }
-    out={};
-    out.path=received(s.hash);
-    return hashSave(out)==s.hash;
+    return false;
 }
 // Checked again only when something changed.
-uint64_t haveChecked=0;
 bool haveSegment(const Segment& s)
 {
     static std::shared_ptr<const Routes::List> in;
     static bool have{};
+    static uint64_t haveChecked{};
     if (s.newGame()) return true;
     const auto list=routes->get();
     if (haveChecked==s.id() && in==list) return have;
@@ -245,8 +252,9 @@ bool installSave(const Segment& s)
     return copied;
 }
 // A segment from the picker has no hash yet: reading every save would take long.
-bool prepare(Segment& s,Bytes& data)
+bool prepare(Segment& s)
 {
+    Bytes data;
     if (s.newGame()) return true;
     SavePoint save;
     Digest sum{};
@@ -254,29 +262,30 @@ bool prepare(Segment& s,Bytes& data)
     s.hash=shortHash(sum);
     return true;
 }
-void launch(const Segment& s,bool race=false)
+bool launch(const Segment& s,bool race=false)
 {
     std::string command=settings->startCommand();
     if (!s.newGame())
     {
-        if (!installSave(s)) { tell("could not prepare the save for "+s.title()); return; }
+        if (!installSave(s)) { tell("could not prepare the save for "+s.title()); return false; }
         command="load gr_segment"+Settings::timer();
     }
     launched=s;
     menu.close();
-    tell("GO: "+s.title()+" ("+command+")");
-    session->startAfterLoad({s.key(),s.finish,s.newGame() ? newGameMap : s.map,s.newGame(),race});
+    tableUntil=0;
+    tell((race ? "loading the start: " : "GO: ")+s.title()+" ("+command+")");
+    session->startAfterLoad({s.key(),s.finish,s.newGame() ? newGameMap : s.map,s.newGame(),race,race});
     engine.run((command+"\n").c_str());
+    return true;
 }
 
-void createRoom(const ghost::topics::Code& relay,const Segment& segment,Bytes save,const Advert& advert)
+void createRoom(const ghost::topics::Code& relay,const Segment& segment,const Advert& advert)
 {
     ghost::topics::Code code=relay;
     if (!ghost::lan::invite::random(code.secret.data(),code.secret.size())) { tell("no random numbers"); return; }
     const std::string text=ghost::topics::pack(code);
     settings->remember(code.address+":"+std::to_string(code.port),text);
     enter(code,&segment,advert);
-    if (!save.empty()) room->offer(segment.hash,std::move(save));
     const bool copied=ghost::lan::invite::writeClipboard(text);
     menu.say(copied ? "Created. The room code is on the clipboard." : "Created.");
     tell(copied ? "room created. Its code is on the clipboard: paste it to your friends"
@@ -297,7 +306,7 @@ void hostRoom()
     const std::string given=argumentsFrom(1);
     if (!ghost::topics::parseRelay(given.empty() ? settings->relay() : given,code))
     { tell("use gr_host relay.example.com:29571 once, then just gr_host"); return; }
-    createRoom(code,{},{},{});
+    createRoom(code,{},{});
 }
 
 void joinRoom()
@@ -331,10 +340,10 @@ void setReady(bool on)
 {
     if (!room) { tell("enter a room first, with gr_host or gr_join"); return; }
     const Segment segment=room->segment();
-    if (on && !haveSegment(segment)) { tell("you do not have the save for "+segment.title()+". Use gr_download to get it from the lobby"); return; }
+    if (on && !haveSegment(segment)) { tell("you do not have the save for "+segment.title()+". Put its save pack in GhostRunSegments beside hl.exe"); return; }
     if (const Rule* r=on ? unfair() : nullptr) { menu.say(fix(*r)); tell(fix(*r)); return; }
     if (!room->ready(on)) tell("the relay's clock is not known yet. If this stays, the relay needs the new relay.py");
-    else if (on && room->ready()) { menu.say(""); tell("ready. The countdown starts when everyone is"); }
+    else if (on && room->ready()) { menu.say(""); tell("ready. When everyone is, all games load the start and the countdown begins"); }
 }
 
 std::string roomStatus(bool inMenu=false)
@@ -348,6 +357,8 @@ std::string roomStatus(bool inMenu=false)
             for (const auto& r:runners) if (!r.lost) { ++here; ready+=r.ready; }
             std::string text=room->tcp() ? "ONLINE (TCP)" : "ONLINE";
             if (room->countdown()>=0) text+="   STARTING";
+            else if (gate.held()) text+="   WAITING FOR THE OTHERS";
+            else if (room->starting()) text+="   LOADING THE START";
             else if (ready) text+="   "+std::to_string(ready)+" OF "+std::to_string(here)+" READY"+(room->ready() || inMenu ? "" : "   F8 to get ready");
             return text;
         }
@@ -370,6 +381,7 @@ std::string raceTime(DWORD t)
 std::string describe(const Runner& r)
 {
     std::string text=r.name+"   "+(r.map.empty() ? "-" : r.map);
+    if (r.awaited || r.loaded) return text+(r.lost ? "  no signal" : r.loaded ? "  loaded" : "  loading");
     if (r.ready && !r.lost) return text+"  READY";
     if (r.ownRun && (r.doing==Doing::Running || r.doing==Doing::Finished)) text+="  own run";
     if (r.doing==Doing::Finished) text+="  FINISHED "+raceTime(r.time);
@@ -377,8 +389,8 @@ std::string describe(const Runner& r)
     else if (r.doing==Doing::Loading) text+="  loading";
     else if (r.doing==Doing::Running) text+="  "+raceTime(r.time);
     if (r.foul!=Foul::None) return text+"  DOES NOT COUNT: "+describe(r.foul);
-    const auto& mine=session->current().arrivals;
-    for (auto a=mine.rbegin();a!=mine.rend() && r.doing!=Doing::Idle;++a)
+    const auto& ours=session->current().arrivals;
+    for (auto a=ours.rbegin();a!=ours.rend() && r.doing!=Doing::Idle;++a)
     {
         const auto theirs=r.arrivals.find(a->map);
         if (theirs==r.arrivals.end() || (!a->time && !theirs->second)) continue;
@@ -401,6 +413,7 @@ std::string ghostChoice()
 }
 void leaveRoom()
 {
+    leaveRace();
     room.reset();
     runners.clear();
     tell("left the room");
@@ -436,9 +449,9 @@ MenuView menuView()
     v.inRoom=true;
     v.ready=room->ready();
     v.mayChoose=room->mayChoose();
-    v.counting=room->countdown()>=0;
+    v.starting=room->starting();
     v.haveSegment=haveSegment(segment);
-    v.download=room->progress();
+    for (const auto& l:room->results().lines()) v.results.push_back({l.place+"   "+l.name,l.result,!l.mine && l.place=="-"});
     v.segment=segment.newGame() ? segment.title() : segment.title()+"   "+segment.route;
     v.status=roomStatus(true);
     v.runners.push_back(v.name+" (you)"+(v.ready ? "  READY" : ""));
@@ -454,6 +467,14 @@ void openMenu()
     menu.open(menuView());
 }
 
+// Nothing may replace the race while it is about to start.
+bool mayRun()
+{
+    if (!gate.on()) return true;
+    tell("the race is about to start. gr_unready calls it off");
+    return false;
+}
+
 // Does what was chosen in the menu. Runs between frames' drawing, not in the key event.
 void serveMenu()
 {
@@ -465,9 +486,8 @@ void serveMenu()
             ghost::topics::Code relay;
             if (ghost::topics::parseRelay(settings->relay(),relay))
             {
-                Bytes save;
-                if (!prepare(ask.segment,save)) { menu.say("That save cannot be read."); break; }
-                createRoom(relay,ask.segment,std::move(save),ask.listed ? Advert{ask.text,ask.password} : Advert{});
+                if (!prepare(ask.segment)) { menu.say("That save cannot be read."); break; }
+                createRoom(relay,ask.segment,ask.listed ? Advert{ask.text,ask.password} : Advert{});
             }
             else menu.say("Check the relay address in Settings.");
             break;
@@ -479,17 +499,12 @@ void serveMenu()
         case Ask::Leave: leaveRoom(); break;
         case Ask::CopyCode: copyCode(); break;
         case Ask::Ready: if (room) setReady(!room->ready()); break;
-        case Ask::Download: if (room) room->fetchSave(); break;
         case Ask::Go: if (room) room->startNow(); break;
         case Ask::Choose:
-        {
-            Bytes save;
-            if (!prepare(ask.segment,save)) menu.say("That save cannot be read.");
-            else if (room && !room->choose(ask.segment)) menu.say("The segment cannot be changed now.");
-            else if (room && !save.empty()) room->offer(ask.segment.hash,std::move(save));
-        }
+            if (!prepare(ask.segment)) menu.say("That save cannot be read.");
+            else if (room && !room->choose(ask.segment)) menu.say("The run cannot be changed now.");
             break;
-        case Ask::Practice: launch(ask.segment); break;
+        case Ask::Practice: if (mayRun()) launch(ask.segment); break;
         case Ask::SetName: menu.say(settings->rename(ask.text) ? "Name saved." : "1 to 12 letters or digits."); break;
         case Ask::SetRelay: menu.say(settings->setRelay(ask.text) ? "Relay saved." : "Write it as address:port."); break;
         case Ask::NextGhost:
@@ -497,13 +512,6 @@ void serveMenu()
                 session->selected()==Library::Choice::Last ? Library::Choice::Off : Library::Choice::Automatic);
             break;
         case Ask::ToggleHud: showHud=!showHud; break;
-    }
-    uint64_t hash;
-    if (Bytes save; room && room->takeSave(hash,save))
-    {
-        CreateDirectoryW((folder()+L"\\Received").c_str(),nullptr);
-        if (!writeFile(received(hash),save)) menu.say("The save could not be stored.");
-        haveChecked=0;
     }
     if (packing && packing->done)
     {
@@ -531,6 +539,62 @@ void serveMenu()
     if (before!=room.has_value()) menu.roomChanged(menuView());
 }
 
+void printResults(const Results& results)
+{
+    tell("results of "+results.title);
+    for (const auto& l:results.lines()) engine.print(("  "+l.place+"   "+l.name+"   "+l.result+"\n").c_str());
+}
+
+// Loads the start of a race, holds the player there, and lets go after the countdown.
+void startRace(const Frame& f,Break reason)
+{
+    const int64_t race=room->race();
+    if (gate.on() && race!=mine.race) { leaveRace(); notices.push_back({"START CANCELLED","",seconds()+noticeTime,true}); }
+    const auto load=[&] {
+        mine.runsBefore=session->runNumber();
+        if (launch(room->segment(),true)) { gate.load(); mine.state=Racing::Loading; }
+        else { gate.cancel(); mine.state=Racing::Out; }
+    };
+    if (!f.demo && room->takeLoad()) { mine={}; mine.race=race; notices.clear(); load(); return; }
+    const int64_t since=mine.race==race ? room->sinceGo() : -1;
+    const bool waited=gate.on();
+    const bool broke=reason==Break::Start || reason==Break::Map || reason==Break::Load;
+    switch (gate.update(session->racing() && session->runNumber()!=mine.runsBefore,broke,
+        f.pose.place.x || f.pose.place.y || f.pose.place.z,f.clock,int64_t(f.wall*1000),since>=0))
+    {
+        case Gate::Do::Pause: engine.run("setpause\n"); break;
+        case Gate::Do::Unpause: engine.run("unpause\n"); break;
+        case Gate::Do::Reload: tell("too early, loading the start again"); load(); break;
+        default: break;
+    }
+    if (waited && !gate.on() && since>=0)
+    {
+        session->release(DWORD(since));
+        tell("GO");
+        if (const auto timer=Settings::timer(); !timer.empty()) engine.run((timer.substr(1)+"\n").c_str());
+    }
+    if (!mine.race || mine.state==Racing::Finished || mine.state==Racing::Out) return;
+    const Foul foul=session->foul();
+    if (gate.on()) mine.state=gate.held() ? Racing::Loaded : Racing::Loading;
+    else if (!session->racing()) mine.state=Racing::Out;                    // started something else
+    else if (session->finished()) { mine.state=Racing::Finished; mine.time=session->time(); }
+    else if (!session->active() || foul==Foul::Cheats || foul==Foul::Settings) { mine.state=Racing::Out; mine.foul=foul; }
+    else mine.state=Racing::Running;
+}
+
+// Says who finished, and shows the table once everyone has.
+void showRace()
+{
+    const double now=seconds();
+    for (const auto& line:room->raceNews()) { tell(line); notices.push_back({"",line,now+noticeTime,false}); }
+    const Results results=room->results();
+    if (!results.over() || results.race==tableShown || results.race!=mine.race) return;
+    tableShown=results.race;
+    printResults(results);
+    if (session->active()) notices.push_back({"","Race over. gr_results shows the times.",now+noticeTime,false});
+    else tableUntil=now+tableTime;
+}
+
 void addCommands()
 {
     engine.addCommand("gr_host",hostRoom);
@@ -547,14 +611,19 @@ void addCommands()
     engine.addCommand("gr_code",copyCode);
     engine.addCommand("gr_menu",[] { if (menu.isOpen()) menu.close(); else openMenu(); });
     engine.addCommand("gr_makepacks",makePacks);
-    engine.addCommand("gr_download",[] { if (room) room->fetchSave(); });
-    engine.addCommand("gr_restart",[] { launch(launched); });
+    engine.addCommand("gr_restart",[] { if (mayRun()) launch(launched); });
+    engine.addCommand("gr_results",[] {
+        const Results results=room ? room->results() : Results{};
+        if (results.entries.empty()) { tell("no race has started in this room yet"); return; }
+        tableUntil=tableUntil>seconds() ? 0 : seconds()+tableTime;
+        printResults(results);
+    });
     engine.addCommand("gr_name",[] {
         if (engine.argumentCount()>1 && settings->rename(engine.argument(1))) tell("name saved, used from the next room you enter");
         else tell("use gr_name Anna: 1 to 12 letters, digits or spaces, in quotes if it has spaces");
     });
-    engine.addCommand("gr_start",[] { session->start(); });
-    engine.addCommand("gr_stop",[] { session->stop(); });
+    engine.addCommand("gr_start",[] { if (mayRun()) session->start(); });
+    engine.addCommand("gr_stop",[] { if (mayRun()) session->stop(); });
     engine.addCommand("gr_hud",[] { showHud=!showHud; });
     engine.addCommand("gr_ghost",[] {
         const char* wanted=engine.argumentCount()>1 ? engine.argument(1) : "";
@@ -593,7 +662,9 @@ void frame()
     f.won=session->active() && !strcmp(map,"c4a3") && Server::nihilanthDying();
     const Rule* broken=unfair();
     if (broken) f.foul=broken==rules ? Foul::Cheats : Foul::Settings;
+    const bool ran=session->active();
     const Break reason=session->update(f);
+    if (ran && session->finished()) notices.push_back({"FINISHED   "+exactTime(session->time()),"",seconds()+noticeTime,true});
     if (reason!=Break::None)
         say("epoch %u %s: %s clock %.3f run %.3f at %.1f %.1f %.1f",session->epoch(),name(reason),map,f.clock,
             session->time()/1000.,f.pose.place.x,f.pose.place.y,f.pose.place.z);
@@ -603,14 +674,19 @@ void frame()
     serveMenu();
     Pose ghost;
     if (session->pose(map,ghost)) drawGhost(ownGhost,ghost,f.pose.place,f.clock);
-    if (!room) return;
+    if (!room)
+    {
+        // Let go of a game that was held when the room was left.
+        if (gate.update(true,false,true,f.clock,int64_t(f.wall*1000),true)==Gate::Do::Unpause) engine.run("unpause\n");
+        return;
+    }
     if (const int64_t left=room->countdown(); broken && room->ready() && (left<0 || left>RaceStart::unreadyLocked))
     {
         room->ready(false);
         if (!room->ready()) { menu.say(fix(*broken)); tell("no longer ready: "+fix(*broken)); }
     }
     if (const auto news=room->news(); !news.empty()) { menu.say(news); tell(news); }
-    if (room->takeStart() && !f.demo) launch(room->segment(),true);
+    startRace(f,reason);
     Local local;
     if (!f.demo) local.map=map;                 // a demo is not where the player is
     local.epoch=session->epoch();
@@ -621,7 +697,12 @@ void frame()
     local.doing=session->active() ? Doing::Running : session->finished() ? Doing::Finished : Doing::Idle;
     local.foul=session->foul();
     local.racing=session->racing();
+    local.race=mine.race;
+    local.state=mine.state;
+    local.raceTime=mine.time;
+    local.raceFoul=mine.foul;
     room->update(local);
+    showRace();
     runners=room->runners();
     for (size_t i=0;i<runners.size();++i) if (runners[i].visible) drawGhost(1+i,runners[i].pose,f.pose.place,f.clock);
 }
@@ -681,6 +762,86 @@ void drawMenu(int width,int height)
     canvas.end();
 }
 
+constexpr Canvas::Color titleColor{1,.63f,.08f,1}, textColor{.93f,.93f,.9f,1}, grayColor{.55f,.55f,.52f,1}, panelColor{.04f,.05f,.05f,.8f};
+
+// Without OpenGL there are no panels, so the engine writes plain lines.
+void plainLine(int width,int& y,const std::string& text)
+{
+    int wide{}, line{};
+    engine.measure(text.c_str(),wide,line);
+    engine.color(1,.7f,.1f);
+    engine.text((width-wide)/2,y,text.c_str());
+    y+=line*5/4;
+}
+
+void drawResults(int width,int height)
+{
+    const Results results=room->results();
+    const auto lines=results.lines();
+    if (!canvas.begin(width,height))
+    {
+        int y=height/4;
+        plainLine(width,y,"RESULTS   "+results.title);
+        for (const auto& l:lines) plainLine(width,y,l.place+"   "+l.name+"   "+l.result);
+        return;
+    }
+    const int line=canvas.line(), step=line*5/4, pad=line*3/4, w=(std::min)(width*9/10,line*24), x=(width-w)/2, y=height/4;
+    canvas.box(x,y,w,pad*2+step*int(lines.size()+3),panelColor);
+    canvas.box(x,y,w,(std::max)(2,line/8),titleColor);
+    int at=y+pad;
+    canvas.text(x+pad,at,"Results",titleColor);
+    const std::string run=canvas.fit(results.title,w-pad*3-canvas.measure("Results"));
+    canvas.text(x+w-pad-canvas.measure(run),at,run,grayColor);
+    at+=step*3/2;
+    for (const auto& l:lines)
+    {
+        if (l.mine) canvas.box(x+pad/2,at-line/8,w-pad,step,{1,.63f,.08f,.22f});
+        const auto color=l.place=="-" ? grayColor : textColor;
+        canvas.text(x+pad,at,l.place,l.place=="1st" ? titleColor : color);
+        canvas.text(x+pad+line*2,at,l.name,color);
+        canvas.text(x+w-pad-canvas.measure(l.result),at,l.result,color);
+        at+=step;
+    }
+    canvas.text(x+pad,at+step/2,canvas.fit("The menu keeps them: F8, then Results",w-pad*2),grayColor);
+    canvas.end();
+}
+
+// Who finished, and what everyone is waiting for.
+void drawNotices(int width,int height)
+{
+    std::vector<Notice> show;
+    if (gate.held() && room && room->countdown()<0)
+    {
+        std::string names;
+        for (const auto& r:runners) if (r.awaited && !r.lost) names+=(names.empty() ? "" : ", ")+r.name;
+        show.push_back({"LOADED",names.empty() ? "Get ready" : "Waiting for "+names,0,true});
+    }
+    for (Notice n:notices)
+    {
+        if (n.own && n.text.empty() && room && session->racing() && session->finished()) n.text=room->results().standing();
+        show.push_back(std::move(n));
+    }
+    if (show.empty()) return;
+    int y=height*3/10;                          // below the countdown
+    if (!canvas.begin(width,height))
+    {
+        for (const auto& n:show) for (const auto& text:{n.title,n.text}) if (!text.empty()) plainLine(width,y,text);
+        return;
+    }
+    const int line=canvas.line(), step=line*5/4, pad=line/2;
+    for (const auto& n:show)
+    {
+        const int w=(std::max)(canvas.measure(n.title),canvas.measure(n.text))+pad*4, x=(width-w)/2;
+        const int h=step*(int(!n.title.empty())+int(!n.text.empty()))+pad;
+        canvas.box(x,y,w,h,panelColor);
+        int at=y+pad/2+line/8;
+        if (!n.title.empty()) { canvas.text((width-canvas.measure(n.title))/2,at,n.title,titleColor); at+=step; }
+        canvas.text((width-canvas.measure(n.text))/2,at,n.text,textColor);
+        y+=h+pad;
+    }
+    canvas.end();
+}
+
 // The viewport's KeyInput is a member function too. Zero means the key was used.
 int __fastcall keyInput(void* viewport,void*,int down,int key,const char* binding)
 {
@@ -716,8 +877,13 @@ void __fastcall redraw(void* hud,void*,float time,int intermission)
     if (open) drawMenu(width,height);
     if (const int64_t left=room ? room->countdown() : -1; left>=0)     // above the menu when it is open
         drawDigit(int((std::min)(int64_t(9),(left+999)/1000)),width/2,open ? height/60 : height/6,open ? height/14 : height/8);
-    if (open) return;
+    const double now=seconds();
+    notices.erase(std::remove_if(notices.begin(),notices.end(),[&](const Notice& n) { return n.until<=now; }),notices.end());
+    if (open) { tableUntil=0; return; }
+    const bool table=room && now<tableUntil;
+    if (table) drawResults(width,height);
     if (!showHud) return;
+    if (!table) drawNotices(width,height);
     int y=height*2/5;
     const auto write=[&](int x,int at,const std::string& text) {
         engine.color(1,.7f,.1f);                // reset by the engine after each line

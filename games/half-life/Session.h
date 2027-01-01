@@ -26,6 +26,7 @@ struct Course
     std::string start;              // the map it must start on; empty: any
     bool newGame{};                 // not from a save
     bool race{};                    // started with others, so its clock never restarts
+    bool hold{};                    // the clock waits for release()
 };
 
 // Records the run in progress and moves its ghost. Both follow the run clock.
@@ -33,6 +34,7 @@ class Session
 {
     static constexpr float freshMap=1.5f;       // a new game starts the clock at 1, and so does a level change
     static constexpr double longestFrame=.25;   // the engine's own limit
+    static constexpr double settling=1;
     Library library;
     LoadTracker loads;
     Run run, ghost;
@@ -40,11 +42,11 @@ class Session
     Foul fouled=Foul::None;         // for the rest of the run
     std::wstring ghostFile;
     Library::Choice choice=Library::Choice::Automatic;
-    double lastWall{}, elapsed{};
+    double lastWall{}, elapsed{}, cameAt{}, beganAt{};
     uint32_t runs{};
     bool won{}, segmentDone{};
     bool running{}, startAsked{}, stopAsked{}, armed{}, storage{true};
-    bool haveGap{}, returned{};
+    bool haveGap{}, returned{}, held{}, launched{}, strayed{};
     int gap{};
     std::string message;
 
@@ -61,11 +63,13 @@ class Session
     {
         if (running) library.abandon(run,key());
         course=std::move(chosen);
+        launched=strayed=false;
         run={};
         elapsed=0;
         haveGap=false;
         running=true;
         won=false;
+        held=course.hold;
         fouled=Foul::None;
         trail.begin();
         if ((!course.start.empty() && course.start!=f.map) || (course.newGame && f.clock>=Trail::freshMap)) trail.refuse();
@@ -102,6 +106,15 @@ public:
     bool takeSegmentDone() { const bool is=segmentDone; segmentDone=false; return is; }
     Library::Choice selected() const { return choice; }
     void stop() { stopAsked=true; }
+    // The countdown ended this long ago. Someone who loaded late gets no time back.
+    void release(DWORD late) { if (held) { held=false; elapsed=late/1000.; } }
+    // The race was called off before it began.
+    void drop()
+    {
+        armed=false;
+        if (running) library.abandon(run,key());
+        running=false;
+    }
     void select(Library::Choice next)
     {
         choice=next;
@@ -122,11 +135,19 @@ public:
         const bool reload=reason==Break::Start || reason==Break::Map || reason==Break::Load;
         // A save can hold almost the same moment as now, which looks like a jump.
         bool began=true;
-        if (armed && reason!=Break::None) begin(f,planned);
+        // The first frame can come before the save is in place, and looks like another load.
+        const bool again=launched && running && reload && f.wall-beganAt<settling;
+        if ((armed && reason!=Break::None) || again)
+        {
+            if (!again) beganAt=f.wall;
+            begin(f,planned);
+            launched=true;
+        }
         else if (startAsked || (reload && f.clock<freshMap && !strcmp(f.map,newGameMap) && !(running && (course.race || trail.walks(f.map,f.pose.place))))) begin(f,{});
         else began=false;
         if (began) armed=false;
-        if (!began && running && !reload) elapsed+=passed;               // loading does not count
+        if (!began && running && !reload && !held) elapsed+=passed;               // loading does not count
+        if (reload) { cameAt=elapsed; strayed=false; }
         startAsked=false;
         if (!running) { stopAsked=false; return reason; }
 
@@ -140,11 +161,13 @@ public:
             else message=std::string("this run no longer counts: ")+describe(foul());
         }
         // Nothing done outside the run is recorded, so it cannot be a split or the finish.
-        if (!trail.sure()) { returned=true; if (stopAsked) end(false); stopAsked=false; return reason; }
+        if (!trail.sure()) { returned=true; strayed=strayed || trail.away(); if (stopAsked) end(false); stopAsked=false; return reason; }
 
+        // The check takes a moment. Arriving counts from when the map appeared.
+        const double at=returned && !strayed ? cameAt : elapsed;
         const size_t known=run.arrivals.size();
         std::vector<Run::Record> records;
-        run.add(now(),f.map,f.pose,!run.empty() && (reason!=Break::None || returned),records);
+        run.add(DWORD(at*1000),f.map,f.pose,!run.empty() && (reason!=Break::None || returned),records);
         returned=false;
         if (storage && !library.write(records,now())) { storage=false; message="the recording cannot be written"; }
         DWORD theirs{};
@@ -154,6 +177,7 @@ public:
             haveGap=true;
         }
         const bool finished=course.finish.empty() ? f.won : !began && run.arrivals.size()>known && reached(course.finish,f.map);
+        if (finished) elapsed=at;
         if (finished || stopAsked) end(finished && foul()==Foul::None);
         stopAsked=false;
         return reason;

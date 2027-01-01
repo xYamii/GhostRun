@@ -376,65 +376,6 @@ class TopicTests(unittest.TestCase):
         packet = relay.UPDATE.pack(topic, sequence, stream, bytes(3)) + body
         return packet, self.relay.handle(head + packet, address)
 
-    def file(self, who, kind, body):
-        address = self.address(who)
-        return self.relay.handle(relay.TOPIC_UP.pack(b"GRTU", 1, kind, 0, self.cookies[address, bytes([who]) * 8]) + body, address)
-
-    def test_one_file_per_room(self):
-        for who in (1, 2, 3):
-            self.join(who, self.A)
-        name, data = b"savefile", secrets.token_bytes(2500)
-        check = relay.STORED.pack(name, len(data))
-
-        def store(who, index, chunk, name=name, size=len(data)):
-            return self.file(who, relay.UP_STORE, relay.CHUNK.pack(name, size, index, 0) + chunk)
-
-        def fetch(who, *wanted, name=name):
-            return self.file(who, relay.UP_FETCH, name + relay.struct.pack(f"<{len(wanted)}H", *wanted))
-
-        self.assertEqual((fetch(2, 0), store(1, 0, data[:1024])), ([], []))     # nothing announced yet
-        [(reply, to)] = self.file(1, relay.UP_CHECK, check)
-        self.assertEqual((reply[5], reply[8:20], any(reply[20:]), to), (relay.DOWN_STORED, check, False, self.address(1)))
-        store(1, 0, data[:1024])
-        store(1, 2, data[2048:])
-        store(1, 1, data[1024:2000])                                            # wrong length
-        store(2, 1, data[1024:2048])                                            # not the owner
-        store(1, 3, b"x")                                                       # past the end
-        [(reply, _)] = self.file(1, relay.UP_CHECK, check)
-        self.assertEqual(reply[20], 0b101)
-        store(1, 1, data[1024:2048])
-        replies = fetch(2, 2, 0, 1, 9)
-        self.assertEqual(self.kinds(replies), [relay.DOWN_CHUNK] * 3)
-        self.assertEqual({relay.CHUNK.unpack_from(p, 8)[2]: p[24:] for p, _ in replies},
-                         {0: data[:1024], 1: data[1024:2048], 2: data[2048:]})
-        # Another member cannot replace it while its owner is there.
-        other = relay.STORED.pack(b"another!", 10)
-        [(reply, _)] = self.file(2, relay.UP_CHECK, other)
-        self.assertEqual(relay.STORED.unpack_from(reply, 8), (b"another!", 0))
-        self.file(1, relay.UP_LEAVE, b"")
-        self.assertEqual(len(fetch(3, 0)), 1)                                   # it outlives its owner
-        [(reply, _)] = self.file(2, relay.UP_CHECK, other)
-        self.assertEqual(relay.STORED.unpack_from(reply, 8), (b"another!", 10))
-        self.assertEqual((fetch(3, 0), self.relay.topics.file_bytes), ([], 10))
-        self.file(2, relay.UP_LEAVE, b"")
-        self.file(3, relay.UP_LEAVE, b"")
-        self.assertEqual(self.relay.topics.file_bytes, 0)
-
-    def test_file_limits(self):
-        self.join(1, self.A)
-        for body in (relay.STORED.pack(b"toolarge", relay.MAX_FILE + 1), relay.STORED.pack(b"empty...", 0), b"short"):
-            self.assertEqual(self.file(1, relay.UP_CHECK, body), [])
-        self.relay.topics.file_bytes = relay.MAX_FILES_TOTAL
-        [(reply, _)] = self.file(1, relay.UP_CHECK, relay.STORED.pack(b"nospace.", 100))
-        self.assertEqual(relay.STORED.unpack_from(reply, 8)[1], 0)
-        self.relay.topics.file_bytes = 0
-        self.file(1, relay.UP_CHECK, relay.STORED.pack(b"thefile.", 1024))
-        self.file(1, relay.UP_STORE, relay.CHUNK.pack(b"thefile.", 1024, 0, 0) + bytes(1024))
-        fetch = b"thefile." + bytes(2 * relay.MAX_FETCH)
-        self.assertEqual(self.file(1, relay.UP_FETCH, fetch + bytes(2)), [])    # too many at once
-        sent = sum(len(self.file(1, relay.UP_FETCH, fetch)) for _ in range(50))
-        self.assertLessEqual(sent, relay.FILE_RATE)
-
     def kinds(self, replies):
         return [payload[5] for payload, _ in replies]
 

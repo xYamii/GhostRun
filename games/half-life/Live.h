@@ -1,9 +1,8 @@
 #pragma once
 #include "core/network/Lobbies.h"
 #include "Fair.h"
-#include "Race.h"
 #include "Run.h"
-#include "SaveShare.h"
+#include "Results.h"
 #include "Segments.h"
 #include <atomic>
 #include <deque>
@@ -31,6 +30,10 @@ struct Local
     Doing doing=Doing::Idle;
     Foul foul=Foul::None;
     bool racing{};                  // in the run everyone started together
+    int64_t race{};                 // the last race we took part in, and how it went
+    Racing state=Racing::None;
+    DWORD raceTime{};               // once finished
+    Foul raceFoul=Foul::None;       // once out
 };
 
 #pragma pack(push,1)
@@ -40,6 +43,9 @@ struct PresenceWire
     DWORD sent, epoch, run, time, arrived;
     BYTE doing, ready, foul, ownRun;
     char name[16], map[24];
+    int64_t race;
+    DWORD raceTime;
+    BYTE state, raceFoul, zero[2];
 };
 struct PoseWire
 {
@@ -59,7 +65,7 @@ struct SetupWire
     char route[32], save[16], map[24], finish[24];
 };
 #pragma pack(pop)
-static_assert(sizeof(PresenceWire)==72 && sizeof(PoseWire)==36 && sizeof(SetupWire)==128);
+static_assert(sizeof(PresenceWire)==88 && sizeof(PoseWire)==36 && sizeof(SetupWire)==128);
 
 // Poses arrive unevenly. Show them slightly late and glide between them.
 class Track
@@ -105,7 +111,7 @@ public:
 
 // A public lobby. Without a password anyone who can reach the relay may join.
 struct Advert { std::string name, password; };
-constexpr BYTE listedGame=1;        // Half-Life, WON
+constexpr BYTE listedGame=2;        // Half-Life, WON. 1 was for builds that start races differently
 
 struct Runner
 {
@@ -115,6 +121,7 @@ struct Runner
     Foul foul=Foul::None;
     bool ownRun{};                  // not the run started together
     bool lost{};                    // nothing heard for a while
+    bool awaited{}, loaded{};       // in a race that is about to start
     DWORD time{};
     std::map<std::string,DWORD> arrivals;   // first time on each map of this run
     bool visible{};
@@ -159,6 +166,12 @@ public:
         {
             Runner r=peer.shown;
             r.lost=now-peer.heard>=lostAfter;
+            if (shared->race.racer(peer.client) && shared->raceId==shared->race.race())
+            {
+                const bool here=peer.race==shared->raceId;
+                r.loaded=here && peer.state==Racing::Loaded;
+                r.awaited=!r.loaded && shared->race.waiting() && !(here && peer.state==Racing::Out);
+            }
             if (r.doing==Doing::Running) r.time+=DWORD((std::min)(now-peer.heard,repeat));  // told once a second
             uint32_t epoch{};
             // Poses of an older epoch, or of a map they left, are not where they are.
@@ -180,57 +193,45 @@ public:
         ++shared->revision;
         return true;
     }
-    // The one who chose the segment gives its save, for those who do not have it.
-    void offer(uint64_t hash,Bytes save)
-    {
-        std::lock_guard<std::mutex> lock(shared->mutex);
-        shared->offered=std::move(save);
-        shared->offeredHash=hash;
-    }
-    void fetchSave() { std::lock_guard<std::mutex> lock(shared->mutex); if (shared->progress<0) shared->progress=0; }
-    // 0 to 100 while a save is on its way, or -1.
-    int progress() const { std::lock_guard<std::mutex> lock(shared->mutex); return shared->progress; }
-    // A save that arrived. It has been checked and is the one the segment names.
-    bool takeSave(uint64_t& hash,Bytes& save)
-    {
-        std::lock_guard<std::mutex> lock(shared->mutex);
-        if (shared->arrived.empty()) return false;
-        hash=shared->arrivedHash;
-        save=std::move(shared->arrived);
-        shared->arrived.clear();
-        return true;
-    }
     // False when the relay's clock is not known, so no countdown can start yet.
     bool ready(bool on)
     {
         std::lock_guard<std::mutex> lock(shared->mutex);
         shared->race.setReady(on,clock()+shared->ahead);
+        settle(*shared);
         return shared->clockKnown;
     }
-    bool ready() const { std::lock_guard<std::mutex> lock(shared->mutex); return shared->race.ready(); }
+    // Also true from the moment everyone is ready until the countdown ends.
+    bool ready() const { std::lock_guard<std::mutex> lock(shared->mutex); return shared->race.ready() || shared->race.busy(); }
+    bool starting() const { std::lock_guard<std::mutex> lock(shared->mutex); return shared->race.busy(); }
     void startNow() { std::lock_guard<std::mutex> lock(shared->mutex); shared->race.force(); }
-    // Milliseconds until the start, or -1 without a countdown.
+    // Milliseconds until the real start, or -1 without a countdown.
     int64_t countdown() const
     {
         std::lock_guard<std::mutex> lock(shared->mutex);
         const auto at=shared->race.startsAt();
         return at ? (std::max)(int64_t(0),*at-shared->ahead-clock()) : -1;
     }
-    // True once at the start. A game that was paused or loading starts late,
-    // unless so much time has passed that the player is clearly elsewhere.
-    bool takeStart()
+    // The race that is starting or has started. 0 without one, or when it was called off.
+    int64_t race() const { std::lock_guard<std::mutex> lock(shared->mutex); return shared->raceId; }
+    // True once, when it is time to load the start. A game that was paused or
+    // loading does so late. After too long the others are told that we are out.
+    bool takeLoad()
     {
         std::lock_guard<std::mutex> lock(shared->mutex);
-        const int64_t due=shared->due;
+        const bool due=shared->due!=0;
         shared->due=0;
-        return due && clock()-due<startLate;
+        return due;
     }
-    std::string news() 
+    // Milliseconds since the countdown of race() ended, or -1 before.
+    int64_t sinceGo() const { std::lock_guard<std::mutex> lock(shared->mutex); return shared->goAt ? clock()-shared->goAt : -1; }
+    Results results() const { std::lock_guard<std::mutex> lock(shared->mutex); return shared->results; }
+    // What the others did in the race, each told once.
+    std::vector<std::string> raceNews() { std::lock_guard<std::mutex> lock(shared->mutex); return shared->results.take(); }
+    std::string news()
     {
         std::lock_guard<std::mutex> lock(shared->mutex);
-        std::string note;
-        note.swap(shared->note);
-        return note.empty() ? shared->race.news() : note;
+        return shared->race.news();
     }
 
     topics::Client::State state() const { return shared->state; }
@@ -254,6 +255,10 @@ private:
         Runner shown;
         Track track;
         uint64_t trackTopic{};
+        int64_t race{};
+        Racing state=Racing::None;
+        DWORD raceTime{};
+        Foul raceFoul=Foul::None;
     };
     struct Shared
     {
@@ -265,18 +270,23 @@ private:
         DWORD revision{};
         uint64_t owner{};           // who chose it, unless it was us
         bool mine{};
-        Bytes offered, arrived;
-        uint64_t offeredHash{}, arrivedHash{};
-        int progress=-1;
-        std::string note;
         bool clockKnown{};
-        int64_t ahead{}, due{};     // relay clock minus ours; when the last countdown ended
+        int64_t ahead{};            // relay clock minus ours
+        int64_t raceId{}, due{}, goAt{}, missed{};      // when to load and when it began, on our clock
+        Results results;
         std::vector<Peer> peers;    // in the order they appeared
         std::atomic<topics::Client::State> state{topics::Client::State::Connecting};
         std::atomic<bool> quit{}, tcp{};
     };
     std::shared_ptr<Shared> shared;
 
+    // A start that was called off leaves no race behind.
+    static void settle(Shared& s) { if (s.raceId && !s.goAt && s.race.race()!=s.raceId) s.raceId=s.due=0; }
+    static void hearResult(Shared& s,const Peer& p)
+    {
+        s.results.hear(p.client,p.shown.name,p.race,p.state,p.raceTime,p.raceFoul);
+        if (p.race!=s.results.race) s.results.gone(p.client);      // already in another race
+    }
     static bool mayChoose(const Shared& s)
     {
         return s.mine || !s.revision || std::none_of(s.peers.begin(),s.peers.end(),
@@ -312,17 +322,18 @@ private:
     static void hearPresence(Shared& shared,const PresenceWire& w,DWORD sequence,int64_t now)
     {
         RunnerName name{};
-        if (!cleanMap(w.map) || w.doing>BYTE(Doing::Left) || w.foul>=BYTE(Foul::Count) || w.name[15] || !cleanName(w.name,strlen(w.name),name)) return;
+        if (!cleanMap(w.map) || w.doing>BYTE(Doing::Left) || w.foul>=BYTE(Foul::Count) || w.state>=BYTE(Racing::Count) ||
+            w.raceFoul>=BYTE(Foul::Count) || w.name[15] || !cleanName(w.name,strlen(w.name),name)) return;
         std::lock_guard<std::mutex> lock(shared.mutex);
         auto& peers=shared.peers;
         auto p=std::find_if(peers.begin(),peers.end(),[&](const Peer& x) { return x.client==w.client; });
-        if (w.doing==BYTE(Doing::Left)) { if (p!=peers.end()) peers.erase(p); return; }
+        if (w.doing==BYTE(Doing::Left)) { if (p!=peers.end()) { shared.results.gone(p->client); peers.erase(p); } return; }
         if (p==peers.end())
         {
             // A runner whose game crashed comes back as a new member.
             const auto old=std::find_if(peers.begin(),peers.end(),[&](const Peer& x) {
                 return x.shown.name==name.data() && now-x.heard>=lostAfter; });
-            if (old!=peers.end()) peers.erase(old);
+            if (old!=peers.end()) { shared.results.gone(old->client); peers.erase(old); }
             if (peers.size()>=lan::capacity) return;
             peers.push_back({});
             p=peers.end()-1;
@@ -342,6 +353,11 @@ private:
         p->shown.foul=Foul(w.foul);
         p->shown.ownRun=w.ownRun!=0;
         if (w.run && w.map[0] && p->shown.arrivals.size()<256) p->shown.arrivals.emplace(w.map,w.arrived);
+        p->race=w.race;
+        p->state=Racing(w.state);
+        p->raceTime=p->state==Racing::Finished ? w.raceTime : w.time;
+        p->raceFoul=Foul(w.raceFoul);
+        hearResult(shared,*p);
     }
     static void hearPose(Shared& shared,const PoseWire& w,uint64_t topic,DWORD sequence,int64_t now)
     {
@@ -361,57 +377,10 @@ private:
     {
         std::lock_guard<std::mutex> lock(shared.mutex);
         if (!shared.clockKnown || !shared.race.hear(w,now+shared.ahead,self)) return;
+        settle(shared);
         // Ignore an older "ready" that is still on its way.
         for (auto& p:shared.peers)
             if (p.client==w.client && sequence>p.presenceSequence) { p.presenceSequence=sequence; p.shown.ready=false; }
-    }
-
-    static void shareSave(Shared& shared,topics::Client& client,SaveSender& sender,SaveReceiver& receiver,uint64_t& receiving,int64_t now)
-    {
-        Bytes given;
-        uint64_t givenHash, wanted=0;
-        {
-            std::lock_guard<std::mutex> lock(shared.mutex);
-            given.swap(shared.offered);
-            givenHash=shared.offeredHash;
-            if (!shared.mine) sender.clear();       // someone else chose another save
-            if (shared.progress>=0)
-            {
-                wanted=shared.setup.hash;
-                if (!wanted || (receiving && receiving!=wanted)) { shared.progress=-1; wanted=0; }
-                else shared.progress=receiver.percent();
-            }
-        }
-        if (!given.empty())
-        {
-            Bytes packed,sealed;
-            if (Compression::pack(given,packed) && client.seal(packed,sealed) && sealed.size()<=largestFile)
-                sender.begin(fileTopic(client.keys,givenHash),std::move(sealed));
-            else
-            {
-                sender.clear();
-                std::lock_guard<std::mutex> lock(shared.mutex);
-                shared.note="the others cannot download this save, give it to them yourself";
-            }
-        }
-        sender.tick(client,now);
-        if (wanted!=receiving)
-        {
-            receiving=wanted;
-            if (wanted) receiver.begin(fileTopic(client.keys,wanted));
-            else receiver.clear();
-        }
-        receiver.tick(client,now);
-        if (!receiver.complete()) return;
-        Bytes packed,save;
-        Digest sum{};
-        const bool ok=client.unseal(receiver.take(),packed) && Compression::unpack(packed,save) &&
-            digest(save.data(),save.size(),sum) && shortHash(sum)==receiving && safeSave(save);
-        std::lock_guard<std::mutex> lock(shared.mutex);
-        shared.progress=-1;
-        shared.note=ok ? "the save has arrived" : "the save was refused: it is damaged or not safe to load";
-        if (ok) { shared.arrived=std::move(save); shared.arrivedHash=receiving; }
-        receiving=0;
     }
 
     static void work(std::shared_ptr<Shared> shared,topics::Code code,RunnerName name,topics::Transport transport,Advert advert)
@@ -431,13 +400,6 @@ private:
         SecureZeroMemory(&code.secret,sizeof(code.secret));
         const uint64_t setupTopic=client.keys.topic("setup");
         int64_t setupSent{}, advertSent{};
-        SaveSender sender;
-        SaveReceiver receiver;
-        uint64_t receiving{};
-        client.onOther=[&](BYTE kind,const BYTE* body,size_t size) {
-            if (kind==storedKind) sender.hear(client,body,size);
-            else if (kind==chunkKind) receiver.hear(body,size);
-        };
         SetupWire setupTold{};
         const uint64_t presenceTopic=client.keys.topic("presence");
         const uint64_t raceTopic=client.keys.topic("race");
@@ -481,18 +443,43 @@ private:
                 local=shared->local;
                 drawn=shared->drawn;
                 auto& peers=shared->peers;
+                for (const auto& p:peers) if (now-p.heard>=forgetAfter) shared->results.gone(p.client);
                 peers.erase(std::remove_if(peers.begin(),peers.end(),
                     [&](const Peer& p) { return now-p.heard>=forgetAfter; }),peers.end());
                 shared->clockKnown=client.relayTime(now,relayNow);
                 shared->ahead=relayNow-now;
-                // A countdown that has begun ends on time even if the connection drops.
-                if (shared->clockKnown && (online || shared->race.startsAt()))
+                // A start that has begun goes on even if the connection drops.
+                if (shared->clockKnown && (online || shared->race.busy()))
                 {
                     std::vector<RaceStart::Other> others;
-                    for (const auto& p:peers) if (now-p.heard<lostAfter) others.push_back({p.client,p.shown.ready});
-                    if (shared->race.tick(relayNow,client.client(),others)) shared->due=now;
+                    for (const auto& p:peers) if (now-p.heard<lostAfter) others.push_back({p.client,p.shown.ready,p.race,p.state});
+                    const int64_t id=shared->race.race();
+                    const Racing mine=id && local.race==id ? local.state : id && shared->missed==id ? Racing::Out : Racing::None;
+                    switch (shared->race.tick(relayNow,client.client(),others,mine))
+                    {
+                        case RaceStart::Signal::Load:
+                            shared->raceId=shared->race.race();
+                            shared->due=now;
+                            shared->goAt=0;
+                            break;
+                        case RaceStart::Signal::Go:
+                            shared->goAt=now;
+                            shared->results.begin(id,shared->setup.title());
+                            for (const auto& p:peers) hearResult(*shared,p);
+                            break;
+                        default: break;
+                    }
                     announcing=shared->race.announce(relayNow,client.client(),go);
                 }
+                if (shared->due && now-shared->due>=startLate) { shared->due=0; shared->missed=shared->raceId; }
+                if (shared->missed && shared->missed==shared->raceId)
+                {
+                    local.race=shared->missed;
+                    local.state=Racing::Out;
+                    local.raceFoul=Foul::None;
+                }
+                shared->results.hear(Results::self,name.data(),local.race,local.state,
+                    local.state==Racing::Finished ? local.raceTime : local.time,local.raceFoul);
                 ready=shared->race.ready();
                 setup.client=client.client();
                 setup.owner=shared->mine ? client.client() : shared->owner;
@@ -516,7 +503,6 @@ private:
             if (online && !wasOnline) presenceSent=poseSent=drawnSent=goSent=setupSent=advertSent=0;
             wasOnline=online;
             if (!online) continue;
-            shareSave(*shared,client,sender,receiver,receiving,now);
 
             PresenceWire say{};
             say.client=client.client();
@@ -527,6 +513,10 @@ private:
             say.ownRun=!local.racing;
             say.arrived=local.arrived;
             say.doing=BYTE(drawn && now-drawn>=stalled && local.doing!=Doing::Finished ? Doing::Loading : local.doing);
+            say.race=local.race;
+            say.state=BYTE(local.state);
+            say.raceTime=local.raceTime;
+            say.raceFoul=BYTE(local.raceFoul);
             memcpy(say.name,name.data(),sizeof(say.name));
             strncpy_s(say.map,local.map.c_str(),_TRUNCATE);
             if (!presenceSent || memcmp(&say,&told,sizeof(say)) || now-presenceSent>=repeat)

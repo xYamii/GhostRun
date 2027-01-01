@@ -162,17 +162,20 @@ below, with these differences:
 - A new address must return a cookie before the relay sends it anything large, so
   a forged address cannot aim a room's traffic at someone else.
 - Ready and GO work without a host. The relay sends its clock with every
-  subscription reply. The ready runner with the lowest ID announces a start time on
-  that clock, 5 seconds ahead, and every game counts down to it alone.
+  subscription reply. The ready runner with the lowest ID announces when all games
+  load the start. Each one pauses there with `setpause` and says so. When all have
+  loaded, the lowest ID announces the real start, 5 seconds ahead.
+- The pause must wait about 0.1 s after the player appears on the map. The first frames
+  can come before the game has finished connecting, and a pause then leaves a black
+  screen (Live).
+- Everyone repeats its own result of the last race, so the table survives lost packets
+  and runners who start something else.
 - A room can be listed as a public lobby. The entry holds the room's secret, sealed
   with a key made from the password if there is one. Only the client that listed a
   room can change its entry, and it goes away with the last runner.
 - The segment is one more message that every member repeats, so it outlives its owner.
   It names the save and its hash.
-- The save travels through the relay as one sealed file per room, at most 1 MB, in
-  1 KB chunks. Every receiver checks the hash and the names of the files inside,
-  because the game unpacks those files under the names they carry.
-- Not built yet: results, neighbouring maps, spectators, map hashes.
+- Not built yet: neighbouring maps, spectators, map hashes.
 
 Eight simulated runners passed over UDP, TCP and the fallback, with loads, a frozen
 game and a relay restart. On loopback, a level change showed after about 60 ms.
